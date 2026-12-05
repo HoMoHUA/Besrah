@@ -79,25 +79,35 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   }
 
   /** The tile's data if it is here; starts loading it otherwise (`undefined` = loading, `false` = failed, `null` = empty sea). */
+  // A tile that failed (a refused or broken answer, e.g. a rate limit while zooming fast) is asked again after a short wait
+  // instead of staying a blurry stand-in for good.
+  const retryAt = new Map();
   function getTile(key, load = true) {
     if (cache.has(key)) {
       const tile = cache.get(key);
-      remember(cache, key, tile, TILE_CACHE);
-      return tile;
+      if (tile === false && load && Date.now() >= (retryAt.get(key) ?? 0)) cache.delete(key);
+      else { remember(cache, key, tile, TILE_CACHE); return tile; }
     }
     if (load && !pending.has(key) && pending.size < MAX_PENDING) {
       const request = new AbortController();
       pending.set(key, request);
-      let timedOut = false;
+      let timedOut = false, failWait = 6000;
       const timeout = setTimeout(() => { timedOut = true; request.abort(); }, 10000);
       fetch(new URL(`api/map/tiles/${key}`, document.baseURI), { signal: request.signal })
         .then(response => {
           if (response.status === 204) return null;
+          if (response.status === 429) { const s = Number(response.headers?.get?.('Retry-After')); failWait = (Number.isFinite(s) && s > 0 ? Math.min(30, s) : 2) * 1000; }
           if (!response.ok) throw new Error('map unavailable');
           return response.json();
         })
         .then(tile => remember(cache, key, tile, TILE_CACHE))
-        .catch(() => { if (!request.signal.aborted || timedOut) remember(cache, key, false, TILE_CACHE); })
+        .catch(() => {
+          if (request.signal.aborted && !timedOut) return;
+          remember(cache, key, false, TILE_CACHE);
+          retryAt.set(key, Date.now() + failWait);
+          if (retryAt.size > TILE_CACHE) retryAt.delete(retryAt.keys().next().value);
+          setTimeout(schedule, failWait + 50);
+        })
         .finally(() => {
           clearTimeout(timeout);
           pending.delete(key);
@@ -248,7 +258,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     // Zooming out next needs the parent level: ask for it early (one or two tiles), so the change of level is seamless.
     if (tileZoom > 7) {
       const pz = tileZoom === 13 ? 10 : 7, f = 2 ** (tileZoom - pz);
-      for (const key of visible) { const [, x, y] = key.split('/').map(Number); const pk = `${pz}/${Math.floor(x / f)}/${Math.floor(y / f)}`; visible.add(pk); getTile(pk); }
+      for (const key of [...visible]) { const [, x, y] = key.split('/').map(Number); const pk = `${pz}/${Math.floor(x / f)}/${Math.floor(y / f)}`; visible.add(pk); getTile(pk); }
     }
     if (owed || (!busy && interacting === false && frameWasBusy)) schedule();
     frameWasBusy = busy;
@@ -412,10 +422,11 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     buttons: confirms,
     /** Where the pin is now (the centre of the view). */
     center: () => mapPointAt(center),
-    recenter(point, z) {
+    /** Moves the view to `point`; with `z` the zoom jumps there, or eases there with `{ animate: true }`. */
+    recenter(point, z, { animate = false } = {}) {
       if (!Number.isFinite(point?.lat) || !Number.isFinite(point?.lon)) return;
       center = projectMapPoint(point);
-      if (Number.isFinite(z)) { zoom = clamp(z, MIN_ZOOM, MAX_ZOOM); target = zoom; anchor = null; }
+      if (Number.isFinite(z)) { target = clamp(z, MIN_ZOOM, MAX_ZOOM); anchor = null; if (!animate) zoom = target; }
       setConfirm(true);
       schedule();
     },

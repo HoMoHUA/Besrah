@@ -350,3 +350,14 @@ test('the Besrah header has metro and bus icons that open their sections', async
   for (const b of links) await b.dispatch('click');
   assert.deepEqual(went, ['metro', 'bus']);
 });
+
+test('the map\'s «my location» button: the first press finds the position, the next one zooms in on it without asking again', async t => {
+  let calls = 0;
+  const { view } = setup(t, { browser: ok => { calls++; ok({ coords: gps }); } });
+  const locate = findAll(view.el, n => n.tagName === 'button' && n.getAttribute('aria-label') === 'موقعیت من')[0];
+  assert.ok(locate, 'the map has a locate button');
+  await locate.dispatch('click'); await flushView();
+  assert.equal(calls, 1);
+  await locate.dispatch('click'); await flushView();
+  assert.equal(calls, 1, 'the second press zooms on the same fix');
+});

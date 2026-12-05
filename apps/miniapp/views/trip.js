@@ -205,6 +205,15 @@ export function createTripView(ctx) {
     S.result = null; S.status = 'idle'; drawChosen(); drawLocate(); drawOut(); drawSubmit(); drawOrigin();
     return ok;
   }
+  // The map's «my location» button: the first press finds the position; pressing again (as in other map apps) zooms in
+  // close on it so the exact spot can be seen.
+  async function locateOnMap() {
+    const fix = S.from?.precision === 'gps' ? S.from : null;
+    if (fix && Date.now() - (S.locatedAt ?? 0) < 60_000) { map?.recenter(fix, 18, { animate: true }); return true; }
+    const ok = await locate();
+    if (ok) S.locatedAt = Date.now();
+    return ok;
+  }
   const tg = () => globalThis.window?.Telegram?.WebApp;
   const locateNote = h('p', { class: 'fd-note', role: 'status' });
   const locateBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: locate }, 'موقعیت من');
@@ -398,7 +407,7 @@ export function createTripView(ctx) {
     return { lat: Math.round(c.lat * 1e4) / 1e4, lon: Math.round(c.lon * 1e4) / 1e4 };
   }
   const map = createMapPicker({
-    inline: true, label: 'نقطه', zoom: 13, focusY: PIN_Y, onLocate: () => locate(),
+    inline: true, label: 'نقطه', zoom: 13, focusY: PIN_Y, onLocate: () => locateOnMap(),
     markers: () => [S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }].filter(Boolean),
     overlay: pinTag,
     choices: [
