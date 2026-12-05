@@ -278,16 +278,17 @@ const actions = {
   // «از بسراه بپرس»: the server understands the question (rules first, a model only when unclear); Besrah then opens
   // the matching page with the person's own words. The reply is a fixed sentence built on the server.
   async ask(text) {
-    const wait = setTimeout(() => toast({ title: 'از بسراه بپرس', text: 'در حال فهم پرسش…', icon: 'ellipsis_bubble', life: 2600 }), 450);
+    // A slow answer first shows «در حال فهم پرسش…»; the answer then changes that same toast in place.
+    let waiting = null;
+    const wait = setTimeout(() => { waiting = toast({ title: 'در حال فهم پرسش…', icon: 'ellipsis_bubble', tone: 'loading', life: 0 }); }, 450);
+    const say = options => { clearTimeout(wait); return waiting?.update ? waiting.update(options) : toast(options); };
     let result;
     try { result = await api.ask(text); }
     catch (error) {
-      clearTimeout(wait);
-      return toast({ title: 'از بسراه بپرس', text: error?.kind === 'rate_limited' ? 'پرسش‌ها زیاد شد؛ چند ثانیه بعد دوباره بپرسید.' : 'الان نتوانستم پرسش را بفهمم؛ دوباره امتحان کنید.', icon: 'info_circle_fill' });
+      return say({ title: 'از بسراه بپرس', text: error?.kind === 'rate_limited' ? 'پرسش‌ها زیاد شد؛ چند ثانیه بعد دوباره بپرسید.' : 'الان نتوانستم پرسش را بفهمم؛ دوباره امتحان کنید.', icon: 'info_circle_fill', tone: 'warning', life: 4200 });
     }
-    clearTimeout(wait);
     const route = askRoute(result);
-    toast({ title: 'از بسراه بپرس', text: result.reply, icon: route.kind === 'none' ? 'questionmark_circle' : 'ellipsis_bubble', life: route.kind === 'none' ? 6000 : 4200 });
+    say({ title: 'از بسراه بپرس', text: result.reply, icon: route.kind === 'none' ? 'questionmark_circle' : 'ellipsis_bubble', tone: 'info', life: route.kind === 'none' ? 6000 : 4200 });
     if (route.kind === 'view') go(route.view, route.options);
     else if (route.kind === 'station') openStation(route.name);
   },
