@@ -130,6 +130,8 @@ function showRoute(view, options = {}, scroll = 0) {
   search?.close();
   panel.replaceChildren(views[view].el);
   panel.setAttribute('aria-label', TITLES[view]);
+  // The map page has its own header in place of the app's (logo + search pill).
+  document.body.dataset.view = view;
   state.set({ view });
   views[view].onShow?.(options);
   lens?.select(NAV_VIEWS.indexOf(activeNav(view)), true);

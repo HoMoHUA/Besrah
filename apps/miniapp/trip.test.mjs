@@ -159,12 +159,14 @@ test('"another origin" switches to search without reading the position, and clea
   assert.match(text(view), /موقعیت فعلی من/);
 });
 
-test('opening from the home card focuses the destination field', t => {
+test('opening from the home card starts with the origin, as in Snapp (no keyboard pops up over the map)', t => {
   const { view } = setup(t);
   let focused = 0;
   findAll(view.el, n => n.tagName === 'input' && n.getAttribute('aria-label') === 'مقصد')[0].focus = () => { focused++; };
-  view.onShow({ focus: 'to' }); view.onShow({});
-  assert.equal(focused, 1);
+  view.onShow({ focus: 'to' });
+  assert.equal(focused, 0);
+  assert.equal(button(view.el, 'تأیید مبدأ').hidden, false);
+  view.onHide?.();
 });
 
 test('a stated walking limit from the profile is sent with the trip request, and nothing else is inferred', async t => {
@@ -308,18 +310,34 @@ test('"start this trip" saves the plan summary on the device and goes home; it i
   assert.deepEqual(went, ['home']);
 });
 
-test('the map page leads: inline map with origin/destination buttons and a metro/bus corner', async t => {
+test('the map page leads, Snapp style: one pin, origin first, then destination, then the trip', async t => {
   const { view, requests } = setup(t);
   const kids = view.el.children;
   const stage = kids.indexOf(byClass(view.el, 'tp-stage'));
   const form = kids.indexOf(byClass(view.el, 'tp-form'));
   assert.ok(stage > 0 && stage < form, 'the map comes before the form');
-  assert.ok(button(view.el, 'مبدأ اینجا') && button(view.el, 'مقصد اینجا'));
-  const corner = findAll(view.el, n => n.tagName === 'details')[0];
-  assert.match(corner.textContent, /مترو و اتوبوس مشهد/);
-  assert.ok(findAll(corner, n => n.tagName === 'button' && n.textContent === 'باز کردن مترو').length);
+  const from = button(view.el, 'تأیید مبدأ'), to = button(view.el, 'تأیید مقصد');
+  assert.equal(from.hidden, false); assert.equal(to.hidden, true, 'only the origin can be set first');
+  assert.equal(findAll(view.el, n => n.tagName === 'details').length, 0, 'metro and bus live in the header now');
+  await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی');
+  assert.equal(from.hidden, true); assert.equal(to.hidden, false, 'then the destination');
+  assert.equal(requests.filter(r => r.url === 'api/trip').length, 0, 'a place from the list does not start the trip by itself');
   view.onShow?.(); await flushView(); view.onHide?.();
-  assert.equal(requests.length, 0, 'the map in a test DOM without canvas fetches nothing');
+});
+
+test('a destination from a shop or vendor moves the map there, clears the old trip and asks for the origin', async t => {
+  const { view, requests } = setup(t);
+  await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی');
+  await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');
+  await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
+  assert.match(text(view), /شریعتی/);
+  view.onShow({ to: { lat: 36.2881, lon: 59.6157, name: 'ساعت رضا، شعبهٔ شهدا' } }); await flushView();
+  assert.doesNotMatch(text(view), /مترو از شریعتی/, 'the earlier trip is gone');
+  assert.match(text(view), /مقصد: ساعت رضا، شعبهٔ شهدا/);
+  assert.equal(button(view.el, 'تأیید مبدأ').hidden, false, 'the origin is asked next');
+  view.onShow({ to: { lat: 41, lon: 29, name: 'x' } });
+  assert.equal(requests.filter(r => r.url === 'api/trip').length, 1);
+  view.onHide?.();
 });
 
 test('the Besrah header has metro and bus icons that open their sections', async t => {

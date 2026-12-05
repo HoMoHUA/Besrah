@@ -35,7 +35,7 @@ function trace(ctx, points) {
  * covered by its parent (zooming in) or its children (zooming out), so the map never flashes blank; zoom buttons, wheel and
  * double-tap animate, and pinch/wheel zoom around the fingers or the cursor.
  */
-export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, zoom: startZoom = 15, onLocate = null }) {
+export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, zoom: startZoom = 15, onLocate = null, overlay = null }) {
   const canvas = h('canvas', { tabindex: 0, 'aria-label': 'نقشه. با کلیدهای جهت حرکت کنید و با مثبت و منفی بزرگ‌نمایی را تغییر دهید.' });
   const status = h('p', { class: ['fd-note', 'tp-map__status'], role: 'status' });
   const pickAt = (name, fn) => {
@@ -400,12 +400,14 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     inline ? null : h('header', { class: 'tp-map__head' }, h('h2', { id: 'trip-map-title', text: `انتخاب ${label}` }),
       h('button', { type: 'button', class: 'cm-icon-btn', 'aria-label': 'بستن نقشه', onClick: onClose }, icon('xmark'))),
     inline ? null : h('p', { class: 'fd-note', text: 'نقشه را جابه‌جا کنید تا نشانگر روی نقطهٔ دلخواه قرار بگیرد.' }),
-    h('div', { class: 'tp-map__viewport' }, canvas, h('span', { class: 'tp-map__pin', 'aria-hidden': 'true' }),
+    h('div', { class: 'tp-map__viewport' }, canvas, h('span', { class: 'tp-map__pin', 'aria-hidden': 'true' }), overlay,
       h('div', { class: 'tp-map__zoom' }, locateBtn, zoomControl(1, '+', 'بزرگ‌نمایی'), zoomControl(-1, '−', 'کوچک‌نمایی')),
       inline ? status : null, inline ? credit : null, inline ? actionsRow : null),
     inline ? null : credit, inline ? null : status, inline ? null : actionsRow);
   return {
     el,
+    /** The confirm buttons, in the order of `choices`. */
+    buttons: confirms,
     /** Where the pin is now (the centre of the view). */
     center: () => mapPointAt(center),
     recenter(point, z) {

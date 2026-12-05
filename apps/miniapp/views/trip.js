@@ -1,5 +1,5 @@
 // Besrah's main page: the map first, then door-to-door routing between two real places (anywhere in Iran: car, walk and
-// Snapp; metro and bus only inside Mashhad, reached from the corner card).
+// Snapp; metro and bus only inside Mashhad, reached from the header icons). Origin, then destination, then the trip (Snapp's order).
 // Rahyab: door-to-door trip between two real places. Metro legs come from the timetable model, walk and car legs from a routing
 // service, the two station-entry constants are labelled assumptions. A leg nobody measured is shown as unknown, never as a number.
 // Location is read only after an explicit tap and goes only to this app's server (which asks the routing service for the route).
@@ -99,7 +99,7 @@ function legRow(leg) {
 
 export function createTripView(ctx) {
   const { actions, api, store, sheet } = ctx;
-  const S = { gps: true, from: null, to: null, time: '', result: null, status: 'idle', locating: 'idle', pick: { from: { q: '', status: 'idle', places: [] }, to: { q: '', status: 'idle', places: [] } } };
+  const S = { step: 'from', gps: true, from: null, to: null, time: '', result: null, status: 'idle', locating: 'idle', pick: { from: { q: '', status: 'idle', places: [] }, to: { q: '', status: 'idle', places: [] } } };
   let timers = { from: 0, to: 0 }, controllers = { from: null, to: null }, tripController = null;
   const el = h('div', { class: 'view view--trip', dataset: { view: 'trip' } });
   const form = h('div', { class: 'tp-form' }), out = h('div', { class: 'tp-out', 'aria-live': 'polite' });
@@ -153,7 +153,7 @@ export function createTripView(ctx) {
     if (place.precision === 'station' && Array.isArray(place.lines) && place.lines.length) return `${PRECISION.station}، خط ${place.lines.map(fa).join(' و ')}`;
     return PRECISION[place.precision] ?? '';
   }
-  function choose(key, place) {
+  function choose(key, place, { auto = false } = {}) {
     clearTimeout(timers[key]); controllers[key]?.abort(); controllers[key] = null;
     tripController?.abort(); tripController = null;
     snappController?.abort(); snappController = null;
@@ -164,9 +164,21 @@ export function createTripView(ctx) {
     S.pick[key] = { q: '', status: 'idle', places: [] }; inputs[key].value = '';
     if (selects[key]) selects[key].value = '';
     drawPick(key); drawChosen(); S.result = null; S.status = 'idle'; drawOut(); drawSubmit();
+    advance(auto);
+  }
+  // Snapp's order: the origin first, then the destination, then the trip. A step that is already settled is skipped.
+  // A point confirmed on the map (`auto`) runs the trip at once when both ends are set, as Snapp shows the ride options.
+  function advance(auto) {
+    const next = !S.from && S.step === 'from' ? 'from' : !S.to ? 'to' : 'done';
+    setStep(next);
+    if (auto && next === 'done' && S.from && S.status === 'idle') plan();
   }
   function drawChosen() {
     map?.redraw();
+    if (typeof chosenCopy !== 'undefined') for (const key of ['from', 'to']) {
+      const v = S[key];
+      chosenCopy[key].replaceChildren(h('span', { text: v ? v.name : key === 'from' && S.gps ? 'موقعیت فعلی من' : 'انتخاب نشده' }));
+    }
     for (const key of ['from', 'to']) {
       const v = S[key];
       if (key === 'from' && !v && S.gps) {
@@ -279,6 +291,7 @@ export function createTripView(ctx) {
       const result = await api.trip(payload, mine.signal);
       if (mine !== tripController) return;
       S.result = result; S.status = 'ok';
+      queueMicrotask?.(() => out.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
       snappPrice(payload.from, payload.to);
     } catch (error) {
       if (mine !== tripController || error?.kind === 'aborted') return;
@@ -359,16 +372,6 @@ export function createTripView(ctx) {
 
   let originControls = null;
   function drawOrigin() { if (originControls) originControls.hidden = Boolean(S.gps && !S.from); }
-  function openMap(key, label) {
-    const other = S[key === 'from' ? 'to' : 'from'];
-    const picker = createMapPicker({
-      label, start: S[key] ?? other ?? undefined, other,
-      onPick: point => { choose(key, point); sheet.close(); },
-      onClose: () => sheet.close(),
-    });
-    sheet.open(picker.el, { labelledBy: 'trip-map-title', onClosed: picker.stop, onRestore: () => openMap(key, label) });
-    picker.start();
-  }
   const pickerBlock = (key, label, extra) => {
     const input = h('input', { class: 'fd-input', type: 'search', enterkeyhint: 'search', autocomplete: 'off', placeholder: `${label}: نام ایستگاه یا نشانی`, 'aria-label': label });
     input.addEventListener('input', () => { S.pick[key].q = input.value; clearTimeout(timers[key]); timers[key] = setTimeout(() => search(key), DEBOUNCE_MS); });
@@ -378,10 +381,12 @@ export function createTripView(ctx) {
     selects[key] = select; fillSelect(key);
     const controls = h('div', { class: 'tp-controls' }, input, lists[key], select, extra ?? null);
     if (key === 'from') originControls = controls;
-    return h('section', { class: 'tp-pick', 'aria-label': label }, h('h2', { text: label }), chosen[key], controls,
-      sheet ? h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', onClick: () => openMap(key, label) }, `انتخاب ${label} روی نقشه`) : null);
+    return h('section', { class: 'tp-pick', 'aria-label': label }, h('h2', { text: label }), chosen[key], controls);
   };
 
+  const pinTag = h('span', { class: 'tp-map__tag', 'aria-hidden': 'true' }, 'مبدأ');
+  // The summary repeats the chosen names (the picker blocks hold the originals and stay hidden after their step).
+  const chosenCopy = { from: h('p', { class: 'tp-chosen' }), to: h('p', { class: 'tp-chosen' }) };
   // Address search follows the map: looking at another city searches there (the server keeps Mashhad as the default).
   function searchNear() {
     const c = map?.center?.();
@@ -391,38 +396,67 @@ export function createTripView(ctx) {
   const map = createMapPicker({
     inline: true, label: 'نقطه', zoom: 13, onLocate: () => locate(),
     markers: () => [S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }].filter(Boolean),
+    overlay: pinTag,
     choices: [
-      { text: 'مبدأ اینجا', name: 'مبدأ روی نقشه', ghost: true, onPick: point => { choose('from', point); map.redraw(); } },
-      { text: 'مقصد اینجا', name: 'مقصد روی نقشه', onPick: point => { choose('to', point); map.redraw(); } },
+      { text: 'تأیید مبدأ', name: 'مبدأ روی نقشه', onPick: point => { S.gps = false; choose('from', point, { auto: true }); } },
+      { text: 'تأیید مقصد', name: 'مقصد روی نقشه', onPick: point => choose('to', point, { auto: true }) },
     ],
   });
-  // Metro and bus are Mashhad-only: a small corner card that opens into the full board, the bus guide or the tracker.
-  const corner = h('details', { class: 'tp-corner' },
-    h('summary', null, h('b', { text: 'مترو و اتوبوس مشهد' }), h('span', { text: 'برنامهٔ قطار، ایستگاه‌ها و خطوط اتوبوس' })),
-    h('div', { class: 'tp-corner__body' },
-      h('p', { class: 'fd-note', text: 'زمان‌های مترو برآورد از برنامهٔ حرکت است، نه موقعیت زندهٔ قطار.' }),
-      h('div', { class: 'fd-row' },
-        h('button', { type: 'button', class: 'cm-btn cm-btn--sm', onClick: () => actions.go('metro') }, 'باز کردن مترو'),
-        h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', onClick: () => actions.go('bus') }, 'اتوبوس'))));
+  const [confirmFrom, confirmTo] = map.buttons;
+  // One step at a time, as in Snapp: the origin panel, then the destination panel, then the summary with the trip.
+  const fromBlock = pickerBlock('from', 'مبدأ', h('div', { class: 'fd-row' }, locateBtn,
+    h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => { S.from = null; S.gps = true; drawChosen(); drawSubmit(); drawOrigin(); setStep(S.to ? 'done' : 'to'); } }, 'از جای فعلی خودم')));
+  const toBlock = pickerBlock('to', 'مقصد');
+  const stepHint = h('p', { class: 'tp-step-hint', role: 'status' });
+  const backToFrom = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => setStep('from') }, 'تغییر مبدأ');
+  const backToTo = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => setStep('to') }, 'تغییر مقصد');
+  const swapBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm', 'tp-swap'], 'aria-label': 'جابه جایی مبدأ و مقصد', onClick: () => { [S.from, S.to] = [S.to, S.from]; S.gps = !S.from && S.gps; S.result = null; S.status = 'idle'; drawChosen(); drawOut(); drawSubmit(); drawOrigin(); map.redraw(); } }, '⇅ جابه جایی');
+  const summary = h('section', { class: 'tp-summary', 'aria-label': 'مبدأ و مقصد' },
+    h('div', { class: 'tp-summary__row' }, h('i', { class: 'tp-dot tp-dot--from', 'aria-hidden': 'true' }), chosenCopy.from, backToFrom),
+    h('div', { class: 'tp-summary__row' }, h('i', { class: 'tp-dot tp-dot--to', 'aria-hidden': 'true' }), chosenCopy.to, backToTo),
+    swapBtn);
+  const whenRow = h('label', { class: 'tp-when' }, h('span', { text: 'ساعت حرکت (خالی یعنی اکنون)' }), timeInput);
+  function setStep(step) {
+    S.step = step;
+    const label = step === 'from' ? 'مبدأ' : step === 'to' ? 'مقصد' : '';
+    pinTag.textContent = label; pinTag.hidden = !label;
+    map.el.dataset.step = step;
+    confirmFrom.hidden = step !== 'from'; confirmTo.hidden = step !== 'to';
+    fromBlock.hidden = step !== 'from'; toBlock.hidden = step !== 'to';
+    summary.hidden = step !== 'done'; whenRow.hidden = step !== 'done'; submit.hidden = step !== 'done';
+    locateNote.hidden = step !== 'from';
+    stepHint.textContent = step === 'from' ? (S.to ? `مقصد: ${S.to.name}. حالا مبدأ را روی نقشه بگذارید، جست‌وجو کنید یا «از جای فعلی خودم» را بزنید.` : 'نقشه را جابه‌جا کنید تا سنجاق روی مبدأ بنشیند، یا مبدأ را جست‌وجو کنید.')
+      : step === 'to' ? 'حالا مقصد را روی نقشه بگذارید یا جست‌وجو کنید.' : '';
+    stepHint.hidden = !stepHint.textContent;
+    drawChosen(); map.redraw();
+  }
 
-  form.append(
-    pickerBlock('from', 'مبدأ', h('div', { class: 'fd-row' }, locateBtn)), locateNote, settingsBtn,
-    h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm', 'tp-swap'], 'aria-label': 'جابه جایی مبدأ و مقصد', onClick: () => { [S.from, S.to] = [S.to, S.from]; S.result = null; S.status = 'idle'; drawChosen(); drawOut(); drawSubmit(); drawOrigin(); } }, '⇅ جابه جایی'),
-    pickerBlock('to', 'مقصد'),
-    h('label', { class: 'tp-when' }, h('span', { text: 'ساعت حرکت (خالی یعنی اکنون)' }), timeInput),
-    submit);
+  form.append(stepHint, fromBlock, locateNote, settingsBtn, toBlock, summary, whenRow, submit);
 
   el.append(
-    h('header', { class: 'metro-head' },
+    // On this page the app's own header (logo + search pill) is hidden; this header takes its place in the same style.
+    h('header', { class: ['metro-head', 'cm-frost', 'cm-header', 'tp-head'] },
       backButton('بازگشت', () => actions.back()),
       h('div', null, h('h1', null, 'نقشه و مسیر')),
       // The doors to the Mashhad metro and bus sections, right at the top of Besrah.
       h('nav', { class: 'tp-head-links', 'aria-label': 'بخش‌های بسراه' },
         h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('metro') }, icon('tram_fill'), h('span', { text: 'مترو' })),
         h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('bus') }, icon('bus_fill'), h('span', { text: 'اتوبوس' })))),
-    h('div', { class: 'tp-stage' }, map.el, corner),
+    h('div', { class: 'tp-stage' }, map.el),
     form, out);
-  drawChosen(); drawLocate(); drawSubmit(); drawOut(); ['from', 'to'].forEach(drawPick); drawOrigin();
+  drawChosen(); drawLocate(); drawSubmit(); drawOut(); ['from', 'to'].forEach(drawPick); drawOrigin(); setStep('from');
+  // A destination handed over by another view (a Snapp Pay branch's or a food vendor's point): the map goes there, the
+  // destination is set, any earlier trip is cleared, and the person chooses the origin (Snapp's order).
+  const acceptDestination = to => {
+    if (!to || !Number.isFinite(to.lat) || !Number.isFinite(to.lon) || to.lat < 24 || to.lat > 40.5 || to.lon < 43.5 || to.lon > 64) return false;
+    const name = typeof to.name === 'string' && to.name.trim() ? to.name.trim().slice(0, 80) : 'مقصد انتخاب شده';
+    S.from = null; S.gps = true; S.result = null; S.status = 'idle';
+    S.step = 'to';   // so that choosing the destination does not jump past the origin
+    choose('to', { lat: Math.round(to.lat * 1e5) / 1e5, lon: Math.round(to.lon * 1e5) / 1e5, name, precision: 'venue' });
+    setStep('from');
+    map.recenter(S.to, 16);
+    return true;
+  };
   // «از بسراه بپرس» hands over place names as typed; they fill the fields and run the usual place search, the person picks.
   const prefill = (key, text) => {
     if (typeof text !== 'string' || !text.trim() || !inputs[key]) return false;
@@ -431,7 +465,11 @@ export function createTripView(ctx) {
     return true;
   };
   return { el, onShow(options) { fillSelect('from'); fillSelect('to'); map.start();
+    if (acceptDestination(options?.to)) return;
     const from = prefill('from', options?.fromText), to = prefill('to', options?.toText);
     if (from) { S.gps = false; drawChosen(); drawSubmit(); drawOrigin(); }   // a typed origin replaces «my location»
-    if (options?.focus === 'to' || to) inputs.to?.focus?.(); }, onHide() { map.stop(); tripController?.abort(); for (const k of ['from', 'to']) { controllers[k]?.abort(); clearTimeout(timers[k]); } } };
+    // Snapp's order holds on every entry (the home card too): the origin first. Only an origin already typed in «از بسراه
+    // بپرس» moves on to the destination.
+    if (from) setStep('to');
+    if (to && from) inputs.to?.focus?.(); }, onHide() { map.stop(); tripController?.abort(); for (const k of ['from', 'to']) { controllers[k]?.abort(); clearTimeout(timers[k]); } } };
 }
