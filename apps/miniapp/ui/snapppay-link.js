@@ -46,7 +46,7 @@ export function createSnappPayLinkCard({ api, store, onLinked = () => {}, compac
   const otherBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { S.step = 'phone'; S.loginId = null; clearInterval(tick); S.message = ''; draw(); phone.focus?.(); } }, 'شمارهٔ دیگر');
   const sentNote = h('p', { class: 'fd-note' });
   const unlinkBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { store.setSnappPaySession(null); S.message = 'اتصال اسنپ‌پی از این دستگاه برداشته شد.'; draw(); } }, 'قطع اتصال');
-  const toggle = (b, off) => { if (off) b.setAttribute('disabled', 'true'); else b.removeAttribute?.('disabled'); };
+  const toggle = (b, off) => { b.disabled = off; if (off) b.setAttribute('disabled', 'true'); else b.removeAttribute?.('disabled'); };
   function paint() {
     const wait = Math.max(0, Math.ceil((S.resendAt - Date.now()) / 1000));
     toggle(sendBtn, S.busy); toggle(verifyBtn, S.busy); toggle(resendBtn, S.busy || wait > 0);
