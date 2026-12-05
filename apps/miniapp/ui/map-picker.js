@@ -148,7 +148,8 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   // (stretched) or a stand-in and are painted in the next frames. During a gesture an existing bitmap is only stretched.
   let budget = 0, owed = false, busy = false;
   /** A bitmap of the tile at about `want` device pixels (rounded to half-octaves so a pinch does not repaint every frame). */
-  function bitmapFor(key, tile, want, colors) {
+  // `part` = { f, sx, sy }: only that part of the tile (cut f×f), for deep zooms where the whole tile would be too big.
+  function bitmapFor(key, tile, want, colors, part) {
     const have = bitmaps.get(key);
     const usable = have && have.theme === colors.theme ? have : null;
     const px = Math.round(clamp(2 ** (Math.round(Math.log2(want) * 2) / 2), 128, MAX_BITMAP));
@@ -160,8 +161,10 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     const ctx = surface.getContext('2d');
     if (!ctx) return null;
     ctx.fillStyle = colors.ground; ctx.fillRect(0, 0, size, size);
-    ctx.scale(size / EXTENT, size / EXTENT);
-    paint(ctx, tile, size, colors);
+    const f = part?.f ?? 1;
+    ctx.scale(size * f / EXTENT, size * f / EXTENT);
+    if (part) ctx.translate(-part.sx * EXTENT / f, -part.sy * EXTENT / f);
+    paint(ctx, tile, size * f, colors);
     const out = { px: size, theme: colors.theme, surface };
     remember(bitmaps, key, out, BITMAP_CACHE);
     return out;
@@ -201,19 +204,38 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     const labels = [];
     const visible = new Set();
     let loading = false, unavailable = false, hasData = false, blank = false;
-    // Bitmaps are used up to MAX_BITMAP device pixels a tile; deeper zooms paint the few visible tiles as vectors when still.
+    // Up to MAX_BITMAP device pixels a tile is one bitmap. Deeper, the tile is cut into parts of 256–512 CSS pixels, each
+    // its own sharp bitmap, so neither a still map nor a pinch ever shows a tile stretched many times over.
     const blit = (key, tile, left, top, tileSize) => {
       const want = tileSize * dpr;
-      if (want > MAX_BITMAP * 1.5 && !busy) {
-        context.save(); context.beginPath(); context.rect(left, top, tileSize + 0.5, tileSize + 0.5); context.clip();
-        context.translate(left, top); context.scale(tileSize / EXTENT, tileSize / EXTENT);
-        paint(context, tile, want, { ...colors, dpr: 1 });
-        context.restore();
+      if (want <= MAX_BITMAP * 1.5) {
+        const bmp = bitmapFor(key, tile, want, colors);
+        if (!bmp) return false;
+        context.drawImage(bmp.surface, left, top, tileSize + 0.5, tileSize + 0.5);
         return true;
       }
-      const bmp = bitmapFor(key, tile, want, colors);
-      if (!bmp) return false;
-      context.drawImage(bmp.surface, left, top, tileSize + 0.5, tileSize + 0.5);
+      const f = 2 ** Math.max(1, Math.floor(Math.log2(tileSize / TILE))), part = tileSize / f;
+      let all = true;
+      for (let sy = Math.max(0, Math.floor(-top / part)); sy < Math.min(f, Math.ceil((height - top) / part)); sy++) {
+        for (let sx = Math.max(0, Math.floor(-left / part)); sx < Math.min(f, Math.ceil((width - left) / part)); sx++) {
+          const pl = left + sx * part, pt = top + sy * part;
+          const bmp = bitmapFor(`${key}@${f}/${sx}/${sy}`, tile, part * dpr, colors, { f, sx, sy });
+          if (bmp) { context.drawImage(bmp.surface, pl, pt, part + 0.5, part + 0.5); continue; }
+          // Not painted yet (a few parts a frame): a coarser part, or the whole tile, cut to this part stands in.
+          let shown = false;
+          for (let g = f / 2; g >= 1 && !shown; g /= 2) {
+            const k = f / g, coarse = bitmaps.get(g === 1 ? key : `${key}@${g}/${Math.floor(sx / k)}/${Math.floor(sy / k)}`);
+            if (!coarse || coarse.theme !== colors.theme) continue;
+            const cut = coarse.px / (g === 1 ? f : k);
+            context.drawImage(coarse.surface, (g === 1 ? sx : sx % k) * cut, (g === 1 ? sy : sy % k) * cut, cut, cut, pl, pt, part + 0.5, part + 0.5);
+            shown = true;
+          }
+          if (!shown) all = false;
+        }
+      }
+      // A missing part is painted within the next frames (bitmapFor asked for them); a parent stand-in would cover the
+      // parts already drawn, so the tile counts as shown.
+      if (!all) owed = true;
       return true;
     };
     // While a tile loads, its parent (cut to the right quarter) or its already loaded children stand in for it.

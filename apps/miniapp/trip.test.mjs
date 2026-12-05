@@ -361,3 +361,11 @@ test('the map\'s «my location» button: the first press finds the position, the
   await locate.dispatch('click'); await flushView();
   assert.equal(calls, 1, 'the second press zooms on the same fix');
 });
+
+test('full-screen map: only the map and header block touch gestures, so the bottom card still scrolls', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const css = await readFile(new URL('./app.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /(^|\n|,\s*)\.view--trip\s*(,[^{]*)?\{[^}]*touch-action:\s*none/, 'touch-action on the whole view would also stop the card');
+  assert.match(css, /\.view--trip \.tp-stage[^{]*\{[^}]*touch-action: none/);
+  assert.match(css, /\.view--trip \.tp-sheet__body[^{]*\{[^}]*touch-action: pan-y/);
+});

@@ -1212,7 +1212,9 @@ body[data-view="trip"] .app-main { padding: 0; }
 .tp-step-actions [hidden] { display: none; }
 .tp-sheet__body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 12px; align-content: start; }
 .tp-sheet__body .tp-form { gap: 10px; }
-/* Nothing on the full-screen map may start the browser's own page zoom; only the card scrolls (vertically). */
-.view--trip, .view--trip .tp-map__tag { touch-action: none; }
+/* Nothing on the full-screen map may start the browser's own page zoom; only the card scrolls (vertically).
+   touch-action applies to an element and everything inside it, so `none` stays on the map and header only: on the whole
+   view it would also stop the card from scrolling. */
+.view--trip .tp-stage, .view--trip .tp-head, .view--trip .tp-map__tag { touch-action: none; }
 .view--trip .tp-map__tag { pointer-events: none; }
-.view--trip .tp-sheet__body { touch-action: pan-y; }
+.view--trip .tp-sheet, .view--trip .tp-sheet__body { touch-action: pan-y; }
