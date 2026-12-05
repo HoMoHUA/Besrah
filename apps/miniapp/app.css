@@ -1145,3 +1145,37 @@ a, button { text-decoration: none !important; }
 .tp-corner[open] > summary b::after { content: ' ▴'; }
 .tp-corner > summary span { font-size: .75rem; color: var(--muted); }
 .tp-corner__body { padding: 0 12px 12px; display: grid; gap: 8px; width: min(300px, 80vw); }
+
+/* Map-first Besrah page, full height like a ride app: the map fills the screen under the header, the actions float on it. */
+.tp-map--inline .tp-map__viewport canvas { height: calc(100dvh - var(--safe-top, 0px) - var(--bottom-nav-h) - var(--safe-bottom) - 150px); min-height: 360px; max-height: none; }
+.tp-map--inline .tp-map__actions { position: absolute; inset-inline: 12px; inset-block-end: 12px; z-index: 2; display: grid; gap: 8px; margin: 0; }
+.tp-map--inline .tp-map__actions [hidden] { display: none; }
+.tp-map--inline .tp-map__zoom { inset-block-end: 76px; }
+.tp-map--inline .tp-map__credit { position: absolute; inset-inline-end: 8px; inset-block-start: 6px; font-size: 10px; opacity: .75; }
+.tp-map--inline .tp-map__status { position: absolute; inset-inline: 0; inset-block-start: 40%; margin: 0 auto; width: max-content; max-width: 80%; padding: 6px 12px; border-radius: 10px; background: var(--surface); box-shadow: 0 1px 4px #0003; text-align: center; }
+.tp-map--inline .tp-map__status[hidden] { display: none; }
+.tp-map__locate { background: var(--surface); color: var(--accent); }
+.tp-corner { inset-block-start: 28px; }
+.tp-head-links { margin-inline-start: auto; display: flex; gap: 6px; }
+.tp-head-link { display: grid; justify-items: center; gap: 2px; min-width: 52px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.tp-head-link .hms { font-size: 22px; color: var(--accent); }
+.tp-head-link:active { transform: translateY(1px); }
+
+/* Map page: the app header (logo + search pill) gives way to the page's own header in the same pill style. */
+body[data-view="trip"] #app-top { display: none; }
+.view--trip .tp-head { position: sticky; top: calc(8px + var(--safe-top, 0px)); z-index: 3; min-height: var(--header-h); padding: 8px 10px; margin-bottom: 0; }
+.view--trip .tp-head h1 { font-size: 20px; }
+.view--trip { gap: 12px; }
+/* Snapp's order: a tag over the pin says which point is being set; origin teal, destination orange. */
+.tp-map__tag { position: absolute; top: 50%; left: 50%; transform: translate(-50%, calc(-100% - 34px)); z-index: 1; padding: 3px 10px; border-radius: 8px; background: var(--map-from); color: #fff; font-size: 12px; font-weight: 800; white-space: nowrap; pointer-events: none; }
+.tp-map[data-step="to"] .tp-map__tag, .tp-map[data-step="to"] .tp-map__pin { background: var(--map-to); }
+.tp-map[data-step="done"] .tp-map__pin { opacity: .35; }
+.tp-step-hint { margin: 0; color: var(--muted); font-size: 13px; }
+.tp-summary { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.tp-summary__row { display: flex; align-items: center; gap: 8px; }
+.tp-summary__row .tp-chosen { flex: 1; min-width: 0; margin: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tp-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.tp-dot--from { background: var(--map-from, #0A5556); }
+.tp-dot--to { background: var(--map-to, #d66a34); }
+.tp-summary .tp-swap { justify-self: start; }
+[hidden].tp-pick, [hidden].tp-summary, [hidden].tp-when, [hidden].tp-submit, [hidden].tp-step-hint { display: none; }
