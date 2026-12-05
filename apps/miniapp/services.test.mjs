@@ -7,7 +7,7 @@ test('Besrah is one transport service; food and pay are visibly unavailable sibl
   assert.deepEqual(SERVICES.filter(isLive).map(s => s.id), ['besrah', 'food', 'pay']);
   const besrah = SERVICES[0];
   assert.equal(besrah.title, 'بسراه');
-  assert.deepEqual(besrah.action, { type: 'view', view: 'metro' });
+  assert.deepEqual(besrah.action, { type: 'view', view: 'trip' }, 'Besrah opens on the map page');
   for (const service of SERVICES) {
     assert.ok(service.subtitle && service.blurb && service.logo);
     assert.match(service.logo, /^assets\/services\/[a-z]+\.svg$/);

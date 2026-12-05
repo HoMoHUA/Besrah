@@ -269,6 +269,23 @@ describe('places: input without multi-result search', () => {
     await app.close();
   });
 
+  it('near a point outside Mashhad, the address is searched as typed and accepted within 80 km of the map view', async () => {
+    const ahvaz = { lat: 31.3183, lon: 48.6706 };
+    const { router, calls } = counting({ status: 'ok', point: { lat: 31.33, lon: 48.69 } });
+    const app = buildServer({ now: () => NOW_MS, trip: { router, stations, metro: null } });
+    const res = (await post(app, { q: 'کیانپارس', near: ahvaz })).json();
+    expect(calls).toEqual(['کیانپارس']);
+    expect(res.geocoder).toBe('ok');
+    expect(res.places.some((p: { kind: string }) => p.kind === 'station')).toBe(false);
+    const far = counting({ status: 'ok', point: { lat: 35.7, lon: 51.4 } });
+    const app2 = buildServer({ now: () => NOW_MS, trip: { router: far.router, stations, metro: null } });
+    expect((await post(app2, { q: 'کیانپارس', near: ahvaz })).json().geocoder).toBe('outside_coverage');
+    expect((await post(app2, { q: 'x y', near: { lat: 41, lon: 29 } })).statusCode).toBe(400);
+    const coords = (await post(app2, { q: '31.33000, 48.69000', near: ahvaz })).json();
+    expect(coords).toMatchObject({ coordinates: 'ok' }); expect(coords.places[0].nearStation).toBeUndefined();
+    await app.close(); await app2.close();
+  });
+
   it('the adapter separates a no-match answer from a failure and remembers a 485 denial', async () => {
     let calls = 0;
     const none = createNeshan({ geocodingKey: KEY, now: () => NOW_MS, fetch: (async () => json({ status: 'NO_RESULT' })) as typeof fetch });
@@ -301,8 +318,22 @@ describe('routes', () => {
     expect((await post(app, '/app/api/trip', { ...ok, extra: 1 })).statusCode).toBe(400);
     expect((await post(app, '/app/api/trip', { ...ok, from: { lat: 'x', lon: 1 } })).statusCode).toBe(400);
     expect((await post(app, '/app/api/trip', { ...ok, time: '25:00' })).statusCode).toBe(400);
-    expect((await post(app, '/app/api/trip', { ...ok, to: { lat: 35.7, lon: 51.4 } })).statusCode).toBe(422);
+    expect((await post(app, '/app/api/trip', { ...ok, to: { lat: 41.0, lon: 29.0 } })).statusCode).toBe(422);
     expect((await app.inject({ method: 'GET', url: '/app/api/trip' })).statusCode).toBe(404);
+    await app.close();
+  });
+
+  it('outside Mashhad (still in Iran) plans car and walk only, with no metro, and says so first', async () => {
+    let asked = 0;
+    const app = make(fakeRouter(5400, 900), (async () => { asked++; return []; }) as unknown as MetroPlanner);
+    const res = await post(app, '/app/api/trip', { from: { lat: 31.3183, lon: 48.6706 }, to: { lat: 31.29, lon: 48.72 } });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(asked).toBe(0);
+    expect(body.coverage).toBe('car_only');
+    expect(body.options.every((o: { kind: string }) => o.kind !== 'metro')).toBe(true);
+    expect(body.options.some((o: { kind: string }) => o.kind === 'car')).toBe(true);
+    expect(body.disclaimers[0]).toMatch(/فقط در مشهد/);
     await app.close();
   });
 

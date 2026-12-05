@@ -29,7 +29,8 @@ test('segmented tabs select once, ignore the active tab and move with the arrow 
   installFoodDom(t);
   const picked = [];
   const seg = segmented({ tabs: TRANSPORT_TABS, active: 'metro', label: 'x', onSelect: id => picked.push(id) });
-  const [metro, trip] = findAll(seg, n => n.tagName === 'button');
+  const [trip, metro] = findAll(seg, n => n.tagName === 'button');
+  assert.deepEqual(TRANSPORT_TABS.map(([id]) => id), ['trip', 'metro'], 'the map page is the first tab');
   assert.equal(metro.getAttribute('aria-selected'), 'true'); assert.equal(trip.getAttribute('aria-selected'), 'false'); assert.equal(trip.getAttribute('tabindex'), '-1');
   click(metro); click(trip);
   seg.listeners.get('keydown')({ key: 'ArrowLeft' }); seg.listeners.get('keydown')({ key: 'Enter' });
