@@ -11,6 +11,8 @@ import { snappPriceBlock, createSnappRequest } from '../ui/snapp-link.js';
 import { cheapestSnapp } from '../snapp-search.js';
 
 const DEBOUNCE_MS = 400;
+// The pin's height on the full-screen map (matches `.view--trip .tp-map__pin { top: 42% }`), above the card.
+const PIN_Y = 0.42;
 const BASIS = { routed: 'اندازه گیری مسیریاب', model: 'مدل برنامهٔ قطار', assumption: 'فرض', unknown: 'نامعلوم' };
 const KIND = { metro: 'مترو', car: 'خودرو', walk: 'پیاده' };
 const REASONS = {
@@ -203,6 +205,15 @@ export function createTripView(ctx) {
     S.result = null; S.status = 'idle'; drawChosen(); drawLocate(); drawOut(); drawSubmit(); drawOrigin();
     return ok;
   }
+  // The map's «my location» button: the first press finds the position; pressing again (as in other map apps) zooms in
+  // close on it so the exact spot can be seen.
+  async function locateOnMap() {
+    const fix = S.from?.precision === 'gps' ? S.from : null;
+    if (fix && Date.now() - (S.locatedAt ?? 0) < 60_000) { map?.recenter(fix, 18, { animate: true }); return true; }
+    const ok = await locate();
+    if (ok) S.locatedAt = Date.now();
+    return ok;
+  }
   const tg = () => globalThis.window?.Telegram?.WebApp;
   const locateNote = h('p', { class: 'fd-note', role: 'status' });
   const locateBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: locate }, 'موقعیت من');
@@ -291,6 +302,7 @@ export function createTripView(ctx) {
       const result = await api.trip(payload, mine.signal);
       if (mine !== tripController) return;
       S.result = result; S.status = 'ok';
+      openSheet(true);
       queueMicrotask?.(() => out.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
       snappPrice(payload.from, payload.to);
     } catch (error) {
@@ -371,7 +383,8 @@ export function createTripView(ctx) {
   }
 
   let originControls = null;
-  function drawOrigin() { if (originControls) originControls.hidden = Boolean(S.gps && !S.from); }
+  // In the origin step the search stays open (Snapp lets you type the origin); elsewhere «my location» needs no search.
+  function drawOrigin() { if (originControls) originControls.hidden = Boolean(S.gps && !S.from) && S.step !== 'from'; }
   const pickerBlock = (key, label, extra) => {
     const input = h('input', { class: 'fd-input', type: 'search', enterkeyhint: 'search', autocomplete: 'off', placeholder: `${label}: نام ایستگاه یا نشانی`, 'aria-label': label });
     input.addEventListener('input', () => { S.pick[key].q = input.value; clearTimeout(timers[key]); timers[key] = setTimeout(() => search(key), DEBOUNCE_MS); });
@@ -394,7 +407,7 @@ export function createTripView(ctx) {
     return { lat: Math.round(c.lat * 1e4) / 1e4, lon: Math.round(c.lon * 1e4) / 1e4 };
   }
   const map = createMapPicker({
-    inline: true, label: 'نقطه', zoom: 13, onLocate: () => locate(),
+    inline: true, label: 'نقطه', zoom: 13, focusY: PIN_Y, onLocate: () => locateOnMap(),
     markers: () => [S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }].filter(Boolean),
     overlay: pinTag,
     choices: [
@@ -418,6 +431,8 @@ export function createTripView(ctx) {
   const whenRow = h('label', { class: 'tp-when' }, h('span', { text: 'ساعت حرکت (خالی یعنی اکنون)' }), timeInput);
   function setStep(step) {
     S.step = step;
+    if (step !== 'done' && typeof openSheet === 'function') openSheet(false);
+    drawOrigin();
     const label = step === 'from' ? 'مبدأ' : step === 'to' ? 'مقصد' : '';
     pinTag.textContent = label; pinTag.hidden = !label;
     map.el.dataset.step = step;
@@ -432,6 +447,18 @@ export function createTripView(ctx) {
   }
 
   form.append(stepHint, fromBlock, locateNote, settingsBtn, toBlock, summary, whenRow, submit);
+  // The page does not scroll: the map fills the screen and everything else lives in this card over it (as in Snapp).
+  // The step's confirm button sits on top of the card; the card scrolls inside and can be pulled open for the results.
+  const stepActions = h('div', { class: ['fd-actions', 'tp-step-actions'] }, confirmFrom, confirmTo);
+  const grip = h('button', { type: 'button', class: 'tp-sheet__grip', 'aria-label': 'باز و بسته کردن جزئیات', 'aria-expanded': 'false',
+    onClick: () => openSheet(!sheet_.classList?.contains?.('is-open') && grip.getAttribute('aria-expanded') !== 'true') });
+  const sheetBody = h('div', { class: 'tp-sheet__body' }, form, out);
+  const sheet_ = h('section', { class: 'tp-sheet', 'aria-label': 'مبدأ، مقصد و گزینه‌های سفر' }, grip, stepActions, sheetBody);
+  function openSheet(open) {
+    grip.setAttribute('aria-expanded', String(open));
+    sheet_.className = open ? 'tp-sheet is-open' : 'tp-sheet';
+  }
+  for (const key of ['from', 'to']) inputs[key]?.addEventListener('focus', () => openSheet(true));
 
   el.append(
     // On this page the app's own header (logo + search pill) is hidden; this header takes its place in the same style.
@@ -443,7 +470,7 @@ export function createTripView(ctx) {
         h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('metro') }, icon('tram_fill'), h('span', { text: 'مترو' })),
         h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('bus') }, icon('bus_fill'), h('span', { text: 'اتوبوس' })))),
     h('div', { class: 'tp-stage' }, map.el),
-    form, out);
+    sheet_);
   drawChosen(); drawLocate(); drawSubmit(); drawOut(); ['from', 'to'].forEach(drawPick); drawOrigin(); setStep('from');
   // A destination handed over by another view (a Snapp Pay branch's or a food vendor's point): the map goes there, the
   // destination is set, any earlier trip is cleared, and the person chooses the origin (Snapp's order).
