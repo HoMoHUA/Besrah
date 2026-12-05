@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildServer } from '../../src/server.js';
-import { createServiceSession, createSnappClient, normalizePhone, parsePrice, type SnappSession } from '../../src/providers/snapp.js';
+import { createServiceSession, createSnappClient, normalizePhone, parsePrice, parseFlexi, type SnappSession } from '../../src/providers/snapp.js';
 
 const CFG = { clientId: 'client-id', clientSecret: 'client-secret', captchaClient: 'captcha-client' };
 const SESSION: SnappSession = { access: 'a'.repeat(40), refresh: 'r'.repeat(30), deviceId: '11111111-2222-4333-8444-555555555555' };
@@ -209,5 +209,14 @@ describe('price slider (flexi)', () => {
     expect(s.flexi).toEqual({ defaultStep: 0, steps: [{ step: -1, priceToman: 90_000 }, { step: 0, priceToman: 98_000 }, { step: 1, priceToman: 110_000 }] });
     expect(parsePrice(svc({ ...on, is_upfront_enabled: false }))!.services[0]).not.toHaveProperty('flexi');
     expect(parsePrice(svc({ ...on, prices: [{ step: 0, final: 1 }] }))!.services[0]!.priceToman).toBe(100_000);
+  });
+  it('keeps every step Snapp sends, as its app does: wide ranges, more than 30 steps, default in the middle', () => {
+    const prices = Array.from({ length: 61 }, (_, i) => ({ step: (i - 30) * 2, final: 1_000_000 + (i - 30) * 20_000 }));
+    const f = parseFlexi({ is_upfront_enabled: true, config: { default_step: 0 }, prices })!;
+    expect(f.steps).toHaveLength(61);
+    expect(f.steps[0]).toEqual({ step: -60, priceToman: 40_000 });
+    expect(f.steps[60]).toEqual({ step: 60, priceToman: 160_000 });
+    expect(f.defaultStep).toBe(0);
+    expect(parseFlexi({ is_upfront_enabled: true, config: { default_step: 99 }, prices })!.defaultStep).toBe(60);
   });
 });

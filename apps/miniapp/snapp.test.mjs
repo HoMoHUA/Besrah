@@ -308,3 +308,14 @@ test('Android: the slider step and other ride types go with the request from the
   await assert.rejects(snapp.snappRequest(from, to, 31, { access: 'x' }));
   assert.equal(bodies.length, 1);
 });
+
+test('the slider has every step Snapp sends: the lowest price is the lowest of Snapp, not its default', async t => {
+  installFoodDom(t);
+  const { parseFlexi } = await import('./snapp-device.js');
+  const prices = Array.from({ length: 41 }, (_, i) => ({ step: (i - 20) * 5, final: 1_000_000 + (i - 20) * 10_000 }));
+  const f = parseFlexi({ is_upfront_enabled: true, config: { default_step: 0 }, prices });
+  assert.equal(f.steps.length, 41);
+  assert.deepEqual(f.steps[0], { step: -100, priceToman: 80_000 });
+  assert.equal(f.defaultStep, 0);
+  assert.equal(parseFlexi({ is_upfront_enabled: true, config: { default_step: -500 }, prices }).defaultStep, -100);
+});

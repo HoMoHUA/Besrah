@@ -33,19 +33,27 @@ export interface SnappFlexi { steps: Array<{ step: number; priceToman: number }>
 export interface SnappService { id: number; name: string; description: string; priceToman: number | null; etaMin: number | null; enabled: boolean; flexi?: SnappFlexi }
 /** Intercity (31) also needs a passenger count and a bidding choice, which Besrah does not ask for. */
 export const requestableService = (id: unknown): id is number => Number.isInteger(id) && (id as number) > 0 && (id as number) < 1000 && id !== 31;
-export const validFlexiStep = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= -50 && (v as number) <= 50;
+export const validFlexiStep = (v: unknown): v is number => Number.isInteger(v) && Math.abs(v as number) <= 1000;
 
 /** The slider as Snapp's own app reads it: only when upfront flexi is on and it has at least two steps. */
 export function parseFlexi(f: any): SnappFlexi | null {
   if (!f || f.is_upfront_enabled !== true || !Array.isArray(f.prices)) return null;
-  const steps = (f.prices as any[]).slice(0, 30)
-    .filter(p => validFlexiStep(p?.step) && typeof p.final === 'number' && p.final > 0)
-    .map(p => ({ step: p.step as number, priceToman: Math.round(p.final / 10) }))
-    .sort((a, b) => a.step - b.step)
-    .filter((p, i, all) => i === 0 || all[i - 1]!.step !== p.step);
+  // As Snapp's app: every price Snapp sends (no range limit on steps), low to high, the default step clamped to the ends.
+  const steps: SnappFlexi['steps'] = [];
+  for (const p of (f.prices as any[]).slice(0, 100)) {
+    if (validFlexiStep(p?.step) && typeof p.final === 'number' && p.final > 0 && !steps.some(q => q.step === p.step)) {
+      steps.push({ step: p.step, priceToman: Math.round(p.final / 10) });
+    }
+  }
   if (steps.length < 2) return null;
-  const wanted = f.config?.default_step ?? 0;
-  return { steps, defaultStep: steps.some(p => p.step === wanted) ? wanted : steps[0]!.step };
+  steps.sort((a, b) => a.step - b.step);
+  return { steps, defaultStep: defaultFlexiStep(steps, f.config?.default_step) };
+}
+function defaultFlexiStep(steps: { step: number }[], wanted: unknown): number {
+  const first = steps[0]!.step, last = steps[steps.length - 1]!.step;
+  const w = typeof wanted === 'number' ? wanted : 0;
+  const c = first <= last ? Math.min(last, Math.max(first, w)) : Math.min(first, Math.max(last, w));
+  return steps.reduce((best, p) => (Math.abs(p.step - c) < Math.abs(best - c) ? p.step : best), steps[0]!.step);
 }
 export interface PriceResult { services: SnappService[]; ttlS: number }
 export interface Captcha { type: string; refId: string; solution: string }

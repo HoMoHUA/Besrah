@@ -34,17 +34,21 @@ export function nativeSnapp(native, key, body, bearer = '', extra = '', timeoutM
 }
 
 /** Snapp's price slider («فلکسی»), read as Snapp's own app does; same as parseFlexi in packages/core. */
-export const validFlexiStep = v => Number.isInteger(v) && v >= -50 && v <= 50;
+export const validFlexiStep = v => Number.isInteger(v) && Math.abs(v) <= 1000;
 export function parseFlexi(f) {
   if (!f || f.is_upfront_enabled !== true || !Array.isArray(f.prices)) return null;
-  const steps = f.prices.slice(0, 30)
-    .filter(p => validFlexiStep(p?.step) && typeof p.final === 'number' && p.final > 0)
-    .map(p => ({ step: p.step, priceToman: Math.round(p.final / 10) }))
-    .sort((a, b) => a.step - b.step)
-    .filter((p, i, all) => i === 0 || all[i - 1].step !== p.step);
+  // As Snapp's app: every price Snapp sends (no range limit on steps), low to high, the default step clamped to the ends.
+  const steps = [];
+  for (const p of f.prices.slice(0, 100)) {
+    if (validFlexiStep(p?.step) && typeof p.final === 'number' && p.final > 0 && !steps.some(q => q.step === p.step)) {
+      steps.push({ step: p.step, priceToman: Math.round(p.final / 10) });
+    }
+  }
   if (steps.length < 2) return null;
-  const wanted = f.config?.default_step ?? 0;
-  return { steps, defaultStep: steps.some(p => p.step === wanted) ? wanted : steps[0].step };
+  steps.sort((a, b) => a.step - b.step);
+  const first = steps[0].step, last = steps[steps.length - 1].step, w = typeof f.config?.default_step === 'number' ? f.config.default_step : 0;
+  const c = first <= last ? Math.min(last, Math.max(first, w)) : Math.min(first, Math.max(last, w));
+  return { steps, defaultStep: steps.reduce((best, p) => (Math.abs(p.step - c) < Math.abs(best - c) ? p.step : best), first) };
 }
 
 export function parsePrice(body) {
