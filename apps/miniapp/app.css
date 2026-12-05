@@ -918,6 +918,9 @@ a, button { text-decoration: none !important; }
 .tp-controls { display: grid; gap: 8px; }
 .tp-controls[hidden] { display: none; }
 .pf-body { display: grid; gap: 12px; }
+.pf-slot { display: contents; }
+.otp-input { font-size: 1.35rem; text-align: center !important; letter-spacing: .5em !important; font-variant-numeric: tabular-nums; padding-inline: 12px; }
+.otp-hint { margin-top: 4px; }
 .pf-state { margin: 0; font: 800 15px/1.8 var(--font-sans); color: var(--ink); }
 .pf-label { margin: 8px 0 6px; font: 700 13px var(--font-sans); color: var(--ink); }
 .pf-export { margin: 0; max-height: 220px; overflow: auto; padding: 10px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink); font: 500 11px/1.6 ui-monospace, monospace; direction: ltr; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }

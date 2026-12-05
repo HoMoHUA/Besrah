@@ -224,8 +224,13 @@ export function createProfileView(ctx) {
       }}, 'لغو یادآوری'));
   }
 
+  // The Snapp and Snapp Pay cards are never taken out of the page: removing a card, even to put it straight back, takes the
+  // focus from its code field and closes the phone keyboard. Only the parts around them are rebuilt.
+  const top = h('div', { class: 'pf-slot' }), rest = h('div', { class: 'pf-slot' });
+  body.append(...[top, snappCard?.el, snappPayCard?.el, rest].filter(Boolean));
   function draw() {
-    body.replaceChildren(...[S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard(), snappCard?.el ?? null, snappPayCard?.el ?? null, reminderCard(), codeCard(), prefsCard(), savedCard(), privacyCard()].filter(Boolean));
+    top.replaceChildren(...[S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard()].filter(Boolean));
+    rest.replaceChildren(...[reminderCard(), codeCard(), prefsCard(), savedCard(), privacyCard()].filter(Boolean));
   }
   el.append(h('header', { class: 'view__head' }, h('p', { class: 'eyebrow', text: 'PROFILE' }), h('h1', { class: 'view__title', text: 'پروفایل' }), h('p', { class: 'view__sub', text: 'ترجیحات و حساب شما؛ همه چیز اختیاری است.' })), body);
   draw();

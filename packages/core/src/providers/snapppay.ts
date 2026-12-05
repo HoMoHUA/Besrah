@@ -227,7 +227,7 @@ export function registerSnappPay(app: FastifyInstance, opts: { client?: SnappPay
     if (!verifyLimit.allow(clientKey(req))) return limited(reply);
     const b = req.body as { loginId?: unknown; code?: unknown } | null;
     const login = loginOf(b?.loginId);
-    const code = typeof b?.code === 'string' ? b.code.replace(/[۰-۹]/g, c => String(c.charCodeAt(0) - 0x06f0)).trim() : '';
+    const code = typeof b?.code === 'string' ? b.code.replace(/[۰-۹]/g, c => String(c.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x0660)).replace(/\s+/g, '') : '';
     if (!/^\d{6}$/.test(code)) return reply.code(400).send({ error: 'bad_code' });
     if (!login) return reply.code(409).send({ error: 'restart' });
     try {

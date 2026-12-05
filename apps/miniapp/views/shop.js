@@ -62,7 +62,11 @@ export function createShopView(ctx) {
   }
   function drawAccount() {
     if (!snappPay) { acctBox.replaceChildren(h('div', { class: 'pay-soon', role: 'note' }, h('b', { text: 'پرداخت و کیف پول' }), h('span', { class: 'cm-badge', text: 'به زودی' }))); return; }
-    acctBox.replaceChildren(linked() ? snappPayAccountBlock(S.acct.data, { status: S.acct.status === 'idle' ? 'loading' : S.acct.status, onRetry: loadAccount }) : (linkCard?.draw(), linkCard?.el ?? null));
+    if (linked()) { acctBox.replaceChildren(snappPayAccountBlock(S.acct.data, { status: S.acct.status === 'idle' ? 'loading' : S.acct.status, onRetry: loadAccount })); return; }
+    linkCard?.draw();
+    // The login card stays where it is while the person types the code (taking it out closes the keyboard).
+    if (linkCard && acctBox.children?.[0] !== linkCard.el) acctBox.replaceChildren(linkCard.el);
+    else if (!linkCard) acctBox.replaceChildren();
   }
   async function runSnappPay(reset) {
     clearTimeout(timer); controller?.abort(); controller = new AbortController();

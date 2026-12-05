@@ -4,6 +4,7 @@
 // stays on this device (store.setSnappSession) and is used only to ask Snapp for ride prices. «قطع اتصال» removes it.
 import { h } from './dom.js';
 import { fa } from '../format.js';
+import { keepFocus, otpDigits, otpField, phoneDigits } from './otp.js';
 
 const ERRORS = {
   bad_phone: 'شمارهٔ همراه درست نیست؛ مثلاً ۰۹۱۲۱۲۳۴۵۶۷.',
@@ -22,22 +23,33 @@ export function createSnappLinkCard({ api, store, onLinked = () => {} }) {
   const el = h('section', { class: 'cm-card about-card snapp-link', 'aria-labelledby': 'pf-snapp' });
   const field = (attrs) => h('input', { class: 'fd-input', dir: 'ltr', autocomplete: 'off', ...attrs });
   const errorText = e => ERRORS[e?.reason] ?? ERRORS[e?.kind === 'rate_limited' ? 'rate_limited' : 'unavailable'];
+  // Made once: a redraw must not replace the field being typed in (the keyboard would close and a pasted code vanish).
+  const codeField = otpField({ label: 'کد پیامک اسنپ', length: 6, onComplete: c => { if (!S.busy && S.step === 'code') verify(c); } });
+  const phoneInput = field({ type: 'tel', inputmode: 'tel', autocomplete: 'tel', placeholder: '۰۹۱۲۱۲۳۴۵۶۷', 'aria-label': 'شمارهٔ همراه اسنپ' });
+  phoneInput.addEventListener('input', () => { S.phone = phoneInput.value; });
 
   async function sendCode(captcha) {
+    if (S.busy) return;
+    S.phone = phoneDigits(S.phone);
+    if (!/^09\d{9}$/.test(S.phone)) { S.message = ERRORS.bad_phone; draw(); return; }
     S.busy = true; S.message = ''; draw();
     try {
       const r = await api.snappOtp(S.phone, captcha);
       if (r.status === 'captcha') { S.step = 'captcha'; S.captchaFor = 'otp'; S.captcha = r.captcha; S.wrongCaptcha = Boolean(r.wrong); }
-      else { S.step = 'code'; S.code = ''; S.captcha = null; S.message = 'کد پیامک اسنپ برای شما فرستاده شد.'; }
+      else { S.step = 'code'; S.code = ''; codeField.clear(); S.captcha = null; S.message = 'کد پیامک اسنپ برای شما فرستاده شد.'; }
     } catch (e) { S.message = errorText(e); }
     S.busy = false; draw();
+    if (S.step === 'code') codeField.focus();
   }
-  async function verify(code, captcha) {
+  async function verify(raw, captcha) {
+    if (S.busy) return;
+    const code = otpDigits(raw, 6);
+    if (!/^\d{4,6}$/.test(code)) { S.message = ERRORS.bad_code; draw(); codeField.focus(); return; }
     S.busy = true; S.message = ''; S.code = code; draw();
     try {
       const r = await api.snappVerify(S.phone, code, captcha);
       if (r.status === 'captcha') { S.step = 'captcha'; S.captchaFor = 'verify'; S.captcha = r.captcha; S.wrongCaptcha = Boolean(r.wrong); }
-      else { store.setSnappSession(r.session, r.phoneHint); S.step = 'phone'; S.phone = ''; S.code = ''; S.captcha = null; S.message = 'حساب اسنپ شما وصل شد.'; onLinked(); }
+      else { store.setSnappSession(r.session, r.phoneHint); S.step = 'phone'; S.phone = ''; phoneInput.value = ''; S.code = ''; codeField.clear(); S.captcha = null; S.message = 'حساب اسنپ شما وصل شد.'; onLinked(); }
     } catch (e) {
       S.message = errorText(e);
       if (S.step === 'captcha') S.step = 'code';               // a wrong code is typed again on the code screen
@@ -56,8 +68,8 @@ export function createSnappLinkCard({ api, store, onLinked = () => {} }) {
       kids.push(h('p', { class: 'fd-note', text: 'با ورود به اسنپ خودتان، قیمت لحظه‌ای سفر با تخفیف‌های حساب شما زیر گزینه‌های سفر نمایش داده می‌شود و می‌توانید کمترین قیمت ممکن را برای همان مبدأ و مقصد پیدا کنید. برای ارسال درخواست سفر باید آن را جداگانه تأیید کنید. وضعیت سفر و پرداخت در اسنپ است. نشست اسنپ فقط روی همین دستگاه می‌ماند و در سرور ذخیره نمی‌شود.' }));
       if (api.deviceSnapp) kids.push(h('p', { class: 'fd-note', text: 'در برنامهٔ بِسراه، شماره و کد مستقیم از گوشی شما به اسنپ می‌رود و از سرور بسراه نمی‌گذرد.' }));
       if (S.step === 'phone') {
-        const phone = field({ type: 'tel', inputmode: 'tel', placeholder: '۰۹۱۲۱۲۳۴۵۶۷', 'aria-label': 'شمارهٔ همراه اسنپ', value: S.phone });
-        phone.addEventListener('input', () => { S.phone = phone.value; });
+        const phone = phoneInput;
+        if (phone.value !== S.phone) phone.value = S.phone;
         kids.push(phone, h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: 'cm-btn', disabled: S.busy ? 'true' : null, onClick: () => { S.phone = phone.value.trim(); sendCode(); } }, 'دریافت کد پیامک')));
       } else if (S.step === 'captcha') {
         const answer = field({ type: 'text', inputmode: S.captcha?.type === 'numeric' ? 'numeric' : 'text', maxlength: '8', 'aria-label': 'پاسخ تصویر امنیتی اسنپ' });
@@ -71,14 +83,14 @@ export function createSnappLinkCard({ api, store, onLinked = () => {} }) {
             } }, forCode ? 'ورود به اسنپ' : 'ادامه'),
             h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { S.step = forCode ? 'code' : 'phone'; S.captcha = null; draw(); } }, 'انصراف')));
       } else {
-        const code = field({ type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', 'aria-label': 'کد پیامک اسنپ' });
-        kids.push(code, h('div', { class: 'fd-actions' },
-          h('button', { type: 'button', class: 'cm-btn', disabled: S.busy ? 'true' : null, onClick: () => verify(code.value.trim()) }, 'ورود به اسنپ'),
+        // Snapp codes are 4-6 digits; the field only completes on its own at 6, shorter codes use the button.
+        kids.push(codeField.el, h('div', { class: 'fd-actions' },
+          h('button', { type: 'button', class: 'cm-btn', disabled: S.busy ? 'true' : null, onClick: () => verify(codeField.el.value) }, 'ورود به اسنپ'),
           h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], disabled: S.busy ? 'true' : null, onClick: () => sendCode() }, 'کد تازه')));
       }
     }
     if (S.message) kids.push(h('p', { class: 'tp-status', role: 'status', text: S.message }));
-    el.replaceChildren(...kids);
+    keepFocus(el, () => el.replaceChildren(...kids));
   }
   draw();
   return { el, draw };
