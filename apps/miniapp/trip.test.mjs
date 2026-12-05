@@ -321,3 +321,13 @@ test('the map page leads: inline map with origin/destination buttons and a metro
   view.onShow?.(); await flushView(); view.onHide?.();
   assert.equal(requests.length, 0, 'the map in a test DOM without canvas fetches nothing');
 });
+
+test('the Besrah header has metro and bus icons that open their sections', async t => {
+  installFoodDom(t);
+  const went = [];
+  const view = createTripView({ api: createApi({ fetch: async () => { throw new Error('no network'); } }), state: {}, actions: { go: v => went.push(v), back() {} } });
+  const links = findAll(view.el, n => n.tagName === 'button' && String(n.className).includes('tp-head-link'));
+  assert.deepEqual(links.map(b => b.textContent), ['مترو', 'اتوبوس']);
+  for (const b of links) await b.dispatch('click');
+  assert.deepEqual(went, ['metro', 'bus']);
+});

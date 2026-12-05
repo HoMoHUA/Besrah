@@ -1145,3 +1145,18 @@ a, button { text-decoration: none !important; }
 .tp-corner[open] > summary b::after { content: ' ▴'; }
 .tp-corner > summary span { font-size: .75rem; color: var(--muted); }
 .tp-corner__body { padding: 0 12px 12px; display: grid; gap: 8px; width: min(300px, 80vw); }
+
+/* Map-first Besrah page, full height like a ride app: the map fills the screen under the header, the actions float on it. */
+.tp-map--inline .tp-map__viewport canvas { height: calc(100dvh - var(--header-h, 64px) - var(--safe-top, 0px) - var(--bottom-nav-h) - var(--safe-bottom) - 150px); min-height: 360px; max-height: none; }
+.tp-map--inline .tp-map__actions { position: absolute; inset-inline: 10px; inset-block-end: 12px; z-index: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
+.tp-map--inline .tp-map__actions [hidden] { display: none; }
+.tp-map--inline .tp-map__zoom { inset-block-end: 76px; }
+.tp-map--inline .tp-map__credit { position: absolute; inset-inline-end: 8px; inset-block-start: 6px; font-size: 10px; opacity: .75; }
+.tp-map--inline .tp-map__status { position: absolute; inset-inline: 0; inset-block-start: 40%; margin: 0 auto; width: max-content; max-width: 80%; padding: 6px 12px; border-radius: 10px; background: var(--surface); box-shadow: 0 1px 4px #0003; text-align: center; }
+.tp-map--inline .tp-map__status[hidden] { display: none; }
+.tp-map__locate { background: var(--surface); color: var(--accent); }
+.tp-corner { inset-block-start: 28px; }
+.tp-head-links { margin-inline-start: auto; display: flex; gap: 6px; }
+.tp-head-link { display: grid; justify-items: center; gap: 2px; min-width: 52px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.tp-head-link .hms { font-size: 22px; color: var(--accent); }
+.tp-head-link:active { transform: translateY(1px); }

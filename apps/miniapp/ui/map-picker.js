@@ -3,6 +3,8 @@ import { fa } from '../format.js';
 
 const TILE = 256;
 const EXTENT = 4096;
+const MIN_ZOOM = 5, MAX_ZOOM = 19;
+const TILE_CACHE = 400, BITMAP_CACHE = 48, MAX_BITMAP = 1024, MAX_PENDING = 16, PAINTS_PER_FRAME = 3;
 const DEFAULT_POINT = { lat: 36.297, lon: 59.606 };
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 
@@ -26,144 +28,235 @@ function trace(ctx, points) {
 
 /**
  * The map. In a sheet it picks one point (`label`, `onPick`, `onClose`). Inline (`inline: true`) it is the trip page's main
- * surface: `choices` are the buttons under it (each gets the point under the pin), `markers()` returns the points already
- * chosen, and `recenter(point)` moves the view, e.g. to the person's own location.
+ * surface: `choices` are the buttons over its lower edge (each gets the point under the pin), `markers()` returns the points
+ * already chosen, `onLocate` adds a «my location» button, and `recenter(point)` moves the view.
+ *
+ * Smoothness: each tile is painted once into a bitmap and reused while panning and zooming; a tile that is still loading is
+ * covered by its parent (zooming in) or its children (zooming out), so the map never flashes blank; zoom buttons, wheel and
+ * double-tap animate, and pinch/wheel zoom around the fingers or the cursor.
  */
-export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, zoom: startZoom = 15 }) {
+export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, zoom: startZoom = 15, onLocate = null }) {
   const canvas = h('canvas', { tabindex: 0, 'aria-label': 'نقشه. با کلیدهای جهت حرکت کنید و با مثبت و منفی بزرگ‌نمایی را تغییر دهید.' });
-  const status = h('p', { class: 'fd-note', role: 'status' });
+  const status = h('p', { class: ['fd-note', 'tp-map__status'], role: 'status' });
   const pickAt = (name, fn) => {
     const { lat, lon } = mapPointAt(center);
     fn({ lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, precision: 'coordinates', name });
   };
   const confirms = (choices ?? [{ text: `تأیید ${label}`, name: `${label} روی نقشه`, onPick }]).map(c =>
     h('button', { type: 'button', class: ['cm-btn', c.ghost && 'cm-btn--ghost'], disabled: true, onClick: () => pickAt(c.name ?? c.text, c.onPick) }, c.text));
-  const setConfirm = off => { for (const b of confirms) { b.disabled = off; if (off) b.setAttribute?.('disabled', 'true'); else b.removeAttribute?.('disabled'); } };
+  let confirmOff = null;
+  const setConfirm = off => {
+    if (off === confirmOff) return;
+    confirmOff = off;
+    for (const b of confirms) { b.disabled = off; if (off) b.setAttribute?.('disabled', 'true'); else b.removeAttribute?.('disabled'); }
+  };
   const context = canvas.getContext?.('2d') ?? null;
-  const cache = new Map(), pending = new Map();
+  const cache = new Map(), pending = new Map(), bitmaps = new Map();
   let center = projectMapPoint(start);
-  let zoom = startZoom, frame = 0, active = false;
+  let zoom = clamp(startZoom, MIN_ZOOM, MAX_ZOOM), target = zoom, anchor = null;
+  let frame = 0, active = false, idleTimer = 0, interacting = false, lastTap = null;
   const pointers = new Map();
   const coords = () => {
     const { lat, lon } = mapPointAt(center);
     return `${fa(lat.toFixed(5))}، ${fa(lon.toFixed(5))}`;
   };
   const observe = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+  const touch = () => {
+    interacting = true;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { interacting = false; schedule(); }, 160);
+  };
 
   function schedule() {
     if (active && !frame) frame = requestAnimationFrame(() => { frame = 0; draw(); });
   }
 
-  function getTile(key) {
+  function remember(map, key, value, limit) {
+    map.delete(key); map.set(key, value);
+    while (map.size > limit) map.delete(map.keys().next().value);
+  }
+
+  /** The tile's data if it is here; starts loading it otherwise (`undefined` = loading, `false` = failed, `null` = empty sea). */
+  function getTile(key, load = true) {
     if (cache.has(key)) {
       const tile = cache.get(key);
-      cache.delete(key);
-      cache.set(key, tile);
+      remember(cache, key, tile, TILE_CACHE);
       return tile;
     }
-    if (!pending.has(key)) {
+    if (load && !pending.has(key) && pending.size < MAX_PENDING) {
       const request = new AbortController();
       pending.set(key, request);
-      const timeout = setTimeout(() => {
-        cache.set(key, false);
-        request.abort();
-      }, 8000);
+      let timedOut = false;
+      const timeout = setTimeout(() => { timedOut = true; request.abort(); }, 10000);
       fetch(new URL(`api/map/tiles/${key}`, document.baseURI), { signal: request.signal })
         .then(response => {
           if (response.status === 204) return null;
           if (!response.ok) throw new Error('map unavailable');
           return response.json();
         })
-        .then(tile => cache.set(key, tile))
-        .catch(() => { if (!request.signal.aborted) cache.set(key, false); })
+        .then(tile => remember(cache, key, tile, TILE_CACHE))
+        .catch(() => { if (!request.signal.aborted || timedOut) remember(cache, key, false, TILE_CACHE); })
         .finally(() => {
           clearTimeout(timeout);
           pending.delete(key);
-          if (cache.size > 100) cache.delete(cache.keys().next().value);
           schedule();
         });
     }
     return undefined;
   }
 
-  function drawTile(tile, left, top, size, style, labels) {
-    const color = key => style.getPropertyValue(key).trim();
-    context.save();
-    context.translate(left, top);
-    context.beginPath();
-    context.rect(0, 0, size + 0.25, size + 0.25);
-    context.clip();
-    const scale = size / EXTENT;
-    context.scale(scale, scale);
-    function area(rings, fill) {
-      context.fillStyle = fill;
-      context.beginPath();
-      for (const ring of rings) { trace(context, ring); context.closePath(); }
-      context.fill('evenodd');
+  /** Paints the tile's areas and lines in tile units (0..EXTENT); `px` is how many device pixels the whole tile covers. */
+  function paint(ctx, tile, px, colors) {
+    const scale = px / EXTENT;
+    const area = (rings, fill) => {
+      ctx.fillStyle = fill; ctx.beginPath();
+      for (const ring of rings) { trace(ctx, ring); ctx.closePath(); }
+      ctx.fill('evenodd');
+    };
+    const line = (runs, stroke, width) => {
+      ctx.strokeStyle = stroke; ctx.lineWidth = width / scale; ctx.beginPath();
+      for (const run of runs) trace(ctx, run);
+      ctx.stroke();
+    };
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    for (const rings of tile.w ?? []) area(rings, colors.water);
+    for (const [, ...rings] of tile.g ?? []) area(rings, colors.green);
+    for (const [kind, , ...runs] of tile.l ?? []) line(runs, kind >= 30 ? colors.rail : colors.water, (kind >= 30 ? 1.5 : 2) * colors.dpr);
+    for (const [kind, , ...runs] of tile.r ?? []) {
+      const width = (kind <= 2 ? 4 : kind <= 4 ? 3 : 1.7) * colors.dpr;
+      line(runs, colors.casing, width + 1.5 * colors.dpr);
     }
-    function line(runs, stroke, width) {
-      context.strokeStyle = stroke;
-      context.lineWidth = width / scale;
-      context.beginPath();
-      for (const run of runs) trace(context, run);
-      context.stroke();
+    for (const [kind, , ...runs] of tile.r ?? []) {
+      const width = (kind <= 2 ? 4 : kind <= 4 ? 3 : 1.7) * colors.dpr;
+      line(runs, kind <= 2 ? colors.main : colors.road, width);
     }
-    for (const rings of tile.w ?? []) area(rings, color('--map-water'));
-    for (const [, ...rings] of tile.g ?? []) area(rings, color('--map-green'));
-    for (const [kind, , ...runs] of tile.l ?? []) {
-      line(runs, color(kind >= 30 ? '--map-rail' : '--map-water'), kind >= 30 ? 1.5 : 2);
-    }
-    for (const [kind, name, ...runs] of tile.r ?? []) {
-      const width = kind <= 2 ? 4 : kind <= 4 ? 3 : 1.7;
-      line(runs, color('--line'), width + 1.5);
-      line(runs, color(kind <= 2 ? '--map-main-road' : '--map-road'), width);
-      if (zoom >= 15 && tile.n[name]) {
-        const run = runs.reduce((a, b) => a.length >= b.length ? a : b);
-        if (run.length >= 4) labels.push([tile.n[name], left + (run[0] + run[2] / 2) * scale, top + (run[1] + run[3] / 2) * scale, 5]);
-      }
-    }
-    for (const [rank, name, x, y] of tile.p ?? []) {
-      if (tile.n[name]) labels.push([tile.n[name], left + x * scale, top + y * scale, rank]);
-    }
-    context.restore();
   }
 
+  // Painting a bitmap costs a few milliseconds, so a frame paints at most PAINTS_PER_FRAME; the rest show their old bitmap
+  // (stretched) or a stand-in and are painted in the next frames. During a gesture an existing bitmap is only stretched.
+  let budget = 0, owed = false, busy = false;
+  /** A bitmap of the tile at about `want` device pixels (rounded to half-octaves so a pinch does not repaint every frame). */
+  function bitmapFor(key, tile, want, colors) {
+    const have = bitmaps.get(key);
+    const usable = have && have.theme === colors.theme ? have : null;
+    const px = Math.round(clamp(2 ** (Math.round(Math.log2(want) * 2) / 2), 128, MAX_BITMAP));
+    if (usable && (usable.px === px || busy)) { remember(bitmaps, key, usable, BITMAP_CACHE); return usable; }
+    if (budget <= 0) { owed = true; return usable; }
+    budget--;
+    const size = px;
+    const surface = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size });
+    const ctx = surface.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = colors.ground; ctx.fillRect(0, 0, size, size);
+    ctx.scale(size / EXTENT, size / EXTENT);
+    paint(ctx, tile, size, colors);
+    const out = { px: size, theme: colors.theme, surface };
+    remember(bitmaps, key, out, BITMAP_CACHE);
+    return out;
+  }
+
+  let sized = '', frameWasBusy = false;
   function draw() {
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
+    // Animated zoom (buttons, wheel, keys, double-tap) eases toward the target around its anchor point.
+    if (Math.abs(target - zoom) > 0.002) {
+      const next = Math.abs(target - zoom) < 0.01 ? target : zoom + (target - zoom) * 0.28;
+      zoomAround(next, anchor);
+      schedule();
+    } else if (zoom !== target) zoomAround(target, anchor);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
+    const size2 = `${width}x${height}@${dpr}`;
+    if (size2 !== sized) {
+      sized = size2;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+    }
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
     const style = getComputedStyle(canvas);
-    context.fillStyle = style.getPropertyValue('--map-ground').trim();
+    const color = key => style.getPropertyValue(key).trim();
+    const colors = { ground: color('--map-ground'), water: color('--map-water'), green: color('--map-green'), rail: color('--map-rail'),
+      casing: color('--line'), main: color('--map-main-road'), road: color('--map-road'), dpr };
+    colors.theme = Object.values(colors).join('|');
+    context.fillStyle = colors.ground;
     context.fillRect(0, 0, width, height);
     const world = TILE * 2 ** zoom;
     const tileZoom = zoom >= 13 ? 13 : zoom >= 10 ? 10 : 7;
     const n = 2 ** tileZoom, size = world / n;
     const x0 = center.x * world - width / 2, y0 = center.y * world - height / 2;
+    busy = interacting || pointers.size > 0 || zoom !== target;
+    budget = PAINTS_PER_FRAME; owed = false;
     const labels = [];
     const visible = new Set();
-    let loading = false, unavailable = false, hasData = false;
+    let loading = false, unavailable = false, hasData = false, blank = false;
+    // Bitmaps are used up to MAX_BITMAP device pixels a tile; deeper zooms paint the few visible tiles as vectors when still.
+    const blit = (key, tile, left, top, tileSize) => {
+      const want = tileSize * dpr;
+      if (want > MAX_BITMAP * 1.5 && !busy) {
+        context.save(); context.beginPath(); context.rect(left, top, tileSize + 0.5, tileSize + 0.5); context.clip();
+        context.translate(left, top); context.scale(tileSize / EXTENT, tileSize / EXTENT);
+        paint(context, tile, want, { ...colors, dpr: 1 });
+        context.restore();
+        return true;
+      }
+      const bmp = bitmapFor(key, tile, want, colors);
+      if (!bmp) return false;
+      context.drawImage(bmp.surface, left, top, tileSize + 0.5, tileSize + 0.5);
+      return true;
+    };
+    // While a tile loads, its parent (cut to the right quarter) or its already loaded children stand in for it.
+    const standIn = (x, y, left, top) => {
+      for (const pz of [10, 7]) {
+        if (pz >= tileZoom) continue;
+        const f = 2 ** (tileZoom - pz), px = Math.floor(x / f), py = Math.floor(y / f), key = `${pz}/${px}/${py}`;
+        const parent = cache.get(key);
+        if (!parent) continue;
+        const bmp = bitmapFor(key, parent, Math.min(MAX_BITMAP, size * f * dpr), colors);
+        if (!bmp) continue;
+        const part = bmp.px / f;
+        context.drawImage(bmp.surface, (x - px * f) * part, (y - py * f) * part, part, part, left, top, size + 0.5, size + 0.5);
+        return true;
+      }
+      let any = false;
+      for (const cz of [10, 13]) {
+        if (cz <= tileZoom) continue;
+        const f = 2 ** (cz - tileZoom), childSize = size / f;
+        for (let cy = y * f; cy < (y + 1) * f; cy++) for (let cx = x * f; cx < (x + 1) * f; cx++) {
+          const key = `${cz}/${cx}/${cy}`, bmp = bitmaps.get(key);
+          if (bmp && bmp.theme === colors.theme) { context.drawImage(bmp.surface, left + (cx - x * f) * childSize, top + (cy - y * f) * childSize, childSize + 0.5, childSize + 0.5); any = true; }
+        }
+        if (any) return true;
+      }
+      return false;
+    };
     for (let y = Math.max(0, Math.floor(y0 / size)); y < Math.min(n, Math.ceil((y0 + height) / size)); y++) {
       for (let x = Math.max(0, Math.floor(x0 / size)); x < Math.min(n, Math.ceil((x0 + width) / size)); x++) {
-        const key = `${tileZoom}/${x}/${y}`;
+        const key = `${tileZoom}/${x}/${y}`, left = x * size - x0, top = y * size - y0;
         visible.add(key);
         const tile = getTile(key);
-        if (tile === undefined) loading = true;
-        else if (tile === false) unavailable = true;
+        if (tile === undefined) { loading = true; if (!standIn(x, y, left, top)) blank = true; }
+        else if (tile === false) { unavailable = true; if (!standIn(x, y, left, top)) blank = true; }
         else if (tile) {
           hasData = true;
-          drawTile(tile, x * size - x0, y * size - y0, size, style, labels);
+          if (!blit(key, tile, left, top, size) && !standIn(x, y, left, top)) blank = true;
+          collectLabels(tile, left, top, size, labels);
         }
       }
     }
-    for (const [key, request] of pending) if (!visible.has(key)) request.abort();
+    // Zooming out next needs the parent level: ask for it early (one or two tiles), so the change of level is seamless.
+    if (tileZoom > 7) {
+      const pz = tileZoom === 13 ? 10 : 7, f = 2 ** (tileZoom - pz);
+      for (const key of visible) { const [, x, y] = key.split('/').map(Number); const pk = `${pz}/${Math.floor(x / f)}/${Math.floor(y / f)}`; visible.add(pk); getTile(pk); }
+    }
+    if (owed || (!busy && interacting === false && frameWasBusy)) schedule();
+    frameWasBusy = busy;
+    // Only tiles far from the view are cancelled; a tile still wanted at this level keeps loading.
+    for (const [key, request] of pending) if (!visible.has(key) && Number(key.split('/')[0]) !== tileZoom) request.abort();
 
     context.font = `12px ${style.fontFamily}`;
     context.textAlign = 'center'; context.textBaseline = 'middle';
-    context.fillStyle = style.getPropertyValue('--ink').trim();
-    context.strokeStyle = style.getPropertyValue('--surface').trim();
+    context.fillStyle = color('--ink');
+    context.strokeStyle = color('--surface');
     context.lineWidth = 3; context.lineJoin = 'round';
     const occupied = [], seen = new Set();
     for (const [name, x, y] of labels.sort((a, b) => a[3] - b[3])) {
@@ -180,39 +273,74 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       const point = projectMapPoint(dot);
       context.beginPath();
       context.arc(point.x * world - x0, point.y * world - y0, 7, 0, Math.PI * 2);
-      context.fillStyle = style.getPropertyValue(dot.kind === 'from' ? '--map-from' : dot.kind === 'to' ? '--map-to' : '--map-previous').trim();
+      context.fillStyle = color(dot.kind === 'from' ? '--map-from' : dot.kind === 'to' ? '--map-to' : '--map-previous');
       context.fill(); context.stroke();
     }
     // A blank tile at the pin has no coverage even when an adjacent tile contains data.
     const at = cache.get(`${tileZoom}/${Math.floor(center.x * n)}/${Math.floor(center.y * n)}`);
     setConfirm(!at);
-    const message = loading ? 'در حال بارگذاری نقشه…' : unavailable && !at ? 'نقشه در دسترس نیست. دوباره تلاش کنید.' : !hasData || !at ? 'این نقطه در محدودهٔ نقشه نیست.' : coords();
+    const message = loading && blank ? 'در حال بارگذاری نقشه…' : unavailable && !at && !loading ? 'نقشه در دسترس نیست. دوباره تلاش کنید.'
+      : !loading && (!hasData || at === null) ? 'این نقطه در محدودهٔ نقشه نیست.' : inline ? '' : at ? coords() : status.textContent;
     if (status.textContent !== message) status.textContent = message;
+    status.hidden = !message;
     retry.hidden = loading || !unavailable;
+  }
+
+  function collectLabels(tile, left, top, size, labels) {
+    const scale = size / EXTENT;
+    if (zoom >= 15) {
+      for (const [, name, ...runs] of tile.r ?? []) {
+        if (!tile.n[name]) continue;
+        const run = runs.reduce((a, b) => a.length >= b.length ? a : b);
+        if (run.length >= 4) labels.push([tile.n[name], left + (run[0] + run[2] / 2) * scale, top + (run[1] + run[3] / 2) * scale, 5]);
+      }
+    }
+    for (const [rank, name, x, y] of tile.p ?? []) {
+      if (tile.n[name]) labels.push([tile.n[name], left + x * scale, top + y * scale, rank]);
+    }
+  }
+
+  /** Sets the zoom while the map point under `at` (CSS pixels from the canvas centre) stays where it is. */
+  function zoomAround(next, at) {
+    next = clamp(next, MIN_ZOOM, MAX_ZOOM);
+    if (at) {
+      const before = TILE * 2 ** zoom, after = TILE * 2 ** next;
+      center = { x: clamp(center.x + at.x / before - at.x / after, 0, 0.99999999), y: clamp(center.y + at.y / before - at.y / after, 0, 0.99999999) };
+    }
+    zoom = next;
   }
 
   function move(dx, dy) {
     const world = TILE * 2 ** zoom;
     center = { x: clamp(center.x + dx / world, 0, 0.99999999), y: clamp(center.y + dy / world, 0, 0.99999999) };
     setConfirm(true);
+    touch();
     schedule();
   }
 
-  function changeZoom(delta) {
-    zoom = clamp(zoom + delta, 7, 19);
+  /** Animated zoom by `delta` levels around `at` (CSS pixels from the centre; the centre if omitted). */
+  function changeZoom(delta, at = null) {
+    target = clamp(Math.round((target + delta) * 4) / 4, MIN_ZOOM, MAX_ZOOM);
+    anchor = at;
     setConfirm(true);
+    touch();
     schedule();
   }
 
+  const fromCentre = event => {
+    const r = canvas.getBoundingClientRect?.();
+    return r ? { x: event.clientX - r.left - r.width / 2, y: event.clientY - r.top - r.height / 2 } : null;
+  };
   canvas.addEventListener('pointerdown', event => {
-    if (pointers.size >= 2 || event.button !== 0) return;
-    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    canvas.setPointerCapture(event.pointerId);
+    if (pointers.size >= 2 || (event.button ?? 0) !== 0) return;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, t: Date.now(), x0: event.clientX, y0: event.clientY });
+    canvas.setPointerCapture?.(event.pointerId);
+    target = zoom; anchor = null;   // a finger stops any zoom animation where it is
   });
   canvas.addEventListener('pointermove', event => {
     const previous = pointers.get(event.pointerId);
     if (!previous) return;
-    const next = { x: event.clientX, y: event.clientY };
+    const next = { ...previous, x: event.clientX, y: event.clientY };
     pointers.set(event.pointerId, next);
     if (pointers.size === 1) {
       move(previous.x - next.x, previous.y - next.y);
@@ -221,19 +349,38 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     const second = [...pointers.entries()].find(([id]) => id !== event.pointerId)[1];
     const before = Math.hypot(previous.x - second.x, previous.y - second.y);
     const after = Math.hypot(next.x - second.x, next.y - second.y);
-    if (before > 4 && after > 4) changeZoom(Math.log2(after / before));
     move((previous.x - next.x) / 2, (previous.y - next.y) / 2);
+    if (before > 4 && after > 4) {
+      const mid = fromCentre({ clientX: (next.x + second.x) / 2, clientY: (next.y + second.y) / 2 });
+      zoomAround(zoom + Math.log2(after / before), mid);
+      target = zoom;
+    }
   });
+  const release = event => {
+    const p = pointers.get(event.pointerId);
+    pointers.delete(event.pointerId);
+    if (!p || pointers.size) return;
+    // Double-tap zooms in one level around the tap, as on other map apps.
+    const now = Date.now(), still = Math.hypot(event.clientX - p.x0, event.clientY - p.y0) < 10 && now - p.t < 300;
+    if (!still) { lastTap = null; return; }
+    if (lastTap && now - lastTap.t < 320 && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 30) {
+      lastTap = null;
+      changeZoom(1, fromCentre(event));
+    } else lastTap = { t: now, x: event.clientX, y: event.clientY };
+  };
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', event => pointers.delete(event.pointerId));
   canvas.addEventListener('lostpointercapture', event => pointers.delete(event.pointerId));
   canvas.addEventListener('wheel', event => {
     if (!event.deltaY) return;
     event.preventDefault();
-    changeZoom(event.deltaY < 0 ? 1 : -1);
+    // A mouse notch (about 100) is half a level; a trackpad's small deltas zoom proportionally.
+    changeZoom(clamp(-event.deltaY / 200, -1, 1), fromCentre(event));
   }, { passive: false });
   canvas.addEventListener('keydown', event => {
     const step = { ArrowLeft: [-40, 0], ArrowRight: [40, 0], ArrowUp: [0, -40], ArrowDown: [0, 40] }[event.key];
     if (step) move(...step);
-    else if (event.key === '+' || event.key === '-') changeZoom(event.key === '+' ? 1 : -1);
+    else if (event.key === '+' || event.key === '=' || event.key === '-') changeZoom(event.key === '-' ? -1 : 1);
     else return;
     event.preventDefault();
   });
@@ -245,14 +392,18 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   const zoomControl = (delta, text, title) => h('button', {
     type: 'button', class: 'cm-icon-btn', 'aria-label': title, onClick: () => changeZoom(delta)
   }, text);
+  const locateBtn = onLocate ? h('button', { type: 'button', class: ['cm-icon-btn', 'tp-map__locate'], 'aria-label': 'موقعیت من', onClick: () => onLocate() },
+    icon('location_north_up_right_circle_fill')) : null;
+  const credit = h('a', { class: 'tp-map__credit', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' }, '© OpenStreetMap');
+  const actionsRow = h('div', { class: ['fd-actions', inline && 'tp-map__actions'] }, ...confirms, retry);
   const el = h('div', { class: ['tp-map', inline && 'tp-map--inline'] },
     inline ? null : h('header', { class: 'tp-map__head' }, h('h2', { id: 'trip-map-title', text: `انتخاب ${label}` }),
       h('button', { type: 'button', class: 'cm-icon-btn', 'aria-label': 'بستن نقشه', onClick: onClose }, icon('xmark'))),
     inline ? null : h('p', { class: 'fd-note', text: 'نقشه را جابه‌جا کنید تا نشانگر روی نقطهٔ دلخواه قرار بگیرد.' }),
     h('div', { class: 'tp-map__viewport' }, canvas, h('span', { class: 'tp-map__pin', 'aria-hidden': 'true' }),
-      h('div', { class: 'tp-map__zoom' }, zoomControl(1, '+', 'بزرگ‌نمایی'), zoomControl(-1, '−', 'کوچک‌نمایی'))),
-    h('a', { class: 'tp-map__credit', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' }, '© OpenStreetMap contributors'),
-    status, h('div', { class: 'fd-actions' }, ...confirms, retry));
+      h('div', { class: 'tp-map__zoom' }, locateBtn, zoomControl(1, '+', 'بزرگ‌نمایی'), zoomControl(-1, '−', 'کوچک‌نمایی')),
+      inline ? status : null, inline ? credit : null, inline ? actionsRow : null),
+    inline ? null : credit, inline ? null : status, inline ? null : actionsRow);
   return {
     el,
     /** Where the pin is now (the centre of the view). */
@@ -260,7 +411,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     recenter(point, z) {
       if (!Number.isFinite(point?.lat) || !Number.isFinite(point?.lon)) return;
       center = projectMapPoint(point);
-      if (Number.isFinite(z)) zoom = clamp(z, 7, 19);
+      if (Number.isFinite(z)) { zoom = clamp(z, MIN_ZOOM, MAX_ZOOM); target = zoom; anchor = null; }
       setConfirm(true);
       schedule();
     },
@@ -276,6 +427,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     stop() {
       if (!active) return;
       active = false;
+      clearTimeout(idleTimer);
       observe?.disconnect();
       window.removeEventListener('resize', schedule);
       cancelAnimationFrame(frame);

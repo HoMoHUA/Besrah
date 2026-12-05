@@ -3,7 +3,7 @@
 // Rahyab: door-to-door trip between two real places. Metro legs come from the timetable model, walk and car legs from a routing
 // service, the two station-entry constants are labelled assumptions. A leg nobody measured is shown as unknown, never as a number.
 // Location is read only after an explicit tap and goes only to this app's server (which asks the routing service for the route).
-import { h, backButton } from '../ui/dom.js';
+import { h, backButton, icon } from '../ui/dom.js';
 import { canOpenLocationSettings, locationAdvice, openLocationSettings, resolveUserCoords } from '../logic.js';
 import { fa } from '../format.js';
 import { createMapPicker } from '../ui/map-picker.js';
@@ -389,7 +389,7 @@ export function createTripView(ctx) {
     return { lat: Math.round(c.lat * 1e4) / 1e4, lon: Math.round(c.lon * 1e4) / 1e4 };
   }
   const map = createMapPicker({
-    inline: true, label: 'نقطه', zoom: 13,
+    inline: true, label: 'نقطه', zoom: 13, onLocate: () => locate(),
     markers: () => [S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }].filter(Boolean),
     choices: [
       { text: 'مبدأ اینجا', name: 'مبدأ روی نقشه', ghost: true, onPick: point => { choose('from', point); map.redraw(); } },
@@ -415,7 +415,11 @@ export function createTripView(ctx) {
   el.append(
     h('header', { class: 'metro-head' },
       backButton('بازگشت', () => actions.back()),
-      h('div', null, h('h1', null, 'نقشه و مسیر'), h('p', null, 'در همهٔ ایران با خودرو، پیاده و اسنپ؛ در مشهد با مترو هم'))),
+      h('div', null, h('h1', null, 'نقشه و مسیر')),
+      // The doors to the Mashhad metro and bus sections, right at the top of Besrah.
+      h('nav', { class: 'tp-head-links', 'aria-label': 'بخش‌های بسراه' },
+        h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('metro') }, icon('tram_fill'), h('span', { text: 'مترو' })),
+        h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('bus') }, icon('bus_fill'), h('span', { text: 'اتوبوس' })))),
     h('div', { class: 'tp-stage' }, map.el, corner),
     form, out);
   drawChosen(); drawLocate(); drawSubmit(); drawOut(); ['from', 'to'].forEach(drawPick); drawOrigin();
