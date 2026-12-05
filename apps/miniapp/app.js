@@ -297,7 +297,7 @@ const actions = {
   },
 };
 
-// F6: the person's own Snapp Pay, asked from this device (snapppay.js); only login and token refresh use Besrah's server.
+// Personal Snapp Pay. Login, refresh and barcode issuance use the Besrah server.
 const snappPay = typeof api.snappPayLogin === 'function' ? createSnappPay({ api, store }) : null;
 const ctx = { state, store, serviceStore, actions, api, sheet, snappPay };
 views.home = createHomeView(ctx);

@@ -243,8 +243,7 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (data?.schemaVersion !== 1 || !Array.isArray(data.services) || (data.session && !validSnappSession(data.session))) throw new ApiError('server');
       return data;
     },
-    // Snapp Pay (F6). Only the SSO login and the token refresh pass through Besrah's server (Snapp Pay closes them to other
-    // sites); the session comes back to this device. Account, search and in-store map go from the device (snapppay.js).
+    // Login, refresh and barcode issuance use the Besrah server. Account, search and the map use Snapp Pay directly.
     async snappPayLogin(phone, signal) {
       const data = await post('api/snapppay/login', { phone }, signal);
       if (data?.status === 'sent' && typeof data.loginId === 'string') return data;
@@ -259,6 +258,13 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       const data = await post('api/snapppay/verify', { loginId, code }, signal);
       if (data?.status === 'linked' && validSnappPaySession(data.session)) return data;
       throw new ApiError('server');
+    },
+    async snappPayBarcode(access, signal) {
+      const data = await post('api/snapppay/barcode', { access }, signal);
+      if (typeof data?.number !== 'string' || !/^[\x21-\x7e]{1,64}$/.test(data.number) || typeof data.image !== 'string'
+        || !/^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*$/.test(data.image)
+        || !Number.isSafeInteger(data?.expiresInMs) || data.expiresInMs < 1 || data.expiresInMs > 86_400_000) throw new ApiError('server');
+      return data;
     },
     async snappPayRefresh(refresh, signal) {
       const data = await post('api/snapppay/refresh', { refresh }, signal);

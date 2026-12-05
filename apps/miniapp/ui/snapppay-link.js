@@ -126,3 +126,70 @@ export function snappPayAccountBlock(a, { onRetry, status = 'ok' } = {}) {
     settle || contract ? h('p', { class: ['fd-note', (a.settlePassed || a.badDebt) && 'spay-acct__warn'], text: [settle ? `مهلت تسویه: ${settle}${a.settlePassed ? ' (گذشته است)' : ''}` : null, contract ? `پایان قرارداد: ${contract}${a.contractPassed ? ' (گذشته است)' : ''}` : null].filter(Boolean).join(' · ') }) : null,
     h('p', { class: 'fd-note', text: 'از اسنپ‌پی، همین لحظه. مبلغ‌ها به تومان‌اند.' }));
 }
+
+export function createSnappPayBarcode({ snappPay }) {
+  const el = h('section', { class: 'spay-barcode', 'aria-label': 'بارکد خرید حضوری' });
+  let pending = null, ticker = null;
+
+  function clear() {
+    pending?.abort();
+    pending = null;
+    clearInterval(ticker);
+    ticker = null;
+  }
+
+  function draw(message = '', { busy = false, expired = false } = {}) {
+    el.hidden = !snappPay.linked();
+    el.replaceChildren();
+    if (el.hidden) return;
+    el.append(h('button', { type: 'button', class: 'cm-btn', disabled: busy, onClick: issue },
+      busy ? 'در حال دریافت بارکد…' : expired ? 'دریافت بارکد تازه' : 'دریافت بارکد پرداخت'));
+    if (message) el.append(h('p', { class: 'fd-note', role: 'status', text: message }));
+  }
+
+  async function issue() {
+    if (pending || !snappPay.linked()) return;
+    const request = new AbortController();
+    pending = request;
+    draw('', { busy: true });
+    let barcode;
+    try { barcode = await snappPay.barcode(request.signal); }
+    catch (e) {
+      if (pending !== request) return;
+      pending = null;
+      draw(e?.kind === 'aborted' ? '' : e?.kind === 'rate_limited' ? snappPayErrorText(e) : 'بارکد دریافت نشد. دوباره تلاش کنید.');
+      return;
+    }
+    if (pending !== request) return;
+    pending = null;
+
+    const expiresAt = Date.now() + barcode.expiresInMs;
+    const remaining = h('p', { class: 'spay-barcode__time' });
+    el.replaceChildren(
+      h('img', { src: barcode.image, alt: 'بارکد پرداخت اسنپ‌پی', class: 'spay-barcode__image' }),
+      h('bdi', { dir: 'ltr', class: 'spay-barcode__number', text: barcode.number }),
+      remaining);
+
+    function tick() {
+      const left = Math.ceil((expiresAt - Date.now()) / 1000);
+      if (left <= 0) {
+        clear();
+        draw('اعتبار بارکد تمام شد.', { expired: true });
+        return;
+      }
+      const time = fa(`${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
+      const text = `زمان باقی‌مانده ${time}`;
+      if (remaining.textContent !== text) remaining.textContent = text;
+    }
+    ticker = setInterval(tick, 250);
+    ticker.unref?.();
+    tick();
+  }
+
+  draw();
+  return {
+    el,
+    sync() { if (el.hidden || !snappPay.linked()) { clear(); draw(); } },
+    reset() { clear(); draw(); },
+  };
+}
