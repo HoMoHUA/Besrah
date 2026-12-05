@@ -4,6 +4,7 @@
 // session comes back to this device (store.setSnappPaySession) and the device reads the account from Snapp Pay itself.
 import { h } from './dom.js';
 import { fa } from '../format.js';
+import { keepFocus, otpDigits, otpField, phoneDigits } from './otp.js';
 
 const ERRORS = {
   bad_phone: 'شمارهٔ همراه درست نیست؛ مثلاً ۰۹۱۲۱۲۳۴۵۶۷.',
@@ -28,81 +29,98 @@ export function snappPayErrorText(e) {
 }
 
 export function createSnappPayLinkCard({ api, store, onLinked = () => {}, compact = false }) {
-  const S = { step: 'phone', phone: '', loginId: null, masked: null, resendAt: 0, busy: false, message: '' };
+  const S = { step: 'phone', phone: '', loginId: null, masked: null, resendAt: 0, busy: false, message: '', shown: null };
   let tick = 0;
-  let resendButton;
+  // The fields and buttons are made once and only their state changes: a redraw (the resend countdown, a page refresh)
+  // must never replace the field the person is typing in, or the keyboard closes and a pasted code disappears.
   const el = h('section', { class: ['cm-card', 'about-card', 'spay-link', compact && 'spay-link--compact'], 'aria-labelledby': 'pf-spay' });
-  const field = attrs => h('input', { class: 'fd-input', dir: 'ltr', autocomplete: 'off', ...attrs });
-  function updateCountdown() {
+  const body = h('div', { class: 'spay-link__body' }), status = h('p', { class: 'tp-status', role: 'status', hidden: true });
+  el.append(h('h2', { class: 'about-card__title', id: 'pf-spay', text: 'حساب اسنپ‌پی' }), body, status);
+  const phone = h('input', { class: 'fd-input', dir: 'ltr', type: 'tel', inputmode: 'tel', autocomplete: 'tel', placeholder: '۰۹۱۲۱۲۳۴۵۶۷', 'aria-label': 'شمارهٔ همراه اسنپ‌پی' });
+  phone.addEventListener('input', () => { S.phone = phone.value; });
+  phone.addEventListener('keydown', e => { if (e?.key === 'Enter') { S.phone = phone.value; sendCode(); } });
+  const code = otpField({ label: 'کد پیامک اسنپ‌پی', onComplete: c => { if (!S.busy && S.step === 'code') verify(c); } });
+  const sendBtn = h('button', { type: 'button', class: 'cm-btn', onClick: () => { S.phone = phone.value; sendCode(); } }, 'دریافت کد اسنپ‌پی');
+  const verifyBtn = h('button', { type: 'button', class: 'cm-btn', onClick: () => verify(code.value()) }, 'ورود به اسنپ‌پی');
+  const resendBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => resend() }, 'کد تازه');
+  const otherBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { S.step = 'phone'; S.loginId = null; clearInterval(tick); S.message = ''; draw(); phone.focus?.(); } }, 'شمارهٔ دیگر');
+  const sentNote = h('p', { class: 'fd-note' });
+  const unlinkBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { store.setSnappPaySession(null); S.message = 'اتصال اسنپ‌پی از این دستگاه برداشته شد.'; draw(); } }, 'قطع اتصال');
+  const toggle = (b, off) => { b.disabled = off; if (off) b.setAttribute('disabled', 'true'); else b.removeAttribute?.('disabled'); };
+  function paint() {
     const wait = Math.max(0, Math.ceil((S.resendAt - Date.now()) / 1000));
-    if (wait === 0) clearInterval(tick);
-    if (resendButton) {
-      resendButton.disabled = S.busy || wait > 0;
-      resendButton.textContent = wait > 0 ? `کد تازه (${fa(wait)})` : 'کد تازه';
-    }
+    toggle(sendBtn, S.busy); toggle(verifyBtn, S.busy); toggle(resendBtn, S.busy || wait > 0);
+    sendBtn.textContent = S.busy && S.step === 'phone' ? 'در حال فرستادن کد…' : 'دریافت کد اسنپ‌پی';
+    verifyBtn.textContent = S.busy && S.step === 'code' ? 'در حال ورود…' : 'ورود به اسنپ‌پی';
+    resendBtn.textContent = wait > 0 ? `کد تازه (${fa(wait)})` : 'کد تازه';
+    status.textContent = S.message; status.hidden = !S.message;
   }
-  function startTimer(seconds) {
-    S.resendAt = Date.now() + (Number.isFinite(seconds) ? seconds : 60) * 1000;
-    clearInterval(tick);
-    tick = setInterval(updateCountdown, 1000);
-    tick.unref?.();
-  }
+  const startTimer = s => {
+    S.resendAt = Date.now() + (Number.isFinite(s) ? s : 60) * 1000; clearInterval(tick);
+    tick = setInterval(() => { if (Date.now() >= S.resendAt) clearInterval(tick); paint(); }, 1000); tick.unref?.();
+  };
 
   async function sendCode() {
-    S.busy = true; S.message = ''; draw();
+    if (S.busy) return;
+    S.phone = phoneDigits(S.phone); phone.value = S.phone;
+    if (!/^09\d{9}$/.test(S.phone)) { S.message = ERRORS.bad_phone; paint(); return; }
+    S.busy = true; S.message = ''; paint();
     try {
       const r = await api.snappPayLogin(S.phone);
-      S.step = 'code'; S.loginId = r.loginId; S.masked = r.masked; startTimer(r.resendAfterS);
-      S.message = r.masked ? `کد اسنپ‌پی به ${faDigits(r.masked)} فرستاده شد.` : 'کد اسنپ‌پی برای شما فرستاده شد.';
+      S.step = 'code'; S.loginId = r.loginId; S.masked = r.masked; code.clear(); startTimer(r.resendAfterS);
+      S.message = '';
+      sentNote.textContent = r.masked ? `کد اسنپ‌پی به ${faDigits(r.masked)} فرستاده شد.` : 'کد اسنپ‌پی برای شما فرستاده شد.';
     } catch (e) { S.message = snappPayErrorText(e); }
     S.busy = false; draw();
+    if (S.step === 'code') code.focus();
   }
   async function resend() {
-    S.busy = true; S.message = ''; draw();
-    try { const r = await api.snappPayResend(S.loginId); startTimer(r.resendAfterS); S.message = 'کد تازه فرستاده شد.'; }
+    if (S.busy) return;
+    S.busy = true; S.message = ''; paint();
+    try { const r = await api.snappPayResend(S.loginId); startTimer(r.resendAfterS); code.clear(); S.message = 'کد تازه فرستاده شد.'; }
     catch (e) { S.message = snappPayErrorText(e); if (e?.reason === 'restart') { S.step = 'phone'; S.loginId = null; } }
     S.busy = false; draw();
   }
-  async function verify(code) {
-    S.busy = true; S.message = ''; draw();
+  async function verify(raw) {
+    if (S.busy) return;
+    const c = otpDigits(raw);
+    if (c.length !== 6) { S.message = ERRORS.bad_code; paint(); code.focus(); return; }
+    S.busy = true; S.message = ''; paint();
     try {
-      const r = await api.snappPayVerify(S.loginId, code);
+      const r = await api.snappPayVerify(S.loginId, c);
       store.setSnappPaySession(r.session, r.phoneHint);
-      S.step = 'phone'; S.phone = ''; S.loginId = null; clearInterval(tick); S.message = 'حساب اسنپ‌پی شما وصل شد.'; onLinked();
+      S.step = 'phone'; S.phone = ''; phone.value = ''; S.loginId = null; clearInterval(tick); code.clear(); S.message = 'حساب اسنپ‌پی شما وصل شد.'; S.busy = false; draw(); onLinked();
+      return;
     } catch (e) {
       S.message = snappPayErrorText(e);
       if (e?.reason === 'restart' || e?.reason === 'locked') { S.step = 'phone'; S.loginId = null; clearInterval(tick); }
+      else code.clear();
     }
     S.busy = false; draw();
+    if (S.step === 'code') code.focus();
   }
 
+  // Rebuilds only when what is shown changes (linked / number / code); otherwise only the buttons and the message change.
   function draw() {
-    resendButton = null;
     const link = store.snappPayLink?.();
-    const kids = [h('h2', { class: 'about-card__title', id: 'pf-spay', text: 'حساب اسنپ‌پی' })];
-    if (link) {
-      kids.push(h('p', { class: 'pf-state', text: `وصل است (شمارهٔ …${faDigits(link.phoneHint)}).` }),
-        h('p', { class: 'fd-note', text: 'اعتبار، مانده‌ها و فروشگاه‌ها را گوشی شما مستقیم از اسنپ‌پی می‌گیرد. بسراه خریدی انجام نمی‌دهد و پرداختی نمی‌کند.' }),
-        h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { store.setSnappPaySession(null); S.message = 'اتصال اسنپ‌پی از این دستگاه برداشته شد.'; draw(); } }, 'قطع اتصال')));
-    } else {
-      kids.push(h('p', { class: 'fd-note', text: compact ? 'با ورود به اسنپ‌پی خودتان، اعتبار و مانده‌ها و فروشگاه‌های حضوری نزدیک را همین‌جا ببینید.'
-        : 'با ورود به اسنپ‌پی خودتان، اعتبار باقی‌مانده (چهار قسط، آخر ماه و خدمات اسنپ)، امتیاز و مهلت تسویه را در بسراه می‌بینید و در بسپی کالا و فروشگاه‌های حضوری نزدیک را جست‌وجو می‌کنید. نشست اسنپ‌پی فقط روی همین دستگاه می‌ماند و در سرور ذخیره نمی‌شود.' }));
-      if (S.step === 'phone') {
-        const phone = field({ type: 'tel', inputmode: 'tel', placeholder: '۰۹۱۲۱۲۳۴۵۶۷', 'aria-label': 'شمارهٔ همراه اسنپ‌پی', value: S.phone });
-        phone.addEventListener('input', () => { S.phone = phone.value; });
-        kids.push(phone, h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: 'cm-btn', disabled: S.busy ? 'true' : null, onClick: () => { S.phone = phone.value.trim(); sendCode(); } }, 'دریافت کد اسنپ‌پی')));
-      } else {
-        const code = field({ type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', 'aria-label': 'کد پیامک اسنپ‌پی' });
-        resendButton = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: resend });
-        updateCountdown();
-        kids.push(code, h('div', { class: 'fd-actions' },
-          h('button', { type: 'button', class: 'cm-btn', disabled: S.busy ? 'true' : null, onClick: () => verify(code.value.trim()) }, 'ورود به اسنپ‌پی'),
-          resendButton,
-          h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { S.step = 'phone'; S.loginId = null; clearInterval(tick); draw(); } }, 'شمارهٔ دیگر')));
-      }
+    const shown = link ? `linked:${link.phoneHint}` : S.step;
+    if (shown !== S.shown) {
+      S.shown = shown;
+      keepFocus(el, () => {
+        if (link) {
+          body.replaceChildren(h('p', { class: 'pf-state', text: `وصل است (شمارهٔ …${faDigits(link.phoneHint)}).` }),
+            h('p', { class: 'fd-note', text: 'اعتبار، مانده‌ها و فروشگاه‌ها را گوشی شما مستقیم از اسنپ‌پی می‌گیرد. بسراه خریدی انجام نمی‌دهد و پرداختی نمی‌کند.' }),
+            h('div', { class: 'fd-actions' }, unlinkBtn));
+        } else {
+          const intro = h('p', { class: 'fd-note', text: compact ? 'با ورود به اسنپ‌پی خودتان، اعتبار و مانده‌ها و فروشگاه‌های حضوری نزدیک را همین‌جا ببینید.'
+            : 'با ورود به اسنپ‌پی خودتان، اعتبار باقی‌مانده (چهار قسط، آخر ماه و خدمات اسنپ)، امتیاز و مهلت تسویه را در بسراه می‌بینید و در بسپی کالا و فروشگاه‌های حضوری نزدیک را جست‌وجو می‌کنید. نشست اسنپ‌پی فقط روی همین دستگاه می‌ماند و در سرور ذخیره نمی‌شود.' });
+          body.replaceChildren(...(S.step === 'phone'
+            ? [intro, phone, h('div', { class: 'fd-actions' }, sendBtn)]
+            : [sentNote, code.el, h('p', { class: 'fd-note otp-hint', text: 'کد شش‌رقمی را بنویسید یا بچسبانید؛ با کامل شدن کد، ورود خودکار انجام می‌شود.' }), h('div', { class: 'fd-actions' }, verifyBtn, resendBtn, otherBtn)]));
+        }
+      });
     }
-    if (S.message) kids.push(h('p', { class: 'tp-status', role: 'status', text: S.message }));
-    el.replaceChildren(...kids);
+    paint();
   }
   draw();
   return { el, draw };

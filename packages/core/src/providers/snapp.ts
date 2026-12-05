@@ -233,7 +233,7 @@ export function registerSnapp(app: FastifyInstance, opts: { config?: SnappConfig
     if (!verifyLimit.allow(clientKey(req))) return reply.code(429).header('Retry-After', '60').send({ error: 'rate_limited' });
     const b = req.body as { phone?: unknown; code?: unknown; captcha?: unknown } | null;
     const phone = normalizePhone(b?.phone);
-    const code = typeof b?.code === 'string' ? b.code.replace(/[۰-۹]/g, c => String(c.charCodeAt(0) - 0x06f0)).trim() : '';
+    const code = typeof b?.code === 'string' ? b.code.replace(/[۰-۹]/g, c => String(c.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x0660)).replace(/\s+/g, '') : '';
     if (!phone || !/^\d{4,6}$/.test(code)) return bad(reply, phone ? 'bad_code' : 'bad_phone');
     const captcha = captchaFrom(b?.captcha), wants = pending.get(phone)?.captchaType;
     // Snapp said the code check needs a captcha: hand one out first instead of spending a code attempt on a sure refusal.

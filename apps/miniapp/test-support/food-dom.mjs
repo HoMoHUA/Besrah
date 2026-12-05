@@ -21,6 +21,7 @@ class TestNode {
   replaceChildren(...nodes) { this.text = ''; this.children = [...nodes]; }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   getAttribute(name) { return this.attributes[name] ?? null; }
+  removeAttribute(name) { delete this.attributes[name]; }
   addEventListener(name, handler) { this.listeners.set(name, handler); }
   async dispatch(name, value) {
     if (this.getAttribute('disabled') !== null) throw new Error('disabled control');
