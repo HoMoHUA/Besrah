@@ -2,7 +2,8 @@
 // Tabs replace the current history entry instead of stacking a new one, so Back still leaves the service.
 import { h } from './dom.js';
 
-export const TRANSPORT_TABS = [['metro', 'مترو و اتوبوس'], ['trip', 'مسیر مکان به مکان']];
+// The map page leads; metro and bus are the second tab (and the corner card on the map page).
+export const TRANSPORT_TABS = [['trip', 'نقشه و مسیر'], ['metro', 'مترو و اتوبوس']];
 
 export function segmented({ tabs, active, label, onSelect }) {
   const root = h('div', { class: 'seg', role: 'tablist', 'aria-label': label });

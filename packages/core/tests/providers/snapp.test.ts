@@ -135,10 +135,10 @@ describe('POST /app/api/snapp/price', () => {
     await post(app, '/app/api/snapp/price', { from, to });
     expect(calls.length).toBe(2);
   });
-  it('rejects points outside Mashhad and malformed sessions; no shared session is a clear 503', async () => {
+  it('rejects points outside Iran and malformed sessions; no shared session is a clear 503', async () => {
     const { client } = fakeSnapp(() => json(PRICE));
     const app = buildServer({ snapp: { client, service: memoryService(null) } });
-    expect((await post(app, '/app/api/snapp/price', { from: { lat: 35.7, lon: 51.4 }, to })).json()).toEqual({ error: 'bad_points' });
+    expect((await post(app, '/app/api/snapp/price', { from: { lat: 41.0, lon: 29.0 }, to })).json()).toEqual({ error: 'bad_points' });
     expect((await post(app, '/app/api/snapp/price', { from, to, session: { access: 'x' } })).json()).toEqual({ error: 'bad_session' });
     expect((await post(app, '/app/api/snapp/price', { from, to })).json()).toEqual({ error: 'no_shared_session' });
   });

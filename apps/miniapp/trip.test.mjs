@@ -307,3 +307,17 @@ test('"start this trip" saves the plan summary on the device and goes home; it i
   assert.doesNotMatch(JSON.stringify(started[0]), /lat|lon/);
   assert.deepEqual(went, ['home']);
 });
+
+test('the map page leads: inline map with origin/destination buttons and a metro/bus corner', async t => {
+  const { view, requests } = setup(t);
+  const kids = view.el.children;
+  const stage = kids.indexOf(byClass(view.el, 'tp-stage'));
+  const form = kids.indexOf(byClass(view.el, 'tp-form'));
+  assert.ok(stage > 0 && stage < form, 'the map comes before the form');
+  assert.ok(button(view.el, 'مبدأ اینجا') && button(view.el, 'مقصد اینجا'));
+  const corner = findAll(view.el, n => n.tagName === 'details')[0];
+  assert.match(corner.textContent, /مترو و اتوبوس مشهد/);
+  assert.ok(findAll(corner, n => n.tagName === 'button' && n.textContent === 'باز کردن مترو').length);
+  view.onShow?.(); await flushView(); view.onHide?.();
+  assert.equal(requests.length, 0, 'the map in a test DOM without canvas fetches nothing');
+});

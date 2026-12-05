@@ -1,3 +1,5 @@
+// Besrah's main page: the map first, then door-to-door routing between two real places (anywhere in Iran: car, walk and
+// Snapp; metro and bus only inside Mashhad, reached from the corner card).
 // Rahyab: door-to-door trip between two real places. Metro legs come from the timetable model, walk and car legs from a routing
 // service, the two station-entry constants are labelled assumptions. A leg nobody measured is shown as unknown, never as a number.
 // Location is read only after an explicit tap and goes only to this app's server (which asks the routing service for the route).
@@ -24,7 +26,7 @@ const REASONS = {
 // Why a typed place has no address result. Only real states from the server; nothing is guessed.
 export const GEOCODER_EMPTY = {
   no_match: 'این نشانی پیدا نشد؛ نام خیابان یا محله را دقیق تر بنویسید، ایستگاه را از فهرست انتخاب کنید یا پیوند اشتراک نقطه از برنامهٔ نقشه را بچسبانید.',
-  outside_coverage: 'نشانی پیدا شده بیرون از محدودهٔ مشهد بود و استفاده نشد.',
+  outside_coverage: 'نشانی پیدا شده از جایی که روی نقشه نگاه می‌کنید دور بود و استفاده نشد؛ نقشه را به شهر مقصد ببرید و دوباره جست‌وجو کنید.',
   not_enabled: 'جست وجوی نشانی برای کلید فعلی فعال نیست؛ ایستگاه را از فهرست انتخاب کنید، موقعیت خودتان را بدهید یا پیوند اشتراک نقطه را بچسبانید.',
   unavailable: 'جست وجوی نشانی اکنون پاسخ نداد؛ کمی بعد دوباره تلاش کنید یا ایستگاه را از فهرست انتخاب کنید.',
   not_configured: 'جست وجوی نشانی فعال نیست و فقط نام ایستگاه ها جست وجو می شود؛ می توانید پیوند اشتراک نقطه از برنامهٔ نقشه را هم بچسبانید.',
@@ -107,7 +109,7 @@ export function createTripView(ctx) {
     const mine = controllers[key], pick = S.pick[key], q = pick.q.trim();
     if (q.length < 2) { pick.status = 'idle'; pick.places = []; drawPick(key); return; }
     pick.status = 'loading'; drawPick(key);
-    try { const data = await api.places(q, mine.signal); if (mine !== controllers[key]) return; pick.places = data.places; pick.status = data.places.length ? 'ok' : 'empty'; pick.geocoder = data.geocoder; pick.coordinates = data.coordinates; }
+    try { const data = await api.places(q, mine.signal, searchNear()); if (mine !== controllers[key]) return; pick.places = data.places; pick.status = data.places.length ? 'ok' : 'empty'; pick.geocoder = data.geocoder; pick.coordinates = data.coordinates; }
     catch (error) { if (mine !== controllers[key] || error?.kind === 'aborted') return; pick.places = []; pick.status = 'error'; }
     drawPick(key);
   }
@@ -164,6 +166,7 @@ export function createTripView(ctx) {
     drawPick(key); drawChosen(); S.result = null; S.status = 'idle'; drawOut(); drawSubmit();
   }
   function drawChosen() {
+    map?.redraw();
     for (const key of ['from', 'to']) {
       const v = S[key];
       if (key === 'from' && !v && S.gps) {
@@ -183,7 +186,7 @@ export function createTripView(ctx) {
     let ok = false;
     try {
       const c = await resolveUserCoords(globalThis.window?.Telegram?.WebApp);
-      S.from = { lat: Math.round(c.latitude * 1e5) / 1e5, lon: Math.round(c.longitude * 1e5) / 1e5, name: 'موقعیت من', precision: 'gps' }; S.locating = 'ok'; ok = true;
+      S.from = { lat: Math.round(c.latitude * 1e5) / 1e5, lon: Math.round(c.longitude * 1e5) / 1e5, name: 'موقعیت من', precision: 'gps' }; S.locating = 'ok'; ok = true; map?.recenter(S.from, 15);
     } catch (error) { S.locating = ['denied', 'timeout'].includes(error?.kind) ? error.kind : 'unavailable'; if (S.locating === 'denied') S.denials = (S.denials ?? 0) + 1; }
     S.result = null; S.status = 'idle'; drawChosen(); drawLocate(); drawOut(); drawSubmit(); drawOrigin();
     return ok;
@@ -379,6 +382,29 @@ export function createTripView(ctx) {
       sheet ? h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', onClick: () => openMap(key, label) }, `انتخاب ${label} روی نقشه`) : null);
   };
 
+  // Address search follows the map: looking at another city searches there (the server keeps Mashhad as the default).
+  function searchNear() {
+    const c = map?.center?.();
+    if (!c || (c.lat >= 35.9 && c.lat <= 36.7 && c.lon >= 59.0 && c.lon <= 60.2)) return undefined;
+    return { lat: Math.round(c.lat * 1e4) / 1e4, lon: Math.round(c.lon * 1e4) / 1e4 };
+  }
+  const map = createMapPicker({
+    inline: true, label: 'نقطه', zoom: 13,
+    markers: () => [S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }].filter(Boolean),
+    choices: [
+      { text: 'مبدأ اینجا', name: 'مبدأ روی نقشه', ghost: true, onPick: point => { choose('from', point); map.redraw(); } },
+      { text: 'مقصد اینجا', name: 'مقصد روی نقشه', onPick: point => { choose('to', point); map.redraw(); } },
+    ],
+  });
+  // Metro and bus are Mashhad-only: a small corner card that opens into the full board, the bus guide or the tracker.
+  const corner = h('details', { class: 'tp-corner' },
+    h('summary', null, h('b', { text: 'مترو و اتوبوس مشهد' }), h('span', { text: 'برنامهٔ قطار، ایستگاه‌ها و خطوط اتوبوس' })),
+    h('div', { class: 'tp-corner__body' },
+      h('p', { class: 'fd-note', text: 'زمان‌های مترو برآورد از برنامهٔ حرکت است، نه موقعیت زندهٔ قطار.' }),
+      h('div', { class: 'fd-row' },
+        h('button', { type: 'button', class: 'cm-btn cm-btn--sm', onClick: () => actions.go('metro') }, 'باز کردن مترو'),
+        h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', onClick: () => actions.go('bus') }, 'اتوبوس'))));
+
   form.append(
     pickerBlock('from', 'مبدأ', h('div', { class: 'fd-row' }, locateBtn)), locateNote, settingsBtn,
     h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm', 'tp-swap'], 'aria-label': 'جابه جایی مبدأ و مقصد', onClick: () => { [S.from, S.to] = [S.to, S.from]; S.result = null; S.status = 'idle'; drawChosen(); drawOut(); drawSubmit(); drawOrigin(); } }, '⇅ جابه جایی'),
@@ -389,7 +415,8 @@ export function createTripView(ctx) {
   el.append(
     h('header', { class: 'metro-head' },
       backButton('بازگشت', () => actions.back()),
-      h('div', null, h('h1', null, 'مسیر مکان به مکان'), h('p', null, 'با مترو، خودرو یا پیاده؛ هر زمان با منشأ و میزان قطعیتش'))),
+      h('div', null, h('h1', null, 'نقشه و مسیر'), h('p', null, 'در همهٔ ایران با خودرو، پیاده و اسنپ؛ در مشهد با مترو هم'))),
+    h('div', { class: 'tp-stage' }, map.el, corner),
     form, out);
   drawChosen(); drawLocate(); drawSubmit(); drawOut(); ['from', 'to'].forEach(drawPick); drawOrigin();
   // «از بسراه بپرس» hands over place names as typed; they fill the fields and run the usual place search, the person picks.
@@ -399,8 +426,8 @@ export function createTripView(ctx) {
     inputs[key].value = value; S.pick[key].q = value; search(key);
     return true;
   };
-  return { el, onShow(options) { fillSelect('from'); fillSelect('to');
+  return { el, onShow(options) { fillSelect('from'); fillSelect('to'); map.start();
     const from = prefill('from', options?.fromText), to = prefill('to', options?.toText);
     if (from) { S.gps = false; drawChosen(); drawSubmit(); drawOrigin(); }   // a typed origin replaces «my location»
-    if (options?.focus === 'to' || to) inputs.to?.focus?.(); }, onHide() { tripController?.abort(); for (const k of ['from', 'to']) { controllers[k]?.abort(); clearTimeout(timers[k]); } } };
+    if (options?.focus === 'to' || to) inputs.to?.focus?.(); }, onHide() { map.stop(); tripController?.abort(); for (const k of ['from', 'to']) { controllers[k]?.abort(); clearTimeout(timers[k]); } } };
 }

@@ -122,8 +122,8 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (data?.schemaVersion !== 1 || !Array.isArray(data.cards) || data.cards.length > 2) throw new ApiError('server');
       return data;
     },
-    async places(q, signal) {
-      const data = await post('api/places', { q }, signal);
+    async places(q, signal, near) {
+      const data = await post('api/places', near ? { q, near } : { q }, signal);
       if (data?.schemaVersion !== 1 || !Array.isArray(data.places) || data.places.length > 6 || data.places.some(p => !p || typeof p.name !== 'string' || !Number.isFinite(p.lat) || !Number.isFinite(p.lon))) throw new ApiError('server');
       return data;
     },

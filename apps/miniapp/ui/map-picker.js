@@ -24,17 +24,25 @@ function trace(ctx, points) {
   }
 }
 
-export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose }) {
+/**
+ * The map. In a sheet it picks one point (`label`, `onPick`, `onClose`). Inline (`inline: true`) it is the trip page's main
+ * surface: `choices` are the buttons under it (each gets the point under the pin), `markers()` returns the points already
+ * chosen, and `recenter(point)` moves the view, e.g. to the person's own location.
+ */
+export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, zoom: startZoom = 15 }) {
   const canvas = h('canvas', { tabindex: 0, 'aria-label': 'نقشه. با کلیدهای جهت حرکت کنید و با مثبت و منفی بزرگ‌نمایی را تغییر دهید.' });
   const status = h('p', { class: 'fd-note', role: 'status' });
-  const confirm = h('button', { type: 'button', class: 'cm-btn', disabled: true, onClick: () => {
-    const point = mapPointAt(center);
-    onPick({ ...point, precision: 'coordinates', name: `${label} روی نقشه` });
-  } }, `تأیید ${label}`);
-  const context = canvas.getContext('2d');
+  const pickAt = (name, fn) => {
+    const { lat, lon } = mapPointAt(center);
+    fn({ lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, precision: 'coordinates', name });
+  };
+  const confirms = (choices ?? [{ text: `تأیید ${label}`, name: `${label} روی نقشه`, onPick }]).map(c =>
+    h('button', { type: 'button', class: ['cm-btn', c.ghost && 'cm-btn--ghost'], disabled: true, onClick: () => pickAt(c.name ?? c.text, c.onPick) }, c.text));
+  const setConfirm = off => { for (const b of confirms) { b.disabled = off; if (off) b.setAttribute?.('disabled', 'true'); else b.removeAttribute?.('disabled'); } };
+  const context = canvas.getContext?.('2d') ?? null;
   const cache = new Map(), pending = new Map();
   let center = projectMapPoint(start);
-  let zoom = 15, frame = 0, active = false;
+  let zoom = startZoom, frame = 0, active = false;
   const pointers = new Map();
   const coords = () => {
     const { lat, lon } = mapPointAt(center);
@@ -166,16 +174,18 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       seen.add(name); occupied.push([x, y, w]);
       context.strokeText(name, x, y); context.fillText(name, x, y);
     }
-    if (other) {
-      const point = projectMapPoint(other);
+    const dots = [...(other ? [{ ...other, kind: 'previous' }] : []), ...(markers?.() ?? [])];
+    for (const dot of dots) {
+      if (!Number.isFinite(dot?.lat) || !Number.isFinite(dot?.lon)) continue;
+      const point = projectMapPoint(dot);
       context.beginPath();
       context.arc(point.x * world - x0, point.y * world - y0, 7, 0, Math.PI * 2);
-      context.fillStyle = style.getPropertyValue('--map-previous').trim();
+      context.fillStyle = style.getPropertyValue(dot.kind === 'from' ? '--map-from' : dot.kind === 'to' ? '--map-to' : '--map-previous').trim();
       context.fill(); context.stroke();
     }
     // A blank tile at the pin has no coverage even when an adjacent tile contains data.
     const at = cache.get(`${tileZoom}/${Math.floor(center.x * n)}/${Math.floor(center.y * n)}`);
-    confirm.disabled = !at;
+    setConfirm(!at);
     const message = loading ? 'در حال بارگذاری نقشه…' : unavailable && !at ? 'نقشه در دسترس نیست. دوباره تلاش کنید.' : !hasData || !at ? 'این نقطه در محدودهٔ نقشه نیست.' : coords();
     if (status.textContent !== message) status.textContent = message;
     retry.hidden = loading || !unavailable;
@@ -184,13 +194,13 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   function move(dx, dy) {
     const world = TILE * 2 ** zoom;
     center = { x: clamp(center.x + dx / world, 0, 0.99999999), y: clamp(center.y + dy / world, 0, 0.99999999) };
-    confirm.disabled = true;
+    setConfirm(true);
     schedule();
   }
 
   function changeZoom(delta) {
     zoom = clamp(zoom + delta, 7, 19);
-    confirm.disabled = true;
+    setConfirm(true);
     schedule();
   }
 
@@ -235,16 +245,26 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   const zoomControl = (delta, text, title) => h('button', {
     type: 'button', class: 'cm-icon-btn', 'aria-label': title, onClick: () => changeZoom(delta)
   }, text);
-  const el = h('div', { class: 'tp-map' },
-    h('header', { class: 'tp-map__head' }, h('h2', { id: 'trip-map-title', text: `انتخاب ${label}` }),
+  const el = h('div', { class: ['tp-map', inline && 'tp-map--inline'] },
+    inline ? null : h('header', { class: 'tp-map__head' }, h('h2', { id: 'trip-map-title', text: `انتخاب ${label}` }),
       h('button', { type: 'button', class: 'cm-icon-btn', 'aria-label': 'بستن نقشه', onClick: onClose }, icon('xmark'))),
-    h('p', { class: 'fd-note', text: 'نقشه را جابه‌جا کنید تا نشانگر روی نقطهٔ دلخواه قرار بگیرد.' }),
+    inline ? null : h('p', { class: 'fd-note', text: 'نقشه را جابه‌جا کنید تا نشانگر روی نقطهٔ دلخواه قرار بگیرد.' }),
     h('div', { class: 'tp-map__viewport' }, canvas, h('span', { class: 'tp-map__pin', 'aria-hidden': 'true' }),
       h('div', { class: 'tp-map__zoom' }, zoomControl(1, '+', 'بزرگ‌نمایی'), zoomControl(-1, '−', 'کوچک‌نمایی'))),
     h('a', { class: 'tp-map__credit', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' }, '© OpenStreetMap contributors'),
-    status, h('div', { class: 'fd-actions' }, confirm, retry));
+    status, h('div', { class: 'fd-actions' }, ...confirms, retry));
   return {
     el,
+    /** Where the pin is now (the centre of the view). */
+    center: () => mapPointAt(center),
+    recenter(point, z) {
+      if (!Number.isFinite(point?.lat) || !Number.isFinite(point?.lon)) return;
+      center = projectMapPoint(point);
+      if (Number.isFinite(z)) zoom = clamp(z, 7, 19);
+      setConfirm(true);
+      schedule();
+    },
+    redraw: schedule,
     start() {
       if (!context) { status.textContent = 'نمایش نقشه در این مرورگر در دسترس نیست.'; return; }
       active = true;
@@ -254,6 +274,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       schedule();
     },
     stop() {
+      if (!active) return;
       active = false;
       observe?.disconnect();
       window.removeEventListener('resize', schedule);

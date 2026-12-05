@@ -34,7 +34,7 @@ import { withDeviceSnapp } from './snapp-device.js';
 import { createSnappPay } from './snapppay.js';
 import { isSupported, lineLabel } from './format.js';
 
-const TITLES = { home: 'خانه', metro: 'بسراه', bus: 'اتوبوس', food: 'بسفود', trip: 'مسیر مکان به مکان', shop: 'بسپی', saved: 'ذخیره ها', services: 'سرویس ها', favourites: 'ایستگاه های من', settings: 'تنظیمات', profile: 'پروفایل', about: 'درباره' };
+const TITLES = { home: 'خانه', metro: 'بسراه', bus: 'اتوبوس', food: 'بسفود', trip: 'نقشه و مسیر', shop: 'بسپی', saved: 'ذخیره ها', services: 'سرویس ها', favourites: 'ایستگاه های من', settings: 'تنظیمات', profile: 'پروفایل', about: 'درباره' };
 const navigation = createNavigation();
 try { history.replaceState({ besrahRoute: 'home', besrahIndex: 0 }, ''); } catch { /* embedded browser */ }
 
@@ -313,7 +313,7 @@ views.favourites = createFavouritesView(ctx);
 views.about = createAboutView(ctx);
 views.profile = createProfileView(ctx);
 // Besrah is one service with two tabs; both views get the same switcher under their header.
-for (const id of ['metro', 'trip']) {
+for (const id of ['metro']) {
   views[id].el.querySelector('.metro-head')?.after(segmented({ tabs: TRANSPORT_TABS, active: id, label: 'بخش های بسراه', onSelect: tab => actions.swap(tab) }));
 }
 

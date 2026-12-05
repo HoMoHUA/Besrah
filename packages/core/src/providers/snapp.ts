@@ -17,7 +17,8 @@ export const SNAPP_SOURCE = 'snapp_live';
 const API = 'https://app.snapp.taxi/api';
 const OAUTH = 'https://oauth-passenger.snapp.site';
 const UA = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36';
-const MASHHAD = { latMin: 35.9, latMax: 36.7, lonMin: 59.0, lonMax: 60.2 };
+// Snapp works country-wide; points are only checked to be inside Iran.
+const IRAN = { latMin: 24.0, latMax: 40.5, lonMin: 43.5, lonMax: 64.0 };
 // Snapp's attestation answers (read from the web app): 2001-2003 = a captcha is required (numeric / alphabetic /
 // alphanumeric); 2101-2103 = the captcha answer was wrong.
 const CAPTCHA_REQUIRED: Record<number, 'numeric' | 'alphabetic' | 'alphanumeric'> = { 2001: 'numeric', 2002: 'alphabetic', 2003: 'alphanumeric', 2201: 'numeric', 2202: 'alphabetic', 2203: 'alphanumeric' };
@@ -45,7 +46,7 @@ export function normalizePhone(raw: unknown): string | null {
 }
 export const validPoint = (p: unknown): p is Point => {
   const x = p as Point | null;
-  return !!x && typeof x.lat === 'number' && typeof x.lon === 'number' && x.lat >= MASHHAD.latMin && x.lat <= MASHHAD.latMax && x.lon >= MASHHAD.lonMin && x.lon <= MASHHAD.lonMax;
+  return !!x && typeof x.lat === 'number' && typeof x.lon === 'number' && Number.isFinite(x.lat) && Number.isFinite(x.lon) && x.lat >= IRAN.latMin && x.lat <= IRAN.latMax && x.lon >= IRAN.lonMin && x.lon <= IRAN.lonMax;
 };
 const validSession = (s: unknown): s is SnappSession => {
   const x = s as SnappSession | null;
