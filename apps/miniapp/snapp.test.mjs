@@ -257,3 +257,54 @@ test('Android sends a confirmed ride from the device and older bridges never rel
   await assert.rejects(old.snappRequest(from, to, 2, session));
   assert.equal(nativeCalls, 1);
 });
+
+test('every ride type but intercity has a request button; the price slider sets the step sent with the request', async t => {
+  installFoodDom(t);
+  const { createSnappRequest } = await import('./ui/snapp-link.js');
+  const { parsePrice } = await import('./snapp-device.js');
+  const data = parsePrice({ data: { ttl: 60, services: [
+    { id: 1, info: { name: 'اسنپ' }, price: { final: 1_000_000 }, flexi: { is_upfront_enabled: true, config: { default_step: 0 },
+      prices: [{ step: -1, final: 900_000 }, { step: 0, final: 1_000_000 }, { step: 1, final: 1_150_000 }] } },
+    { id: 24, info: { name: 'اشتراکی' }, price: { final: 600_000 } },
+    { id: 31, info: { name: 'بین‌شهری' }, price: { final: 9_000_000 } },
+  ] } });
+  const block = snappPriceBlock({ ...data, retrievedAt: new Date().toISOString(), sessionKind: 'user' }, { onRequest: () => {} });
+  assert.ok(button(block, 'درخواست اشتراکی'), 'the shared ride can be requested');
+  assert.equal(findAll(block, n => n.tagName === 'button' && /بین‌شهری/.test(n.textContent)).length, 0);
+
+  const sent = [];
+  const api = {
+    snappRequestAvailable: true,
+    snappPrice: async () => ({ ...data, retrievedAt: new Date().toISOString() }),
+    snappRequest: async (...args) => { sent.push(args); return { status: 'requested' }; },
+  };
+  const store = { snappSession: () => ({ access: 'a', refresh: 'r', deviceId: 'd' }), setSnappSession() {} };
+  const from = { lat: 36.29, lon: 59.6 }, to = { lat: 36.31, lon: 59.62 };
+  const request = createSnappRequest({ api, store, service: data.services[0], from, to, onClose() {} });
+  await request.quote();
+  const range = findAll(request.el, n => n.tagName === 'input')[0];
+  assert.ok(range, 'the slider is shown');
+  assert.match(request.el.textContent, /۱۰۰٬۰۰۰ تومان/);
+  await button(request.el, '+').dispatch('click');
+  assert.match(request.el.textContent, /۱۱۵٬۰۰۰ تومان/);
+  assert.match(request.el.textContent, /بیشتر/);
+  const confirm = button(request.el, 'تأیید و ارسال درخواست');
+  assert.equal(confirm.disabled, false, 'the quote enabled the button');
+  confirm.removeAttribute('disabled'); // the test DOM does not mirror the property onto the attribute as a browser does
+  await confirm.dispatch('click');
+  assert.deepEqual(sent[0].slice(2), [1, store.snappSession(), 1]);
+});
+
+test('Android: the slider step and other ride types go with the request from the device', async t => {
+  installFoodDom(t);
+  const { withDeviceSnapp } = await import('./snapp-device.js');
+  const bodies = [];
+  const native = { version: () => 3, snappRequest(id, key, body) { bodies.push(JSON.parse(body)); window.__besrahSnappDone(id, 200, '{}'); } };
+  const snapp = withDeviceSnapp({}, native);
+  const from = { lat: 36.297, lon: 59.606 }, to = { lat: 36.31, lon: 59.62 };
+  await snapp.snappRequest(from, to, 24, { access: 'x' }, -1);
+  assert.equal(bodies[0].service_type, 24);
+  assert.equal(bodies[0].flexi_step, -1);
+  await assert.rejects(snapp.snappRequest(from, to, 31, { access: 'x' }));
+  assert.equal(bodies.length, 1);
+});

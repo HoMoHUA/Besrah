@@ -28,7 +28,25 @@ const CAPTCHA_TYPES: readonly string[] = ['numeric', 'alphabetic', 'alphanumeric
 export interface SnappConfig { clientId: string; clientSecret: string; captchaClient: string }
 export interface SnappSession { access: string; refresh: string; deviceId: string }
 export interface Point { lat: number; lon: number }
-export interface SnappService { id: number; name: string; description: string; priceToman: number | null; etaMin: number | null; enabled: boolean }
+/** Snapp's price slider («فلکسی»): each step is a price the passenger may offer; the chosen step goes with the request. */
+export interface SnappFlexi { steps: Array<{ step: number; priceToman: number }>; defaultStep: number }
+export interface SnappService { id: number; name: string; description: string; priceToman: number | null; etaMin: number | null; enabled: boolean; flexi?: SnappFlexi }
+/** Intercity (31) also needs a passenger count and a bidding choice, which Besrah does not ask for. */
+export const requestableService = (id: unknown): id is number => Number.isInteger(id) && (id as number) > 0 && (id as number) < 1000 && id !== 31;
+export const validFlexiStep = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= -50 && (v as number) <= 50;
+
+/** The slider as Snapp's own app reads it: only when upfront flexi is on and it has at least two steps. */
+export function parseFlexi(f: any): SnappFlexi | null {
+  if (!f || f.is_upfront_enabled !== true || !Array.isArray(f.prices)) return null;
+  const steps = (f.prices as any[]).slice(0, 30)
+    .filter(p => validFlexiStep(p?.step) && typeof p.final === 'number' && p.final > 0)
+    .map(p => ({ step: p.step as number, priceToman: Math.round(p.final / 10) }))
+    .sort((a, b) => a.step - b.step)
+    .filter((p, i, all) => i === 0 || all[i - 1]!.step !== p.step);
+  if (steps.length < 2) return null;
+  const wanted = f.config?.default_step ?? 0;
+  return { steps, defaultStep: steps.some(p => p.step === wanted) ? wanted : steps[0]!.step };
+}
 export interface PriceResult { services: SnappService[]; ttlS: number }
 export interface Captcha { type: string; refId: string; solution: string }
 
@@ -62,10 +80,13 @@ export function parsePrice(body: unknown): PriceResult | null {
   for (const s of data.services.slice(0, 20) as Array<Record<string, any>>) {
     const id = typeof s?.id === 'number' ? s.id : null, name = typeof s?.info?.name === 'string' ? s.info.name.trim().slice(0, 40) : '';
     if (id === null || !name) continue;
-    const rial = typeof s.price?.final === 'number' && s.price.final > 0 ? s.price.final : null;
+    const flexi = parseFlexi(s.flexi);
+    const base = typeof s.price?.final === 'number' && s.price.final > 0 ? Math.round(s.price.final / 10) : null;
+    // With the slider on, Snapp shows the default step's price, not price.final.
+    const priceToman = flexi ? flexi.steps.find(p => p.step === flexi.defaultStep)!.priceToman : base;
     const eta = Array.isArray(s.estimation?.eta) && typeof s.estimation.eta[0] === 'number' ? s.estimation.eta[0] : null;
     services.push({ id, name, description: typeof s.info?.description === 'string' ? s.info.description.trim().slice(0, 60) : '',
-      priceToman: rial === null ? null : Math.round(rial / 10), etaMin: eta, enabled: s.enabled !== false && rial !== null });
+      priceToman, etaMin: eta, enabled: s.enabled !== false && priceToman !== null, ...(flexi ? { flexi } : {}) });
   }
   const ttl = typeof data.ttl === 'number' && data.ttl > 0 ? Math.min(600, Math.round(data.ttl)) : 120;
   return { services, ttlS: ttl };
@@ -123,13 +144,15 @@ export function createSnappClient(cfg: SnappConfig, opts: { fetch?: typeof fetch
       if (r.status === 200 && typeof r.body?.access_token === 'string') return { access: r.body.access_token, refresh: typeof r.body.refresh_token === 'string' ? r.body.refresh_token : s.refresh, deviceId: s.deviceId };
       throw new SnappError(r.status === 401 || r.status === 400 ? 'unauthorized' : 'upstream');
     },
-    async requestRide(s: SnappSession, from: Point, to: Point, serviceId: number): Promise<void> {
+    async requestRide(s: SnappSession, from: Point, to: Point, serviceId: number, flexiStep?: number): Promise<void> {
       const r = await call(`${API}/api-base/v2/passenger/ride`, {
         method: 'POST',
         headers: headers({ Authorization: `Bearer ${s.access}`, 'App-Version': 'pwa', 'x-app-name': 'passenger-pwa', 'x-app-version': 'v18.50.1', 'x-app-version-code': '0' }),
         body: JSON.stringify({
           origin_lat: from.lat, origin_lng: from.lon, destination_lat: to.lat, destination_lng: to.lon,
           service_type: serviceId, preferences: {}, is_paid_by_recipient: false,
+          // As in Snapp's app: step 0 (the base price) is not sent.
+          ...(flexiStep ? { flexi_step: flexiStep } : {}),
         }),
       });
       if (r.status === 401 || r.status === 403) throw new SnappError('unauthorized');
@@ -279,8 +302,9 @@ export function registerSnapp(app: FastifyInstance, opts: { config?: SnappConfig
   app.post('/app/api/snapp/request', { bodyLimit: 8192 }, async (req, reply) => {
     noStore(reply);
     if (!client) return reply.code(503).send({ error: 'not_configured' });
-    const b = req.body as { from?: unknown; to?: unknown; serviceId?: unknown; session?: unknown } | null;
-    if (!b || !validPoint(b.from) || !validPoint(b.to) || (b.serviceId !== 1 && b.serviceId !== 2)) return bad(reply);
+    const b = req.body as { from?: unknown; to?: unknown; serviceId?: unknown; flexiStep?: unknown; session?: unknown } | null;
+    if (!b || !validPoint(b.from) || !validPoint(b.to) || !requestableService(b.serviceId)) return bad(reply);
+    if (b.flexiStep !== undefined && !validFlexiStep(b.flexiStep)) return bad(reply);
     if (b.from.lat === b.to.lat && b.from.lon === b.to.lon) return bad(reply, 'same_points');
     if (!validSession(b.session)) return reply.code(401).send({ error: 'personal_session_required' });
     const sessionKey = createHash('sha256').update(b.session.access).digest('base64url');
@@ -292,7 +316,7 @@ export function registerSnapp(app: FastifyInstance, opts: { config?: SnappConfig
     activeRequests.add(sessionKey);
     try {
       // This creates a ride. Never refresh and replay it automatically after an uncertain response.
-      await client.requestRide(b.session, b.from, b.to, b.serviceId);
+      await client.requestRide(b.session, b.from, b.to, b.serviceId, b.flexiStep as number | undefined);
       return { status: 'requested' };
     } catch (e) {
       return fail(reply, e);

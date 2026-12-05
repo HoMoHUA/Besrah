@@ -1179,3 +1179,11 @@ body[data-view="trip"] #app-top { display: none; }
 .tp-dot--to { background: var(--map-to, #d66a34); }
 .tp-summary .tp-swap { justify-self: start; }
 [hidden].tp-pick, [hidden].tp-summary, [hidden].tp-when, [hidden].tp-submit, [hidden].tp-step-hint { display: none; }
+
+/* Snapp's price slider in the ride-request card. */
+.snapp-flexi { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; }
+.snapp-flexi[hidden] { display: none; }
+.snapp-flexi__row { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; }
+.snapp-flexi__price { font-size: 1.25rem; }
+.snapp-flexi__range { width: 100%; accent-color: var(--accent); direction: ltr; }
+.snapp-flexi__hint { color: var(--muted); text-align: center; }
