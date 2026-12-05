@@ -35,7 +35,9 @@ function trace(ctx, points) {
  * covered by its parent (zooming in) or its children (zooming out), so the map never flashes blank; zoom buttons, wheel and
  * double-tap animate, and pinch/wheel zoom around the fingers or the cursor.
  */
-export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, zoom: startZoom = 15, onLocate = null, overlay = null }) {
+export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5 }) {
+  // `focusY`: where the pin sits, as a share of the map's height (a card over the lower part moves it up). The picked point
+  // is always the one under the pin.
   const canvas = h('canvas', { tabindex: 0, 'aria-label': 'نقشه. با کلیدهای جهت حرکت کنید و با مثبت و منفی بزرگ‌نمایی را تغییر دهید.' });
   const status = h('p', { class: ['fd-note', 'tp-map__status'], role: 'status' });
   const pickAt = (name, fn) => {
@@ -183,7 +185,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     const world = TILE * 2 ** zoom;
     const tileZoom = zoom >= 13 ? 13 : zoom >= 10 ? 10 : 7;
     const n = 2 ** tileZoom, size = world / n;
-    const x0 = center.x * world - width / 2, y0 = center.y * world - height / 2;
+    const x0 = center.x * world - width / 2, y0 = center.y * world - height * focusY;
     busy = interacting || pointers.size > 0 || zoom !== target;
     budget = PAINTS_PER_FRAME; owed = false;
     const labels = [];
@@ -329,7 +331,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
 
   const fromCentre = event => {
     const r = canvas.getBoundingClientRect?.();
-    return r ? { x: event.clientX - r.left - r.width / 2, y: event.clientY - r.top - r.height / 2 } : null;
+    return r ? { x: event.clientX - r.left - r.width / 2, y: event.clientY - r.top - r.height * focusY } : null;
   };
   canvas.addEventListener('pointerdown', event => {
     if (pointers.size >= 2 || (event.button ?? 0) !== 0) return;

@@ -1179,3 +1179,29 @@ body[data-view="trip"] #app-top { display: none; }
 .tp-dot--to { background: var(--map-to, #d66a34); }
 .tp-summary .tp-swap { justify-self: start; }
 [hidden].tp-pick, [hidden].tp-summary, [hidden].tp-when, [hidden].tp-submit, [hidden].tp-step-hint { display: none; }
+
+/* Map page without page scroll (Snapp-like): the map fills the whole screen, the page header floats on top, the bottom
+   toolbar stays, and the search/summary/results live in one card over the map that scrolls inside. */
+body[data-view="trip"] { overflow: hidden; overscroll-behavior: none; }
+body[data-view="trip"] .app-main { padding: 0; }
+.view--trip { position: fixed; inset: 0; z-index: 1; display: block; width: 100%; max-width: var(--app-w); margin-inline: auto; overflow: hidden; }
+.view--trip .tp-head { position: absolute; top: calc(8px + var(--safe-top, 0px)); inset-inline: 10px; z-index: 4; margin: 0; }
+.view--trip .tp-stage { position: absolute; inset: 0; margin: 0; display: block; }
+.view--trip .tp-map, .view--trip .tp-map__viewport { position: absolute; inset: 0; border: 0; border-radius: 0; }
+.view--trip .tp-map--inline .tp-map__viewport canvas { width: 100%; height: 100%; min-height: 0; max-height: none; }
+.view--trip .tp-map__credit { inset-block-start: calc(var(--header-h) + 22px + var(--safe-top, 0px)); }
+.view--trip .tp-map__zoom { inset-block-end: auto; inset-block-start: calc(var(--header-h) + 44px + var(--safe-top, 0px)); }
+.view--trip .tp-map__status { inset-block-start: 30%; }
+.view--trip .tp-map__actions { inset-block-end: auto; inset-block-start: calc(var(--header-h) + 24px + var(--safe-top, 0px)); inset-inline: auto 60px; }
+/* The pin points at the centre of the map area left above the card. */
+.view--trip .tp-map__pin, .view--trip .tp-map__tag { top: 42%; }
+.tp-sheet { position: absolute; z-index: 3; inset-inline: 10px; bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 18px);
+  display: flex; flex-direction: column; max-height: 36dvh; padding: 4px 12px 12px; border-radius: 20px; background: var(--surface);
+  box-shadow: 0 6px 24px #0003; transition: max-height .25s ease; }
+.tp-sheet.is-open { max-height: calc(100dvh - var(--header-h) - var(--bottom-nav-h) - var(--safe-top, 0px) - var(--safe-bottom) - 60px); }
+.tp-sheet__grip { flex: none; align-self: center; width: 64px; height: 20px; padding: 0; border: 0; background: none; cursor: pointer; position: relative; }
+.tp-sheet__grip::before { content: ''; position: absolute; inset: 7px 12px; border-radius: 3px; background: var(--line); }
+.tp-step-actions { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); margin: 2px 0 8px; }
+.tp-step-actions [hidden] { display: none; }
+.tp-sheet__body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 12px; align-content: start; }
+.tp-sheet__body .tp-form { gap: 10px; }
