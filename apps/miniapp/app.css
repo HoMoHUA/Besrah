@@ -1123,3 +1123,9 @@ a, button { text-decoration: none !important; }
 .tp-map__zoom { position: absolute; inset-inline-end: 8px; inset-block-end: 8px; display: grid; gap: 4px; }
 .tp-map__zoom button { background: var(--surface); font-size: 22px; }
 .tp-map__credit { color: var(--muted); font-size: 11px; direction: ltr; }
+
+.spay-barcode { display: grid; justify-items: center; gap: 8px; padding: 12px; color: var(--ink); }
+.spay-barcode[hidden] { display: none; }
+.spay-barcode__image { display: block; max-width: 100%; object-fit: contain; }
+.spay-barcode__number { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.spay-barcode__time { margin: 0; color: var(--muted); font-size: .9rem; }

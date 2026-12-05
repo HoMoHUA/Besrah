@@ -3,7 +3,7 @@
 // warranty/colour differences stay unknown, and a seller with several different prices is shown unresolved instead of guessed.
 import { h, backButton, backLink } from '../ui/dom.js';
 import { fa } from '../format.js';
-import { createSnappPayLinkCard, snappPayAccountBlock, snappPayErrorText } from '../ui/snapppay-link.js';
+import { createSnappPayBarcode, createSnappPayLinkCard, snappPayAccountBlock, snappPayErrorText } from '../ui/snapppay-link.js';
 import { productCard as spayProductCard, storeChip, branchCard } from '../ui/snapppay-cards.js';
 
 const BUDGETS = [null, 500000, 1000000, 2000000, 5000000];
@@ -42,6 +42,7 @@ export function createShopView(ctx) {
   const linked = () => Boolean(snappPay?.linked?.());
   const mode = () => S.mode ?? (linked() ? 'online' : 'catalog');
   const acctBox = h('div', { class: 'spay-acct-box' });
+  const barcode = typeof snappPay?.barcode === 'function' ? createSnappPayBarcode({ snappPay }) : null;
   const linkCard = snappPay && typeof api?.snappPayLogin === 'function' ? createSnappPayLinkCard({ api, store, compact: true, onLinked: () => { S.mode = 'online'; loadAccount(); if (S.q.trim()) run(true); else draw(); } }) : null;
   let timer = 0, controller = null;
   const el = h('div', { class: 'view view--shop', dataset: { view: 'shop' } });
@@ -246,13 +247,10 @@ export function createShopView(ctx) {
   el.append(h('header', { class: 'metro-head' },
     backButton('بازگشت', () => actions.back()),
     h('div', null, h('h1', null, 'بسخرید'), h('p', null, 'مقایسهٔ قیمت ثبت شدهٔ چند کالای منتخب، با منشأ و زمان هر قیمت'))),
-    acctBox,
-    h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: 'cm-btn cm-btn--ghost',
-      onClick: () => openLink('https://app.snapppay.ir/in-store-purchases') }, 'دریافت بارکد پرداخت در اسنپ‌پی')),
-    searchBox, body);
+    ...[acctBox, barcode?.el, searchBox, body].filter(Boolean));
   drawAccount();
   draw();
-  store?.subscribe?.(key => { if (key === 'snappPay') { if (!linked() && S.mode !== 'catalog') S.mode = null; loadAccount(); draw(); } });
+  store?.subscribe?.(key => { if (key === 'snappPay') { barcode?.sync(); if (!linked() && S.mode !== 'catalog') S.mode = null; loadAccount(); draw(); } });
   let started = false;
   return { el, onShow(options) {
     // A hint from the header can preset the query or a Profile-sized budget; each preset runs one search.
@@ -271,5 +269,5 @@ export function createShopView(ctx) {
       return;
     }
     if (hasQuery || hasBudget) runCurrent(true);
-  }, onHide() { controller?.abort(); clearTimeout(timer); } };
+  }, onHide() { barcode?.reset(); controller?.abort(); clearTimeout(timer); } };
 }

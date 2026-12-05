@@ -204,3 +204,54 @@ test('بسپی: not linked shows the Snapp Pay login and the curated catalog; li
   await button(view.el, 'مسیر').dispatch('click');
   assert.deepEqual(goes.at(-1), ['trip', { to: { lat: 36.2967834, lon: 59.606694, name: 'ساعت رضا، شعبه خیابان شیرازی - مشهد' } }]);
 });
+
+test('the shop issues a barcode through Besrah, shows only scan data, and removes the expired code', async t => {
+  installFoodDom(t);
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'] });
+  const store = createStore(memoryStorage());
+  store.setSnappPaySession(SESSION, '4567');
+  const calls = [];
+  const image = 'data:image/svg+xml;base64,PHN2Zy8+';
+  const api = { async snappPayBarcode(access) {
+    calls.push(access);
+    return { number: '00123456', image, expiresInMs: 2000 };
+  } };
+  const snappPay = createSnappPay({ store, api, fetchImpl: async () => json(HOME) });
+  const view = createShopView({ actions: {}, store, api, snappPay });
+  const barcode = findAll(view.el, n => n.className === 'spay-barcode')[0];
+  assert.deepEqual(calls, []);
+  await button(barcode, 'دریافت بارکد پرداخت').dispatch('click');
+  assert.deepEqual(calls, [SESSION.access]);
+  assert.equal(barcode.children.length, 3);
+  assert.equal(findAll(barcode, n => n.tagName === 'img')[0].getAttribute('src'), image);
+  assert.match(text(barcode), /00123456.*۲/);
+  t.mock.timers.tick(1000);
+  assert.match(text(barcode), /زمان باقی‌مانده ۰:۰۱/);
+  t.mock.timers.tick(1000);
+  assert.doesNotMatch(text(barcode), /00123456/);
+  assert.equal(findAll(barcode, n => n.tagName === 'img').length, 0);
+  assert.ok(button(barcode, 'دریافت بارکد تازه'));
+  await button(barcode, 'دریافت بارکد تازه').dispatch('click');
+  assert.match(text(barcode), /00123456/);
+  view.onHide();
+  assert.doesNotMatch(text(barcode), /00123456/);
+});
+
+test('barcode refreshes an unauthorized access token once and preserves the official result', async () => {
+  const store = createStore(memoryStorage());
+  store.setSnappPaySession(SESSION, '4567');
+  const calls = [];
+  const renewed = { access: 'B'.repeat(50), refresh: 'C'.repeat(40), expAt: null };
+  const result = { number: '00123456', image: 'test image', expiresInMs: 30000 };
+  const api = {
+    async snappPayBarcode(access) {
+      calls.push(access);
+      if (access === SESSION.access) throw Object.assign(new Error('unauthorized'), { status: 401 });
+      return result;
+    },
+    async snappPayRefresh(refresh) { calls.push(refresh); return renewed; },
+  };
+  const snappPay = createSnappPay({ store, api });
+  assert.deepEqual(await snappPay.barcode(), result);
+  assert.deepEqual(calls, [SESSION.access, SESSION.refresh, renewed.access]);
+});

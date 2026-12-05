@@ -6,15 +6,17 @@
 // in memory for the few minutes of one login and are dropped after it. The tokens go back to the device only; nothing is
 // stored or logged here. Token refresh passes through here for the same reason.
 //
-// Everything else (account summary, search, in-store map) the device asks Snapp Pay itself: those APIs answer any origin.
+// The backend also issues in-store barcodes for the linked account. The device fetches account, search and map data directly.
 // The only other help from here is turning a point into H3 map cells (the in-store map is indexed by H3 hexagons).
 // Read from Snapp Pay's own web app on 2026-11-20 (see research/snapppay/API-NOTES.md).
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { gridDisk, latLngToCell } from 'h3-js';
+import JsBarcode from 'jsbarcode';
 import { clientKey, createWindowLimiter } from '../journey-beta/limits.js';
 
 const SSO = 'https://sso.snapppay.ir';
+const BARCODE_TTL_MAX_MS = 24 * 60 * 60_000;
 const APP = 'https://app.snapppay.ir';
 const CLIENT_ID = 'pay-later';
 const REDIRECT_URI = 'https://app.snapppay.ir/';
@@ -52,6 +54,18 @@ function ssoError(body: any, status: number): SnappPayError {
   if (code === E.SEND_LIMITED || code === E.VERIFY_LIMITED || code === E.LOGIN_LIMITED || code === E.RESEND_LIMIT || code === E.RESEND_NOT_YET || status === 429) return new SnappPayError('limited', detail);
   if (code === E.STATE || code === E.CSRF) return new SnappPayError('restart', detail);
   return new SnappPayError('upstream', detail);
+}
+
+function code128Image(number: string): string {
+  const target: { encodings?: Array<{ data: string }> } = {};
+  JsBarcode(target, number, { format: 'CODE128', displayValue: false });
+  const data = target.encodings?.map(encoding => encoding.data).join('');
+  if (!data || !/^[01]+$/.test(data)) throw new SnappPayError('upstream');
+  const quiet = 10;
+  const width = data.length + quiet * 2;
+  const paths = [...data.matchAll(/1+/g)].map(run => `M${quiet + run.index} 8h${run[0].length}v60h-${run[0].length}z`).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * 2}" height="76" viewBox="0 0 ${width} 76" preserveAspectRatio="none"><path fill="#fff" d="M0 0h${width}v76H0z"/><path fill="#000" shape-rendering="crispEdges" d="${paths}"/></svg>`;
+  return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 }
 
 export function createSnappPayClient(deps: { fetch?: typeof fetch; now?: () => number } = {}) {
@@ -132,6 +146,24 @@ export function createSnappPayClient(deps: { fetch?: typeof fetch; now?: () => n
       if (!back.code || back.state !== tx.state) throw new SnappPayError('restart');
       return token({ grant_type: 'authorization_code', code: back.code, redirect_uri: REDIRECT_URI, code_verifier: tx.verifier });
     },
+    async issueBarcode(access: string): Promise<{ number: string; image: string; expiresInMs: number }> {
+      // The official in-store page initiates issuance here. Payment confirmation is a separate action.
+      const r = await f(`${APP}/api/credit/api/v1/web/payment/instore/initiate`, {
+        method: 'GET', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000),
+        headers: { 'User-Agent': UA, Accept: 'application/json', locale: 'fa', 'App-Version': 'v4.99.5',
+          'X-Parent-App': 'snappPayPWA', Referer: `${APP}/in-store-purchases`, Authorization: `Bearer ${access}` },
+      });
+      if (r.status === 401) throw new SnappPayError('unauthorized');
+      if (r.status === 429) throw new SnappPayError('limited', { retryAfterS: num(r.headers.get('retry-after')) });
+      const body = await r.json().catch(() => null);
+      if (!r.ok || body?.successful === false) throw new SnappPayError('upstream');
+      const raw = body?.response?.token;
+      const number = typeof raw === 'string' ? raw : Number.isSafeInteger(raw) && raw >= 0 ? String(raw) : '';
+      const expiresInMs = num(body?.response?.expirationInMilliSeconds);
+      if (!/^[\x21-\x7e]{1,64}$/.test(number) || expiresInMs === undefined || !Number.isSafeInteger(expiresInMs)
+        || expiresInMs < 1 || expiresInMs > BARCODE_TTL_MAX_MS) throw new SnappPayError('upstream');
+      return { number, image: code128Image(number), expiresInMs };
+    },
     refresh(refreshToken: string): Promise<SnappPaySession> { return token({ grant_type: 'refresh_token', refresh_token: refreshToken }); },
   };
 }
@@ -150,6 +182,7 @@ export function registerSnappPay(app: FastifyInstance, opts: { client?: SnappPay
   const clock = opts.limiterClock ?? Date.now, now = opts.now ?? Date.now;
   const loginLimit = createWindowLimiter(3, 10 * 60_000, clock), verifyLimit = createWindowLimiter(8, 10 * 60_000, clock);
   const resendLimit = createWindowLimiter(3, 10 * 60_000, clock), refreshLimit = createWindowLimiter(20, 60_000, clock), cellLimit = createWindowLimiter(60, 60_000, clock);
+  const barcodeLimit = createWindowLimiter(12, 60_000, clock);
   const logins = new Map<string, { tx: LoginTx; mobile: string }>();               // memory only, one login = 10 minutes
   const sweep = () => { for (const [k, v] of logins) if (now() - v.tx.at > LOGIN_TTL_MS) logins.delete(k); };
   const noStore = (reply: FastifyReply) => reply.header('Cache-Control', 'no-store').header('X-Content-Type-Options', 'nosniff');
@@ -213,6 +246,14 @@ export function registerSnappPay(app: FastifyInstance, opts: { client?: SnappPay
     const refresh = (req.body as { refresh?: unknown } | null)?.refresh;
     if (typeof refresh !== 'string' || refresh.length < 10 || refresh.length > 4000) return reply.code(400).send({ error: 'bad_session' });
     try { return { status: 'ok', session: await client.refresh(refresh) }; } catch (e) { return fail(reply, e); }
+  });
+  app.post('/app/api/snapppay/barcode', { bodyLimit: 8192 }, async (req, reply) => {
+    noStore(reply);
+    if (!client) return reply.code(503).send({ error: 'not_configured' });
+    const access = (req.body as { access?: unknown } | null)?.access;
+    if (typeof access !== 'string' || !/^[A-Za-z0-9._~+/=-]{21,4096}$/.test(access)) return reply.code(401).send({ error: 'unauthorized' });
+    if (!barcodeLimit.allow(clientKey(req))) return limited(reply);
+    try { return await client.issueBarcode(access); } catch (e) { return fail(reply, e); }
   });
   // H3 cells for the in-store map. A point only; not stored or logged.
   app.post('/app/api/geo/h3', { bodyLimit: 512 }, async (req, reply) => {

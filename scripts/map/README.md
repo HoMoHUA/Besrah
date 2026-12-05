@@ -33,5 +33,6 @@ forwards that exact POST route. Requests require a personal Snapp session and a
 separate explicit confirmation. Android bridge v3 sends the confirmed request
 from the phone. Older Android builds link to Snapp to finish the request.
 The web ride quote and booking coverage are
-currently Mashhad, as before. The Snapp Pay button opens Snapp Pay's own
-`/in-store-purchases` flow to generate the barcode and confirm any payment.
+currently Mashhad, as before. The Snapp Pay barcode button uses the updated `deploy/nginx-besrah-snapppay.conf`
+for issuance. The backend calls the provider endpoint used by its in-store
+page and returns the Code 128 image, number and remaining lifetime.

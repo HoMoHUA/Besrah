@@ -15,6 +15,7 @@
     "test:webpush-runtime": "npm run build && node --test tests/webpush-runtime-check.mjs"
   },
   "devDependencies": {
+    "@types/jsbarcode": "3.12.3",
     "@types/node": "^22.20.5",
     "@types/web-push": "^3.6.4",
     "tsx": "^4.23.15",
@@ -25,6 +26,7 @@
     "fastify": "^5.12.7",
     "h3-js": "^4.5.0",
     "ipaddr.js": "^2.5.0",
+    "jsbarcode": "3.12.1",
     "web-push": "^3.6.7"
   }
 }

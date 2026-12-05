@@ -78,8 +78,14 @@ export function createSnappPay({ api, store, fetchImpl = globalThis.fetch?.bind(
   let refreshing = null;
   async function refresh() {
     const s = store.snappPaySession(); if (!s) throw new SnappPayError('unauthenticated', 401);
-    refreshing ??= api.snappPayRefresh(s.refresh).then(n => { store.setSnappPaySession(n); return n; })
-      .catch(e => { if (e?.status === 401) store.setSnappPaySession(null); throw new SnappPayError(e?.status === 401 ? 'unauthenticated' : 'unavailable', e?.status ?? 0); })
+    refreshing ??= api.snappPayRefresh(s.refresh).then(n => {
+      if (store.snappPaySession() !== s) throw new SnappPayError('unauthenticated', 401);
+      store.setSnappPaySession(n);
+      return n;
+    }).catch(e => {
+      if (e?.status === 401 && store.snappPaySession() === s) store.setSnappPaySession(null);
+      throw new SnappPayError(e?.status === 401 ? 'unauthenticated' : 'unavailable', e?.status ?? 0);
+    })
       .finally(() => { refreshing = null; });
     return refreshing;
   }
@@ -110,6 +116,31 @@ export function createSnappPay({ api, store, fetchImpl = globalThis.fetch?.bind(
   return {
     linked: () => Boolean(store.snappPaySession()),
     account,
+    async barcode(signal) {
+      let session = store.snappPaySession();
+      if (!session) throw new SnappPayError('unauthenticated', 401);
+      if (refreshing || (session.expAt && session.expAt - now() < 60_000)) session = await refresh();
+      const issue = () => {
+        if (signal?.aborted) throw new SnappPayError('aborted');
+        return api.snappPayBarcode(session.access, signal);
+      };
+      let result;
+      try {
+        result = await issue();
+      } catch (error) {
+        if (error?.status !== 401 || signal?.aborted) throw error;
+        const current = store.snappPaySession();
+        if (current !== session) throw new SnappPayError('unauthenticated', 401);
+        session = await refresh();
+        try { result = await issue(); }
+        catch (retryError) {
+          if (retryError?.status === 401 && store.snappPaySession() === session) store.setSnappPaySession(null);
+          throw retryError;
+        }
+      }
+      if (signal?.aborted || store.snappPaySession() !== session) throw new SnappPayError('aborted');
+      return result;
+    },
     /** Online products and shops for a query (Snapp Pay's searchwise). `page` starts at 1. */
     async search(query, { page = 1, sessionId = null, minToman, maxToman } = {}, signal) {
       const price = minToman || maxToman ? { price: { ...(minToman ? { min: minToman * 10 } : {}), ...(maxToman ? { max: maxToman * 10 } : {}) } } : {};

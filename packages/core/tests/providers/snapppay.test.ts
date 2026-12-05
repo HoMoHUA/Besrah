@@ -118,3 +118,45 @@ describe('H3 cells for the in-store map, anywhere in Iran', () => {
     expect((await post(app, '/app/api/snapppay/login', { phone: '09121234567' })).json()).toEqual({ error: 'not_configured' });
   });
 });
+
+describe('in-store barcode issuance', () => {
+  it('calls Snapp Pay with the personal bearer and returns only the scan image, number and provider TTL', async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const client = createSnappPayClient({ fetch: async (url, init) => {
+      calls.push({ url: String(url), init: init! });
+      return json({ successful: true, response: { token: '00123456', expirationInMilliSeconds: 95000, extra: 'ignore' } });
+    } });
+    const app = buildServer({ snappPay: { client } });
+    const url = '/app/api/snapppay/barcode', access = 'A'.repeat(50);
+    try {
+      expect((await post(app, url, {})).statusCode).toBe(401);
+      expect(calls).toHaveLength(0);
+      const issued = await post(app, url, { access });
+      expect(issued.statusCode).toBe(200);
+      expect(issued.headers['cache-control']).toBe('no-store');
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({
+        url: 'https://app.snapppay.ir/api/credit/api/v1/web/payment/instore/initiate',
+        init: { method: 'GET', redirect: 'error', headers: { Authorization: `Bearer ${access}`, 'X-Parent-App': 'snappPayPWA' } },
+      });
+      const result = issued.json();
+      expect(result).toEqual({ number: '00123456', expiresInMs: 95000, image: expect.stringMatching(/^data:image\/svg\+xml;base64,/) });
+      expect(Buffer.from(result.image.split(',')[1], 'base64').toString()).toContain('shape-rendering="crispEdges"');
+    } finally { await app.close(); }
+  });
+
+  it('rejects invalid provider expiry and passes back an expired access response', async () => {
+    const client = createSnappPayClient({ fetch: async (_url, init) => {
+      const access = (init?.headers as Record<string, string>).Authorization;
+      return access.includes('B') && !access.includes('AAA')
+        ? json({}, 401)
+        : json({ response: { token: '00123456', expirationInMilliSeconds: 0 } });
+    } });
+    const app = buildServer({ snappPay: { client } });
+    try {
+      const url = '/app/api/snapppay/barcode';
+      expect((await post(app, url, { access: 'A'.repeat(50) })).statusCode).toBe(503);
+      expect((await post(app, url, { access: 'B'.repeat(50) })).statusCode).toBe(401);
+    } finally { await app.close(); }
+  });
+});
