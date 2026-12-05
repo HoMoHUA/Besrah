@@ -1055,6 +1055,13 @@ a, button { text-decoration: none !important; }
 .snapp-price__toman { color: var(--ink); font: 900 15px/1.4 var(--font-sans); white-space: nowrap; }
 .snapp-price__list button { grid-column: 1 / -1; justify-self: start; margin-block-start: 4px; }
 .snapp-price__list small { grid-column: 1 / -1; color: var(--muted); font: 600 11.5px/1.6 var(--font-sans); }
+/* Snapp's price slider in the ride-request card. */
+.snapp-flexi { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; }
+.snapp-flexi[hidden] { display: none; }
+.snapp-flexi__row { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; }
+.snapp-flexi__price { font-size: 1.25rem; }
+.snapp-flexi__range { width: 100%; accent-color: var(--accent); direction: ltr; }
+.snapp-flexi__hint { color: var(--muted); text-align: center; }
 .snapp-best { display: grid; gap: 4px; padding: 10px 12px; border-radius: 14px; background: rgba(var(--accent-rgb), .12); }
 .snapp-best p { margin: 0; font: 600 13px/1.8 var(--font-sans); }
 .snapp-best__price { color: var(--ink); font-weight: 900 !important; font-size: 14.5px !important; }
@@ -1179,11 +1186,3 @@ body[data-view="trip"] #app-top { display: none; }
 .tp-dot--to { background: var(--map-to, #d66a34); }
 .tp-summary .tp-swap { justify-self: start; }
 [hidden].tp-pick, [hidden].tp-summary, [hidden].tp-when, [hidden].tp-submit, [hidden].tp-step-hint { display: none; }
-
-/* Snapp's price slider in the ride-request card. */
-.snapp-flexi { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; }
-.snapp-flexi[hidden] { display: none; }
-.snapp-flexi__row { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; }
-.snapp-flexi__price { font-size: 1.25rem; }
-.snapp-flexi__range { width: 100%; accent-color: var(--accent); direction: ltr; }
-.snapp-flexi__hint { color: var(--muted); text-align: center; }
