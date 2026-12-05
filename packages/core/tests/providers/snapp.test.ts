@@ -182,4 +182,32 @@ describe('confirmed Snapp requests', () => {
       await app.close();
     }
   });
+
+  it('any ride type but intercity, with the slider step the passenger chose', async () => {
+    const { calls, client } = fakeSnapp(() => json({ status: 200 }));
+    const app = buildServer({ snapp: { client, service: memoryService(SESSION) } });
+    const from = { lat: 36.2975, lon: 59.6059 }, to = { lat: 36.3341, lon: 59.5462 };
+    const url = '/app/api/snapp/request';
+    try {
+      expect((await post(app, url, { from, to, serviceId: 31, session: SESSION })).statusCode).toBe(400);
+      expect((await post(app, url, { from, to, serviceId: 24, flexiStep: 'x', session: SESSION })).statusCode).toBe(400);
+      expect((await post(app, url, { from, to, serviceId: 24, flexiStep: 3, session: SESSION })).json()).toEqual({ status: 'requested' });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ body: { service_type: 24, flexi_step: 3 } });
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('price slider (flexi)', () => {
+  it('reads the steps and shows the default step as the price, only when Snapp turns the slider on', () => {
+    const svc = (flexi: unknown) => ({ data: { ttl: 60, services: [{ id: 1, info: { name: 'اسنپ' }, price: { final: 1_000_000 }, flexi }] } });
+    const on = { is_upfront_enabled: true, config: { default_step: 0 }, prices: [{ step: 1, final: 1_100_000 }, { step: -1, final: 900_000 }, { step: 0, final: 980_000 }] };
+    const s = parsePrice(svc(on))!.services[0]!;
+    expect(s.priceToman).toBe(98_000);
+    expect(s.flexi).toEqual({ defaultStep: 0, steps: [{ step: -1, priceToman: 90_000 }, { step: 0, priceToman: 98_000 }, { step: 1, priceToman: 110_000 }] });
+    expect(parsePrice(svc({ ...on, is_upfront_enabled: false }))!.services[0]).not.toHaveProperty('flexi');
+    expect(parsePrice(svc({ ...on, prices: [{ step: 0, final: 1 }] }))!.services[0]!.priceToman).toBe(100_000);
+  });
 });

@@ -107,7 +107,7 @@ export function snappPriceBlock(data, { faTime, onFind, search, onRequest } = {}
       h('span', { class: 'snapp-price__name', text: s.name }),
       h('b', { class: 'snapp-price__toman', text: `${s.priceToman.toLocaleString('fa-IR')} تومان` }),
       Number.isInteger(s.etaMin) ? h('small', { text: `رسیدن راننده حدود ${fa(s.etaMin)} دقیقه` }) : null,
-      onRequest && [1, 2].includes(s.id) ? h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm',
+      onRequest && s.id !== 31 ? h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm',
         onClick: () => onRequest(s) }, `درخواست ${s.name}`) : null))),
     h('p', { class: 'fd-note', text: `${data.viaDevice ? 'با حساب اسنپ شما، مستقیم از گوشی' : data.sessionKind === 'user' ? 'با حساب اسنپ شما' : 'استعلام عمومی (برای قیمت با تخفیف‌های خودتان، در پروفایل وارد اسنپ شوید)'}${when ? `، دریافت ${when}` : ''}. قیمت قطعی هنگام درخواست سفر در اسنپ تعیین می‌شود.` }),
     onFind ? searchPart(search, onFind, onRequest) : null);
@@ -134,6 +134,9 @@ const SNAPP_WEB = 'https://app.snapp.taxi/';
 
 export function createSnappRequest({ api, store, service, from, to, fromName, toName, onClose }) {
   const message = h('p', { class: 'tp-status', role: 'status' });
+  // Snapp's price slider: fewer or more toman than the suggested price; the chosen step goes with the request.
+  const flexiBox = h('div', { class: 'snapp-flexi', hidden: true });
+  let flexiStep;
   const controller = new AbortController();
   let quoteExpires = 0, closed = false;
   const confirm = h('button', { type: 'button', class: 'cm-btn', disabled: true, onClick: async () => {
@@ -144,7 +147,7 @@ export function createSnappRequest({ api, store, service, from, to, fromName, to
     confirm.disabled = true;
     message.textContent = 'در حال ارسال درخواست به اسنپ…';
     try {
-      await api.snappRequest(from, to, service.id, session);
+      await api.snappRequest(from, to, service.id, session, flexiStep);
       message.textContent = 'درخواست در اسنپ ثبت شد. وضعیت سفر را در اسنپ دنبال کنید.';
     } catch {
       message.textContent = 'ثبت درخواست تأیید نشد. پیش از درخواست دوباره، وضعیت سفر را در اسنپ بررسی کنید.';
@@ -168,11 +171,39 @@ export function createSnappRequest({ api, store, service, from, to, fromName, to
       if (!selected) { message.textContent = 'این نوع سفر در حال حاضر برای این مسیر در دسترس نیست.'; return; }
       const quotedAt = Date.parse(data.retrievedAt);
       quoteExpires = (Number.isFinite(quotedAt) ? quotedAt : Date.now()) + Math.min(60, data.ttlS || 60) * 1000;
-      message.textContent = `قیمت فعلی ${selected.priceToman.toLocaleString('fa-IR')} تومان. اسنپ مبلغ نهایی را هنگام ثبت تعیین می‌کند.`;
+      drawFlexi(selected);
+      if (!selected.flexi) message.textContent = `قیمت فعلی ${selected.priceToman.toLocaleString('fa-IR')} تومان. اسنپ مبلغ نهایی را هنگام ثبت تعیین می‌کند.`;
       confirm.disabled = false;
     } catch {
       if (!closed) message.textContent = 'قیمت این مسیر از اسنپ دریافت نشد. می‌توانید در اسنپ ادامه دهید.';
     }
+  }
+  function drawFlexi(selected) {
+    const steps = selected.flexi?.steps ?? [];
+    if (steps.length < 2) { flexiStep = undefined; flexiBox.hidden = true; flexiBox.replaceChildren(); return; }
+    const keep = steps.findIndex(p => p.step === flexiStep);
+    let i = keep >= 0 ? keep : Math.max(0, steps.findIndex(p => p.step === selected.flexi.defaultStep));
+    const base = steps.find(p => p.step === selected.flexi.defaultStep) ?? steps[0];
+    const price = h('b', { class: 'snapp-flexi__price' });
+    const hint = h('small', { class: 'snapp-flexi__hint' });
+    const range = h('input', { type: 'range', min: '0', max: String(steps.length - 1), step: '1', value: String(i), class: 'snapp-flexi__range',
+      'aria-label': 'تعیین قیمت پیشنهادی' });
+    const show = () => {
+      const p = steps[i]; flexiStep = p.step; range.value = String(i);
+      range.setAttribute('aria-valuetext', `${p.priceToman.toLocaleString('fa-IR')} تومان`);
+      price.textContent = `${p.priceToman.toLocaleString('fa-IR')} تومان`;
+      const d = p.priceToman - base.priceToman;
+      hint.textContent = d > 0 ? `${d.toLocaleString('fa-IR')} تومان بیشتر؛ راننده زودتر پیدا می‌شود.` : d < 0 ? `${(-d).toLocaleString('fa-IR')} تومان کمتر؛ پیدا شدن راننده ممکن است طول بکشد.` : 'قیمت پیشنهادی اسنپ';
+      minus.disabled = i === 0; plus.disabled = i === steps.length - 1;
+    };
+    const move = n => { i = Math.min(steps.length - 1, Math.max(0, n)); show(); };
+    const minus = h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', 'aria-label': 'کاهش قیمت', onClick: () => move(i - 1) }, '−');
+    const plus = h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', 'aria-label': 'افزایش قیمت', onClick: () => move(i + 1) }, '+');
+    range.addEventListener('input', () => move(Number(range.value)));
+    flexiBox.replaceChildren(h('div', { class: 'snapp-flexi__row' }, plus, price, minus), range, hint);
+    flexiBox.hidden = false;
+    message.textContent = 'قیمت را با نوار کم یا زیاد کنید؛ اسنپ همین قیمت را برای سفر ثبت می‌کند.';
+    show();
   }
   const pointLabel = ({ lat, lon }) => fa(`${lat.toFixed(5)}، ${lon.toFixed(5)}`);
   const el = h('div', { class: 'tp-map' },
@@ -181,7 +212,7 @@ export function createSnappRequest({ api, store, service, from, to, fromName, to
       h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', onClick: onClose }, 'بستن')),
     h('p', { text: `مبدأ: ${fromName || 'نقطهٔ انتخابی'} (${pointLabel(from)})` }),
     h('p', { text: `مقصد: ${toName || 'نقطهٔ انتخابی'} (${pointLabel(to)})` }),
-    message, h('div', { class: 'fd-actions' }, confirm,
+    flexiBox, message, h('div', { class: 'fd-actions' }, confirm,
       h('a', { class: 'cm-btn cm-btn--ghost', href: SNAPP_WEB, target: '_blank', rel: 'noopener noreferrer' }, 'ادامه در اسنپ')));
   return { el, quote, close() { closed = true; controller.abort(); } };
 }

@@ -8,6 +8,8 @@ import { ApiError } from './api.js';
 const CAPTCHA_REQUIRED = { 2001: 'numeric', 2002: 'alphabetic', 2003: 'alphanumeric', 2201: 'numeric', 2202: 'alphabetic', 2203: 'alphanumeric' };
 const CAPTCHA_WRONG = new Set([2101, 2102, 2103]);
 const CAPTCHA_TYPES = ['numeric', 'alphabetic', 'alphanumeric'];
+/** Every Snapp ride type except intercity (31), which also needs a passenger count and a bidding choice. */
+export const requestableService = id => Number.isInteger(id) && id > 0 && id < 1000 && id !== 31;
 const fail = (kind, reason, status = 0) => Object.assign(new ApiError(kind), { reason, status });
 
 let seq = 0;
@@ -31,6 +33,20 @@ export function nativeSnapp(native, key, body, bearer = '', extra = '', timeoutM
   });
 }
 
+/** Snapp's price slider («فلکسی»), read as Snapp's own app does; same as parseFlexi in packages/core. */
+export const validFlexiStep = v => Number.isInteger(v) && v >= -50 && v <= 50;
+export function parseFlexi(f) {
+  if (!f || f.is_upfront_enabled !== true || !Array.isArray(f.prices)) return null;
+  const steps = f.prices.slice(0, 30)
+    .filter(p => validFlexiStep(p?.step) && typeof p.final === 'number' && p.final > 0)
+    .map(p => ({ step: p.step, priceToman: Math.round(p.final / 10) }))
+    .sort((a, b) => a.step - b.step)
+    .filter((p, i, all) => i === 0 || all[i - 1].step !== p.step);
+  if (steps.length < 2) return null;
+  const wanted = f.config?.default_step ?? 0;
+  return { steps, defaultStep: steps.some(p => p.step === wanted) ? wanted : steps[0].step };
+}
+
 export function parsePrice(body) {
   const data = body?.data;
   if (!data || !Array.isArray(data.services)) return null;
@@ -38,10 +54,12 @@ export function parsePrice(body) {
   for (const s of data.services.slice(0, 20)) {
     const id = typeof s?.id === 'number' ? s.id : null, name = typeof s?.info?.name === 'string' ? s.info.name.trim().slice(0, 40) : '';
     if (id === null || !name) continue;
-    const rial = typeof s.price?.final === 'number' && s.price.final > 0 ? s.price.final : null;
+    const flexi = parseFlexi(s.flexi);
+    const base = typeof s.price?.final === 'number' && s.price.final > 0 ? Math.round(s.price.final / 10) : null;
+    const priceToman = flexi ? flexi.steps.find(p => p.step === flexi.defaultStep).priceToman : base;
     const eta = Array.isArray(s.estimation?.eta) && typeof s.estimation.eta[0] === 'number' ? s.estimation.eta[0] : null;
     services.push({ id, name, description: typeof s.info?.description === 'string' ? s.info.description.trim().slice(0, 60) : '',
-      priceToman: rial === null ? null : Math.round(rial / 10), etaMin: eta, enabled: s.enabled !== false && rial !== null });
+      priceToman, etaMin: eta, enabled: s.enabled !== false && priceToman !== null, ...(flexi ? { flexi } : {}) });
   }
   return { services, ttlS: typeof data.ttl === 'number' && data.ttl > 0 ? Math.min(600, Math.round(data.ttl)) : 120 };
 }
@@ -73,11 +91,11 @@ export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
     ...api,
     deviceSnapp: true,
     snappRequestAvailable: canRequestRide,
-    async snappRequest(from, to, serviceId, session) {
-      if (!canRequestRide || !session?.access) throw fail('server', 'unavailable');
+    async snappRequest(from, to, serviceId, session, flexiStep) {
+      if (!canRequestRide || !session?.access || !requestableService(serviceId) || (flexiStep !== undefined && !validFlexiStep(flexiStep))) throw fail('server', 'unavailable');
       const r = await nativeSnapp(native, 'ride', {
         origin_lat: from.lat, origin_lng: from.lon, destination_lat: to.lat, destination_lng: to.lon,
-        service_type: serviceId, preferences: {}, is_paid_by_recipient: false,
+        service_type: serviceId, preferences: {}, is_paid_by_recipient: false, ...(flexiStep ? { flexi_step: flexiStep } : {}),
       }, session.access);
       const accepted = r.status === 204 || (r.status >= 200 && r.status < 300
         && r.body && typeof r.body === 'object' && !(r.body.status >= 400));

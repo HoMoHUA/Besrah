@@ -233,8 +233,8 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (data?.schemaVersion !== 1 || !Array.isArray(data.origins) || !Array.isArray(data.destinations) || ![...data.origins, ...data.destinations].every(ok)) throw new ApiError('server');
       return data;
     },
-    async snappRequest(from, to, serviceId, session) {
-      const data = await post('api/snapp/request', { from, to, serviceId, session });
+    async snappRequest(from, to, serviceId, session, flexiStep) {
+      const data = await post('api/snapp/request', { from, to, serviceId, ...(flexiStep !== undefined ? { flexiStep } : {}), session });
       if (data?.status !== 'requested') throw new ApiError('server');
       return data;
     },
