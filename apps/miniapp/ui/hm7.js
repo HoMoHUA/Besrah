@@ -1,6 +1,7 @@
 // Glue between the app and the vendored HM7 runtime (window.HM7). Every helper degrades to plain DOM
 // if the bundle is missing, so the app stays usable.
 import { reducedMotion } from './dom.js';
+import { setToastHost as setBubbleHost, toast as bubble } from './toast.js';
 
 export const hm7 = () => globalThis.HM7 ?? null;
 
@@ -14,13 +15,10 @@ export function roll(el, text) {
   else { el.textContent = text; el.setAttribute('data-v', text); }
 }
 
-let toastHost = null;
-export const setToastHost = el => { toastHost = el; };
-// Toast with the documented API; `tint` is never passed (it would emit an inline style attribute).
-export function toast({ title, text = '', icon = 'checkmark_circle_fill', life = 3600, action, onAction }) {
-  const shop = hm7()?.shop;
-  if (!toastHost || !shop?.toast) return null;
-  try { return shop.toast(toastHost, { title, text, icon, life, action, onAction }); } catch { return null; }
+// Toasts are Besrah's own (ui/toast.js: a pill that springs open, after Sileo), with the same API as HM7's toast.
+export const setToastHost = el => setBubbleHost(el);
+export function toast({ title, text = '', icon = 'checkmark_circle_fill', life = 3600, action, onAction, tone } = {}) {
+  try { return bubble({ title, text, icon, life, action, onAction, tone }); } catch { return null; }
 }
 
 export function setSound(on) { try { hm7()?.sound.enable(on); } catch { /* ignore */ } }

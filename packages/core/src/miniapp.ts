@@ -80,6 +80,7 @@ export const MINIAPP_ASSETS: ReadonlyArray<readonly [route: string, file: string
   ['/app/services.js', 'services.js'],
   ['/app/ui/dom.js', 'ui/dom.js'],
   ['/app/ui/hm7.js', 'ui/hm7.js'],
+  ['/app/ui/toast.js', 'ui/toast.js'],
   ['/app/ui/libs.js', 'ui/libs.js'],
   ['/app/vendor/libs/anime.js', 'vendor/libs/anime.js'],
   ['/app/vendor/libs/auto-animate.js', 'vendor/libs/auto-animate.js'],
