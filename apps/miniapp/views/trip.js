@@ -9,6 +9,7 @@ import { fa } from '../format.js';
 import { createMapPicker } from '../ui/map-picker.js';
 import { snappPriceBlock, createSnappRequest } from '../ui/snapp-link.js';
 import { cheapestSnapp } from '../snapp-search.js';
+import { animateList, registerBottomSheet } from '../ui/libs.js';
 
 const DEBOUNCE_MS = 400;
 // The pin's height on the full-screen map (matches `.view--trip .tp-map__pin { top: 42% }`), above the card.
@@ -105,6 +106,7 @@ export function createTripView(ctx) {
   let timers = { from: 0, to: 0 }, controllers = { from: null, to: null }, tripController = null;
   const el = h('div', { class: 'view view--trip', dataset: { view: 'trip' } });
   const form = h('div', { class: 'tp-form' }), out = h('div', { class: 'tp-out', 'aria-live': 'polite' });
+  animateList(out);
 
   async function search(key) {
     clearTimeout(timers[key]); controllers[key]?.abort(); controllers[key] = new AbortController();
@@ -451,13 +453,21 @@ export function createTripView(ctx) {
   // The step's confirm button sits on top of the card; the card scrolls inside and can be pulled open for the results.
   const stepActions = h('div', { class: ['fd-actions', 'tp-step-actions'] }, confirmFrom, confirmTo);
   const grip = h('button', { type: 'button', class: 'tp-sheet__grip', 'aria-label': 'باز و بسته کردن جزئیات', 'aria-expanded': 'false',
-    onClick: () => openSheet(!sheet_.classList?.contains?.('is-open') && grip.getAttribute('aria-expanded') !== 'true') });
+    onClick: () => openSheet(grip.getAttribute('aria-expanded') !== 'true') });
   const sheetBody = h('div', { class: 'tp-sheet__body' }, form, out);
-  const sheet_ = h('section', { class: 'tp-sheet', 'aria-label': 'مبدأ، مقصد و گزینه‌های سفر' }, grip, stepActions, sheetBody);
+  // The card is pure-web-bottom-sheet (vendor/libs): drag it between three snap points, its content scrolls inside once it is
+  // fully open. Until the element is defined (or if the module fails) CSS keeps it a plain scrolling card.
+  const sheet_ = h('bottom-sheet', { class: 'tp-bsheet', 'nested-scroll': '', tabindex: '-1', 'aria-label': 'مبدأ، مقصد و گزینه‌های سفر' },
+    h('div', { slot: 'snap', class: 'tp-snap tp-snap--top top' }), h('div', { slot: 'snap', class: 'tp-snap tp-snap--mid initial' }), h('div', { slot: 'snap', class: 'tp-snap tp-snap--low' }),
+    h('div', { slot: 'header', class: 'tp-bsheet__head' }, grip, stepActions), sheetBody);
+  registerBottomSheet();
+  // Snap indices run from the bottom (0) to the top; the sheet reports where the finger left it.
+  const SNAP_LOW = 0, SNAP_MID = 1, SNAP_TOP = 2;
   function openSheet(open) {
     grip.setAttribute('aria-expanded', String(open));
-    sheet_.className = open ? 'tp-sheet is-open' : 'tp-sheet';
+    try { sheet_.snapToPoint?.(open ? SNAP_TOP : SNAP_MID); } catch { /* not defined yet */ }
   }
+  sheet_.addEventListener('snap-position-change', event => grip.setAttribute('aria-expanded', String(event?.detail?.snapIndex === SNAP_TOP)));
   for (const key of ['from', 'to']) inputs[key]?.addEventListener('focus', () => openSheet(true));
 
   el.append(
