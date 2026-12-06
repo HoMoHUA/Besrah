@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore, validSnappPaySession } from './store.js';
 import { createApi } from './api.js';
-import { createSnappPay, parseAccount, parseNearby, parseSearch } from './snapppay.js';
+import { createSnappPay, parseAccount, parseFilters, parseNearby, parseSearch } from './snapppay.js';
 import { createSnappPayLinkCard, snappPayAccountBlock } from './ui/snapppay-link.js';
 import { createShopView } from './views/shop.js';
 import { installFoodDom, flushView, findAll, button } from './test-support/food-dom.mjs';
@@ -21,7 +21,10 @@ const SEARCH = { successful: true, response: { items: [
   { type: 'PRODUCT', properties: { IMAGE_LINK: 'https://image.searchwise.ir/c/1.jpg', REFERRAL_LINK: 'https://re.searchwise.ir/?puc=p1', DISCOUNT: '17%', MERCHANT_NAME: 'هاکان شاپ', MERCHANT_NAME_EN: 'hakan-shop',
     OLD_PRODUCT_PRICE: '60880000', PRODUCT_PRICE: '50730000', PRODUCT_NAME: 'ساعت مچی الگانس مردانه', CASH_BACK: '10' }, flags: ['INSTALLMENT_PAYMENT_METHOD_TYPE', 'POSTPAID_PAYMENT_METHOD_TYPE'], available: true, ad: false, has_free_shipping: true, merchant_count: 3 }],
   merchant_items: [{ type: 'STORE', name: 'saatica', venture_name: 'saatica', properties: { MERCHANT_NAME: 'ساعتیکا', CASH_BACK: '7', REFERRAL_LINK: 'https://re.searchwise.ir/?puc=s1' }, tags: ['آنلاین,حضوری'], flags: [], categories: [{ display_name: 'مد و پوشاک' }], item_group_type: 'ONLINE' }],
+  filters: { categories: [{ third_party_id: 'cat-watch', name: 'ساعت مچی' }, { third_party_id: 'cat-x', name: '' }], merchants: [{ third_party_id: 'm-hakan', name: 'هاکان شاپ' }], price: { min: 1200000, max: 90000000 } },
   has_next: true, session_id: 'sid-1', query_correction: { correction_type: 'NONE', searched_query: 'ساعت' } } };
+const SUGGEST = { successful: true, response: { suggested_keywords: ['ساعت هوشمند', 'ساعت دیواری'], suggested_products: [{ type: 'PRODUCT', properties: { PRODUCT_NAME: 'ساعت اپل', PRODUCT_PRICE: '90000000', MERCHANT_NAME: 'دیجی' } }],
+  suggested_merchants: [{ type: 'STORE', name: 'saatica', properties: { MERCHANT_NAME: 'ساعتیکا' } }] } };
 const STORES = { successful: true, response: { has_next: false, stores: [
   { type: 'STORE', name: 'b-in store', properties: { MERCHANT_NAME: 'شعبه دور' }, tags: ['خرید حضوری'], flags: ['INSTALLMENT_PAYMENT_METHOD_TYPE'], categories: [{ display_name: 'مد و پوشاک', map_icon_color: '#F39277' }], item_group_type: 'IN_STORE',
     branches: [{ display_name: 'شعبه دو', city: 'مشهد', work_time: 'هر روز ۱۰ تا ۲۲', location: { latitude: 36.31, longitude: 59.61 }, address: 'نشانی دو', distance: 1500 }] },
@@ -40,6 +43,7 @@ function setup({ session = SESSION, expireFirst = false, refreshFails = false } 
     if (expired && init.headers?.Authorization === `Bearer ${'A'.repeat(50)}`) return json({ successful: false }, 401);
     if (url.endsWith('/wallet/credit/homepage')) return json(HOME);
     if (url.endsWith('/content/search')) return json(SEARCH);
+    if (url.endsWith('/content/search/suggest')) return json(SUGGEST);
     if (url.includes('/map/store/list?')) return json(STORES);
     return json({ successful: false }, 404);
   };
@@ -254,4 +258,53 @@ test('barcode refreshes an unauthorized access token once and preserves the offi
   const snappPay = createSnappPay({ store, api });
   assert.deepEqual(await snappPay.barcode(), result);
   assert.deepEqual(calls, [SESSION.access, SESSION.refresh, renewed.access]);
+});
+
+test('search options: Snapp Pay’s own sort values, a price range in rials, category and seller filters; the answer lists the filters it offers', async () => {
+  const { sp, calls } = setup();
+  const r = await sp.search('ساعت', { sort: 'cheapest', minToman: 2000000, maxToman: 6000000, categories: [{ id: 'cat-watch', name: 'ساعت مچی' }, 'cat-watch'], merchants: ['m-hakan'] });
+  const body = calls.find(c => c.url.endsWith('/content/search')).body;
+  assert.equal(body.sort_type, 'CHEAPEST');
+  assert.deepEqual(body.filters, { is_available: true, price: { min: 20000000, max: 60000000 }, categories: ['cat-watch'], merchants: ['m-hakan'] }, 'rials, duplicates dropped');
+  assert.deepEqual(r.filters, { categories: [{ id: 'cat-watch', name: 'ساعت مچی' }], merchants: [{ id: 'm-hakan', name: 'هاکان شاپ' }], priceToman: { min: 120000, max: 9000000 } });
+  await sp.search('ساعت', { sort: 'bogus' });
+  assert.equal(calls.filter(c => c.url.endsWith('/content/search')).at(-1).body.sort_type, 'SIMILAR', 'an unknown sort falls back to relevance');
+  await sp.search('ساعت');
+  const plain = calls.filter(c => c.url.endsWith('/content/search')).at(-1).body.filters;
+  assert.deepEqual(plain, { is_available: true }, 'no filter keys when none are chosen');
+  assert.equal(parseFilters(null).priceToman, null);
+  assert.deepEqual(parseFilters({ price: { min: 5, max: 5 } }).priceToman, null, 'an empty range is not offered');
+});
+
+test('suggestions carry words, a few products and a few shops', async () => {
+  const { sp } = setup();
+  const s = await sp.suggest('ساعت');
+  assert.deepEqual(s.words, ['ساعت هوشمند', 'ساعت دیواری']);
+  assert.deepEqual([s.products[0].name, s.products[0].priceToman, s.shops[0].name], ['ساعت اپل', 9000000, 'ساعتیکا']);
+});
+
+test('بسپی online search: sort, the answer’s own categories and sellers, and typed suggestions each re-run Snapp Pay’s search with that option', async t => {
+  installFoodDom(t);
+  const catalog = createApi({ fetch: async () => json({ total: 0, offset: 0, limit: 10, products: [], snapshot: null, notes: [] }) });
+  const { sp, store, calls } = setup();
+  const view = createShopView({ api: { ...catalog, snappPayLogin: async () => ({}) }, store, state: {}, snappPay: sp, actions: { go() {}, back() {} } });
+  view.onShow(); await flushView(); await flushView();
+  const input = findAll(view.el, n => n.tagName === 'input' && n.getAttribute?.('aria-label') === 'جست وجوی کالا')[0];
+  input.value = 'ساعت'; input.dispatch('input');
+  await new Promise(r => setTimeout(r, 700)); await flushView(); await flushView();
+  const searches = () => calls.filter(c => c.url.endsWith('/content/search'));
+  assert.ok(calls.some(c => c.url.endsWith('/content/search/suggest')), 'typing asks for suggestions');
+  assert.match(text(view.el), /ساعت هوشمند/, 'suggested words are shown');
+  assert.match(text(view.el), /ارزان ترین/); assert.match(text(view.el), /ساعت مچی/); assert.match(text(view.el), /هاکان شاپ/);
+  const before = searches().length;
+  await button(view.el, 'ارزان ترین').dispatch('click'); await flushView(); await flushView();
+  assert.equal(searches().at(-1).body.sort_type, 'CHEAPEST'); assert.equal(searches().length, before + 1);
+  await button(view.el, 'ساعت مچی').dispatch('click'); await flushView(); await flushView();
+  assert.deepEqual(searches().at(-1).body.filters.categories, ['cat-watch']);
+  assert.equal(searches().at(-1).body.sort_type, 'CHEAPEST', 'the sort stays when a category is chosen');
+  assert.match(text(view.el), /ساعت مچی/, 'the offered categories stay so it can be switched or cleared');
+  await button(view.el, 'ساعت مچی').dispatch('click'); await flushView(); await flushView();
+  assert.equal(searches().at(-1).body.filters.categories, undefined, 'tapping again clears it');
+  await button(view.el, 'هاکان شاپ').dispatch('click'); await flushView(); await flushView();
+  assert.deepEqual(searches().at(-1).body.filters.merchants, ['m-hakan']);
 });

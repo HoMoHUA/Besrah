@@ -37,7 +37,9 @@ export function createShopView(ctx) {
   const S = { fromProfile: false, q: '', budget: null, sort: 'relevance', status: 'idle', products: [], total: 0, notes: [], snapshot: null, offset: 0, detail: null,
     // F6: Snapp Pay search (the person's own account). mode: 'online' (searchwise products + shops), 'near' (in-store
     // branches around the person), 'catalog' (the small curated price comparison). Linked people start on 'online'.
-    mode: null, spay: { status: 'idle', products: [], stores: [], hasNext: false, page: 1, sessionId: null, corrected: null, message: '' },
+    mode: null, spay: { status: 'idle', products: [], stores: [], hasNext: false, page: 1, sessionId: null, corrected: null, message: '', filters: null },
+    // Snapp Pay's own search options: sort order, one category and one seller from the filters its answer offers.
+    pf: { sort: 'relevant', category: null, merchant: null }, words: [],
     near: { status: 'idle', at: null, items: [], message: '' }, acct: { status: 'idle', data: null } };
   const linked = () => Boolean(snappPay?.linked?.());
   const mode = () => S.mode ?? (linked() ? 'online' : 'catalog');
@@ -49,9 +51,27 @@ export function createShopView(ctx) {
   const body = h('div', { class: 'fd-body' });
   const searchBox = h('div', { class: 'fd-search' });
   const input = h('input', { class: 'fd-input', type: 'search', inputmode: 'search', enterkeyhint: 'search', autocomplete: 'off', placeholder: 'چه کالایی؟ مثلاً هدفون', 'aria-label': 'جست وجوی کالا' });
-  searchBox.append(input);
-  input.addEventListener('input', () => { S.q = input.value; clearTimeout(timer); timer = setTimeout(() => runCurrent(true), mode() === 'catalog' ? DEBOUNCE_MS : 600); });
-  input.addEventListener('keydown', e => { if (e.key === 'Enter') runCurrent(true); });
+  // Words Snapp Pay itself suggests while typing (online mode only); tapping one searches it.
+  const wordsBox = h('div', { class: 'fd-scroll spay-words', role: 'group', 'aria-label': 'پیشنهاد اسنپ‌پی', hidden: true });
+  searchBox.append(input, wordsBox);
+  let wordsTimer = 0, wordsController = null;
+  function drawWords() {
+    wordsBox.replaceChildren(...S.words.map(w => h('button', { type: 'button', class: ['cm-chip', 'fd-chip'], onClick: () => { input.value = w; S.q = w; S.words = []; drawWords(); resetPf(); runCurrent(true); } }, w)));
+    wordsBox.hidden = !S.words.length;
+  }
+  function askWords() {
+    clearTimeout(wordsTimer); wordsController?.abort();
+    const q = S.q.trim();
+    if (mode() !== 'online' || !linked() || q.length < 2 || typeof snappPay?.suggest !== 'function') { if (S.words.length) { S.words = []; drawWords(); } return; }
+    wordsTimer = setTimeout(async () => {
+      wordsController = new AbortController(); const mine = wordsController;
+      try { const r = await snappPay.suggest(q, mine.signal); if (mine !== wordsController || q !== S.q.trim()) return; S.words = r.words.filter(w => w !== q); } catch { if (mine === wordsController) S.words = []; }
+      drawWords();
+    }, 250);
+  }
+  const resetPf = () => { S.pf = { ...S.pf, category: null, merchant: null }; };
+  input.addEventListener('input', () => { S.q = input.value; resetPf(); askWords(); clearTimeout(timer); timer = setTimeout(() => runCurrent(true), mode() === 'catalog' ? DEBOUNCE_MS : 600); });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { S.words = []; drawWords(); runCurrent(true); } });
 
   async function loadAccount() {
     if (!linked()) { S.acct = { status: 'idle', data: null }; drawAccount(); return; }
@@ -73,12 +93,14 @@ export function createShopView(ctx) {
     const mine = controller, q = S.q.trim();
     if (!q) { S.spay = { ...S.spay, status: 'idle', products: [], stores: [] }; draw(); return; }
     const page = reset ? 1 : S.spay.page + 1;
-    S.spay = reset ? { status: 'loading', products: [], stores: [], hasNext: false, page: 1, sessionId: null, corrected: null, message: '' } : { ...S.spay, status: 'more' };
+    S.spay = reset ? { status: 'loading', products: [], stores: [], hasNext: false, page: 1, sessionId: null, corrected: null, message: '', filters: S.spay.filters } : { ...S.spay, status: 'more' };
     draw();
     try {
-      const r = await snappPay.search(q, { page, sessionId: reset ? null : S.spay.sessionId, maxToman: S.budget ?? undefined }, mine.signal);
+      const r = await snappPay.search(q, { page, sessionId: reset ? null : S.spay.sessionId, maxToman: S.budget ?? undefined, sort: S.pf.sort, categories: S.pf.category ? [S.pf.category] : [], merchants: S.pf.merchant ? [S.pf.merchant] : [] }, mine.signal);
       if (mine !== controller) return;
-      S.spay = { status: 'ok', products: reset ? r.products : S.spay.products.concat(r.products), stores: reset ? r.stores : S.spay.stores, hasNext: r.hasNext, page, sessionId: r.sessionId, corrected: r.corrected, message: '' };
+      S.spay = { status: 'ok', products: reset ? r.products : S.spay.products.concat(r.products), stores: reset ? r.stores : S.spay.stores, hasNext: r.hasNext, page, sessionId: r.sessionId, corrected: r.corrected, message: '',
+        // The offered categories and sellers are kept while one of them is applied, so the person can switch or clear it.
+        filters: !reset ? S.spay.filters : (S.pf.category || S.pf.merchant) && S.spay.filters ? S.spay.filters : r.filters };
     } catch (e) {
       if (mine !== controller || e?.kind === 'aborted') return;
       if (e?.kind === 'unauthenticated') { S.mode = 'catalog'; loadAccount(); }
@@ -211,6 +233,15 @@ export function createShopView(ctx) {
   }
   const linkPrompt = () => h('div', { class: 'empty-state' }, h('p', { text: 'برای جست‌وجو در اسنپ‌پی، بالای همین صفحه وارد حساب اسنپ‌پی خودتان شوید.' }));
   const skeleton = label => h('div', { class: 'fd-skeleton', 'aria-busy': 'true', 'aria-label': label }, [0, 1, 2].map(() => h('div', { class: 'cm-skel fd-skeleton__card' })));
+  // Sort order, then Snapp Pay's own categories and sellers for this query (tap again to clear).
+  function optionChips() {
+    const f = S.spay.filters, pick = (key, id) => { S.pf = { ...S.pf, [key]: S.pf[key] === id ? null : id }; runSnappPay(true); };
+    const row = (label, items) => (items.length ? h('div', { class: 'fd-scroll spay-options', role: 'group', 'aria-label': label }, items) : null);
+    return h('div', { class: 'spay-optionbox' },
+      row('مرتب سازی', [['relevant', 'مرتبط ترین'], ['cheapest', 'ارزان ترین'], ['expensive', 'گران ترین']].map(([k, label]) => chip(label, S.pf.sort === k, () => { if (S.pf.sort !== k) { S.pf = { ...S.pf, sort: k }; runSnappPay(true); } }))),
+      row('دسته', (f?.categories ?? []).slice(0, 8).map(c => chip(c.name, S.pf.category === c.id, () => pick('category', c.id)))),
+      row('فروشنده', (f?.merchants ?? []).slice(0, 8).map(m => chip(m.name, S.pf.merchant === m.id, () => pick('merchant', m.id)))));
+  }
   function spayResults() {
     if (!linked()) return linkPrompt();
     const sp = S.spay;
@@ -219,6 +250,7 @@ export function createShopView(ctx) {
     if (sp.status === 'error') return h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: sp.message }), h('button', { type: 'button', class: 'cm-btn', onClick: () => runSnappPay(true) }, 'تلاش دوباره'));
     if (!sp.products.length && !sp.stores.length) return h('div', { class: 'empty-state' }, h('p', { text: 'در اسنپ‌پی چیزی پیدا نشد؛ عبارت دیگری بنویسید.' }));
     return h('div', { class: 'fd-results' },
+      optionChips(),
       sp.corrected ? h('p', { class: 'fd-note', text: `نتیجه برای «${sp.corrected}»` }) : null,
       sp.stores.length ? h('div', { class: 'spay-stores' }, h('h3', { class: 'spay-subhead', text: 'فروشگاه‌ها' }), h('div', { class: 'fd-scroll' }, sp.stores.slice(0, 12).map(st => storeChip(st, { openLink })))) : null,
       ...sp.products.map(pr => spayProductCard(pr, { openLink })),

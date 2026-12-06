@@ -46,11 +46,20 @@ function productOf(x) {
     image: httpsUrl(p.IMAGE_LINK), link: httpsUrl(p.REFERRAL_LINK), available: x?.available !== false, freeShipping: x?.has_free_shipping === true, ad: x?.ad === true,
     sellers: Number.isInteger(x?.merchant_count) ? x.merchant_count : null, payWays: (x?.flags ?? []).map(f => PAY_WAYS[f]).filter(Boolean) };
 }
+/** Sort orders Snapp Pay's own search offers (read from its public web app): most relevant, cheapest, most expensive. */
+export const SORTS = { relevant: 'SIMILAR', cheapest: 'CHEAPEST', expensive: 'MOST_EXPENSIVE' };
+const idName = x => { const id = str(x?.third_party_id ?? x?.id, 80), name = str(x?.name ?? x?.display_name, 60); return id && name ? { id, name } : null; };
+/** The filters Snapp Pay says apply to this result: its categories, its sellers and the price range, which it counts in rials. */
+export function parseFilters(f) {
+  const list = v => (Array.isArray(v) ? v.map(idName).filter(Boolean).slice(0, 30) : []);
+  const lo = toman(f?.price?.min), hi = toman(f?.price?.max);
+  return { categories: list(f?.categories), merchants: list(f?.merchants), priceToman: lo !== null && hi !== null && hi > lo ? { min: lo, max: hi } : null };
+}
 /** Online search answer: products (no banners), the shops that match, and whether there is more. */
 export function parseSearch(r) {
   return { products: (r?.items ?? []).filter(x => x?.type === 'PRODUCT').map(productOf).filter(Boolean),
     stores: (r?.merchant_items ?? r?.merchants ?? []).filter(x => x?.type === 'STORE').map(storeOf).filter(Boolean),
-    hasNext: r?.has_next === true, sessionId: typeof r?.session_id === 'string' ? r.session_id : null,
+    hasNext: r?.has_next === true, sessionId: typeof r?.session_id === 'string' ? r.session_id : null, filters: parseFilters(r?.filters),
     corrected: r?.query_correction?.correction_type && r.query_correction.correction_type !== 'NONE' ? str(r.query_correction.searched_query, 80) : null };
 }
 /** In-store map answer: one entry per branch, nearest first, with where it is and when it is open. */
@@ -142,14 +151,18 @@ export function createSnappPay({ api, store, fetchImpl = globalThis.fetch?.bind(
       return result;
     },
     /** Online products and shops for a query (Snapp Pay's searchwise). `page` starts at 1. */
-    async search(query, { page = 1, sessionId = null, minToman, maxToman } = {}, signal) {
-      const price = minToman || maxToman ? { price: { ...(minToman ? { min: minToman * 10 } : {}), ...(maxToman ? { max: maxToman * 10 } : {}) } } : {};
-      return parseSearch(await call('POST', '/api/credit/api/v2/web/wallet/credit/homepage/content/search', { ...(await who(signal)), query: String(query).slice(0, 80), sort_type: 'SIMILAR', page_number: page,
-        session_id: sessionId, disable_product_ads: false, disable_banner_ads: true, source: 'SNAPP_PAY', filters: { is_available: true, ...price }, auto_correction: true }, signal));
+    async search(query, { page = 1, sessionId = null, minToman, maxToman, sort = 'relevant', categories = [], merchants = [] } = {}, signal) {
+      const price = minToman || maxToman ? { price: { ...(minToman ? { min: Math.round(minToman) * 10 } : {}), ...(maxToman ? { max: Math.round(maxToman) * 10 } : {}) } } : {};
+      const ids = list => [...new Set((list ?? []).map(x => str(typeof x === 'string' ? x : x?.id, 80)).filter(Boolean))].slice(0, 10);
+      const cats = ids(categories), sellers = ids(merchants);
+      return parseSearch(await call('POST', '/api/credit/api/v2/web/wallet/credit/homepage/content/search', { ...(await who(signal)), query: String(query).slice(0, 80), sort_type: SORTS[sort] ?? SORTS.relevant, page_number: page,
+        session_id: sessionId, disable_product_ads: false, disable_banner_ads: true, source: 'SNAPP_PAY',
+        filters: { is_available: true, ...price, ...(cats.length ? { categories: cats } : {}), ...(sellers.length ? { merchants: sellers } : {}) }, auto_correction: true }, signal));
     },
     async suggest(query, signal) {
       const r = await call('POST', '/api/credit/api/v2/web/wallet/credit/homepage/content/search/suggest', { ...(await who(signal)), query: String(query).slice(0, 80), disable_product_ads: false }, signal);
-      return { words: (r?.suggested_keywords ?? []).map(w => str(w, 60)).filter(Boolean).slice(0, 6) };
+      return { words: (r?.suggested_keywords ?? []).map(w => str(w, 60)).filter(Boolean).slice(0, 6),
+        products: (r?.suggested_products ?? []).map(productOf).filter(Boolean).slice(0, 4), shops: (r?.suggested_merchants ?? []).map(storeOf).filter(Boolean).slice(0, 4) };
     },
     /** In-store shops for a query; each with its nearest branch to `at` when a point is given (at most 6 shops). */
     async instore(query, at, signal) {

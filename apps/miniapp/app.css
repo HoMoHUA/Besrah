@@ -1347,3 +1347,8 @@ bottom-sheet.tp-bsheet:not(:defined) { position: absolute; display: flex; flex-d
 @media (prefers-reduced-motion: reduce) {
   .bt-toast, .bt-toast *, .bt-toast *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; }
 }
+
+/* Snapp Pay search options: sort, category and seller chips, and typing suggestions. */
+.spay-optionbox { display: grid; gap: 6px; }
+.spay-options, .spay-words { padding-block: 2px; }
+.spay-words { margin-top: 6px; }
