@@ -6,6 +6,7 @@ import { h, icon } from '../ui/dom.js';
 import { serviceLogo } from '../ui/service-card.js';
 import { resolveUserCoords } from '../logic.js';
 import { nativeTrip } from '../store.js';
+import { animateList, enter } from '../ui/libs.js';
 
 const REFRESH_MS = 60_000;
 const hhmmTehran = sec => new Date(sec * 1000).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Tehran' });
@@ -153,6 +154,9 @@ export function createHomeView({ actions, api, store }) {
     h('section', { class: 'hm-banners' }, track, dots),
     sugHost);
   drawSuggestions();
+  // Suggestions that come, go or move do so softly; the home blocks rise in one after the other the first time it shows.
+  animateList(sugHost);
+  let entered = false;
 
   // Inline the (same-origin, test-validated) artwork so its ids can be animated; the <img> stays as the fallback.
   fetch('assets/hero-brand.svg', { credentials: 'omit' }).then(r => r.ok ? r.text() : Promise.reject(new Error('art'))).then(text => {
@@ -169,6 +173,7 @@ export function createHomeView({ actions, api, store }) {
     // Position is requested at load only if the user turned that on in Profile; otherwise the clock-only suggestion appears
     // and the position is asked for solely by tapping the button.
     onShow() {
+      if (!entered) { entered = true; enter([...root.querySelectorAll?.('.sv-tile, .hm-quick, .hm-banners') ?? []]); }
       drawLive(); clearInterval(liveTimer); liveTimer = null;
       // Refresh only while a trip is running; never keep a timer alive for nothing (and never hold a test process open).
       if (store?.activeTrip?.()) { liveTimer = setInterval(() => { drawLive(); if (!store.activeTrip?.()) { clearInterval(liveTimer); liveTimer = null; } }, 30_000); liveTimer?.unref?.(); }

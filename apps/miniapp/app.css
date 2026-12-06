@@ -1202,22 +1202,28 @@ body[data-view="trip"] .app-main { padding: 0; }
 .view--trip .tp-map__actions { inset-block-end: auto; inset-block-start: calc(var(--header-h) + 24px + var(--safe-top, 0px)); inset-inline: auto 60px; }
 /* The pin points at the centre of the map area left above the card. */
 .view--trip .tp-map__pin, .view--trip .tp-map__tag { top: 42%; }
-.tp-sheet { position: absolute; z-index: 3; inset-inline: 10px; bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 18px);
-  display: flex; flex-direction: column; max-height: 36dvh; padding: 4px 12px 12px; border-radius: 20px; background: var(--surface);
-  box-shadow: 0 6px 24px #0003; transition: max-height .25s ease; }
-.tp-sheet.is-open { max-height: calc(100dvh - var(--header-h) - var(--bottom-nav-h) - var(--safe-top, 0px) - var(--safe-bottom) - 60px); }
-.tp-sheet__grip { flex: none; align-self: center; width: 64px; height: 20px; padding: 0; border: 0; background: none; cursor: pointer; position: relative; }
-.tp-sheet__grip::before { content: ''; position: absolute; inset: 7px 12px; border-radius: 3px; background: var(--line); }
+/* The card is <bottom-sheet> (vendor/libs/bottom-sheet.js): three snap points, its content scrolls inside when fully open. */
+.tp-snap--top { --snap: 100%; }
+.tp-snap--mid { --snap: 44%; }
+.tp-snap--low { --snap: 20%; }
+bottom-sheet.tp-bsheet { --sheet-max-height: calc(100dvh - var(--header-h) - var(--safe-top, 0px) - 124px); --sheet-background: var(--surface); --sheet-border-radius: 22px;
+  z-index: 3; inset-inline: 10px; bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 18px); filter: drop-shadow(0 6px 18px #0003); touch-action: pan-y; }
+/* Before the element is defined (or if its module fails): the plain card it replaces. */
+bottom-sheet.tp-bsheet:not(:defined) { position: absolute; display: flex; flex-direction: column; height: auto; max-height: 36dvh; overflow-y: auto;
+  padding: 4px 12px 12px; border-radius: 22px; background: var(--surface); }
+.tp-bsheet__head { padding: 0 12px; background: var(--surface); }
+.tp-sheet__grip { position: absolute; top: 0; inset-inline-start: 0; width: 44px; height: 20px; padding: 0; border: 0; background: none; opacity: 0; cursor: pointer; }
+.tp-sheet__grip:focus-visible { opacity: 1; background: var(--line); border-radius: 10px; }
 .tp-step-actions { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); margin: 2px 0 8px; }
 .tp-step-actions [hidden] { display: none; }
-.tp-sheet__body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 12px; align-content: start; }
+.tp-sheet__body { display: grid; gap: 12px; align-content: start; padding: 0 12px 16px; }
 .tp-sheet__body .tp-form { gap: 10px; }
 /* Nothing on the full-screen map may start the browser's own page zoom; only the card scrolls (vertically).
    touch-action applies to an element and everything inside it, so `none` stays on the map and header only: on the whole
    view it would also stop the card from scrolling. */
 .view--trip .tp-stage, .view--trip .tp-head, .view--trip .tp-map__tag { touch-action: none; }
 .view--trip .tp-map__tag { pointer-events: none; }
-.view--trip .tp-sheet, .view--trip .tp-sheet__body { touch-action: pan-y; }
+.view--trip .tp-bsheet, .view--trip .tp-sheet__body { touch-action: pan-y; }
 
 /* ---- Home, Snapp/Tapsi layout: big service tiles, a quick row, a banner row, then «پیشنهاد حالا». ---- */
 .view--home { gap: 18px; }

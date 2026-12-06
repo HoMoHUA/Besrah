@@ -313,7 +313,7 @@ test('"start this trip" saves the plan summary on the device and goes home; it i
 test('the map page leads, Snapp style: one pin, origin first, then destination, then the trip', async t => {
   const { view, requests } = setup(t);
   const kids = view.el.children;
-  const stage = kids.indexOf(byClass(view.el, 'tp-stage')), sheet = byClass(view.el, 'tp-sheet');
+  const stage = kids.indexOf(byClass(view.el, 'tp-stage')), sheet = byClass(view.el, 'tp-bsheet');
   assert.deepEqual([stage, kids.indexOf(sheet), kids.length], [1, 2, 3], 'only the header, the full-screen map and the card over it');
   assert.ok(byClass(sheet, 'tp-form'), 'search and summary live in the card');
   const from = button(view.el, 'تأیید مبدأ'), to = button(view.el, 'تأیید مقصد');
