@@ -36,8 +36,9 @@ function trace(ctx, points) {
  * covered by its parent (zooming in) or its children (zooming out), so the map never flashes blank; zoom buttons, wheel and
  * double-tap animate, and pinch/wheel zoom around the fingers or the cursor.
  */
-export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, routes = null, live = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5 }) {
-  // `focusY`: where the pin sits, as a share of the map's height (a card over the lower part moves it up). The picked point
+export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, routes = null, live = null, onInteract = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5 }) {
+  let focus = focusY;
+  // `focus`: where the pin sits, as a share of the map's height (a card over the lower part moves it up). The picked point
   // is always the one under the pin.
   const canvas = h('canvas', { tabindex: 0, 'aria-label': 'نقشه. با کلیدهای جهت حرکت کنید و با مثبت و منفی بزرگ‌نمایی را تغییر دهید.' });
   const status = h('p', { class: ['fd-note', 'tp-map__status'], role: 'status' });
@@ -202,7 +203,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     const world = TILE * 2 ** zoom;
     const tileZoom = zoom >= 13 ? 13 : zoom >= 10 ? 10 : 7;
     const n = 2 ** tileZoom, size = world / n;
-    const x0 = center.x * world - width / 2, y0 = center.y * world - height * focusY;
+    const x0 = center.x * world - width / 2, y0 = center.y * world - height * focus;
     busy = interacting || pointers.size > 0 || zoom !== target;
     budget = PAINTS_PER_FRAME; owed = false;
     const labels = [];
@@ -387,9 +388,9 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       const done = [...pts.slice(0, snap.index + 1), at], ahead = [at, ...pts.slice(snap.index + 1)];
       const stroke = (path, width, style) => { ctx.beginPath(); path.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.lineWidth = width; ctx.strokeStyle = style; ctx.stroke(); };
       if (done.length > 1) stroke(done, 7, '#9aa4a8cc');
-      // the lit stretch ahead: about 22% of what is left, at least 60 px, breathing slowly
+      // the lit stretch just ahead: 22% of what is left, between 50 and 140 px, breathing slowly
       let left = 0; for (let i = 1; i < ahead.length; i++) left += Math.hypot(ahead[i][0] - ahead[i - 1][0], ahead[i][1] - ahead[i - 1][1]);
-      const want = Math.max(60, left * 0.22); let acc = 0; const lit = [ahead[0]];
+      const want = Math.min(140, Math.max(50, left * 0.22)); let acc = 0; const lit = [ahead[0]];
       for (let i = 1; i < ahead.length && acc < want; i++) {
         const seg = Math.hypot(ahead[i][0] - ahead[i - 1][0], ahead[i][1] - ahead[i - 1][1]);
         if (!seg) continue;
@@ -405,6 +406,13 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     const [px, py] = toScreen(fix), perM = world / (40075016.686 * Math.cos(fix.lat * Math.PI / 180));
     const ring = Math.min(Math.max((fix.accuracy ?? 0) * perM, 0), 90);
     if (ring > 10) { ctx.beginPath(); ctx.arc(px, py, ring, 0, Math.PI * 2); ctx.fillStyle = '#2b6cb022'; ctx.fill(); }
+    if (Number.isFinite(fix.heading)) {
+      // a soft cone toward the direction of travel, as navigation apps draw it
+      const a = (fix.heading - 90) * Math.PI / 180, spread = 0.5, r = 30;
+      const g = ctx.createRadialGradient(px, py, 4, px, py, r);
+      g.addColorStop(0, '#2b6cb099'); g.addColorStop(1, '#2b6cb000');
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.arc(px, py, r, a - spread, a + spread); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+    }
     ctx.beginPath(); ctx.arc(px, py, 9, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
     ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fillStyle = '#2b6cb0'; ctx.fill();
     ctx.restore();
@@ -417,13 +425,13 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     schedule();
   }
 
-  /** Zooms and centres so every point is visible above the card (the pin's share of the height, `focusY`, is the visible part). */
+  /** Zooms and centres so every point is visible above the card (the pin's share of the height, `focus`, is the visible part). */
   function fitPoints(points, { pad = 56 } = {}) {
     const ps = (points ?? []).filter(p => Number.isFinite(p?.lat) && Number.isFinite(p?.lon)).map(projectMapPoint);
     const w = canvas.clientWidth, hgt = canvas.clientHeight;
     if (ps.length < 1 || !w || !hgt) return;
     const x1 = Math.min(...ps.map(p => p.x)), x2 = Math.max(...ps.map(p => p.x)), y1 = Math.min(...ps.map(p => p.y)), y2 = Math.max(...ps.map(p => p.y));
-    const availW = Math.max(80, w - pad * 2), availH = Math.max(80, hgt * focusY * 2 - pad * 2 - 56);
+    const availW = Math.max(80, w - pad * 2), availH = Math.max(80, hgt * focus * 2 - pad * 2 - 56);
     const need = Math.max((x2 - x1) * TILE, 1e-9), needH = Math.max((y2 - y1) * TILE, 1e-9);
     const z = clamp(Math.floor(Math.log2(Math.min(availW / need, availH / needH)) * 4) / 4, MIN_ZOOM, 17);
     const mid = mapPointAt({ x: (x1 + x2) / 2, y: (y1 + y2) / 2 });
@@ -475,13 +483,13 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
 
   const fromCentre = event => {
     const r = canvas.getBoundingClientRect?.();
-    return r ? { x: event.clientX - r.left - r.width / 2, y: event.clientY - r.top - r.height * focusY } : null;
+    return r ? { x: event.clientX - r.left - r.width / 2, y: event.clientY - r.top - r.height * focus } : null;
   };
   let touchedAt = 0;
   canvas.addEventListener('pointerdown', event => {
     if (pointers.size >= 2 || (event.button ?? 0) !== 0) return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, t: Date.now(), x0: event.clientX, y0: event.clientY });
-    touchedAt = Date.now();
+    touchedAt = Date.now(); onInteract?.();
     canvas.setPointerCapture?.(event.pointerId);
     target = zoom; anchor = null;   // a finger stops any zoom animation where it is
   });
@@ -567,6 +575,8 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       schedule();
     },
     redraw: schedule,
+    /** Moves the focus point (share of the height): navigation keeps the person low so more road ahead is visible. */
+    setFocus(v) { if (Number.isFinite(v) && v > 0.2 && v < 0.85 && v !== focus) { focus = v; schedule(); } },
     /** When a finger last touched the map (a follow camera waits a little after that, as in other map apps). */
     touchedAt: () => touchedAt,
     stopPulse: () => { routeUntil = 0; },

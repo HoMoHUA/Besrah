@@ -302,7 +302,7 @@ test('"start this trip" saves the plan summary on the device and goes home; it i
   view.onShow();
   await select(view, 'مبدأ').dispatch('change', '1:وکیل‌آباد'); await select(view, 'مقصد').dispatch('change', '1:غدیر'); await flushView();
   await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
-  await button(view.el, 'شروع این سفر').dispatch('click');
+  await button(view.el, 'نمایش در صفحهٔ خانه').dispatch('click');
   assert.equal(started.length, 1);
   assert.deepEqual(Object.keys(started[0]).sort(), ['arriveEpoch', 'kind', 'leaveEpoch', 'ride', 'title']);
   assert.equal(started[0].ride.from, 'شریعتی');
@@ -398,19 +398,22 @@ test('following the trip: starts only on a tap, the position shows remaining dis
   await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');
   await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
   assert.equal(started, 0, 'no position is watched before the tap');
-  await button(view.el, 'شروع مسیریابی روی نقشه').dispatch('click'); await flushView();
+  await button(view.el, 'شروع مسیریابی').dispatch('click'); await flushView();
   assert.equal(started, 1); assert.match(text(view), /در انتظار موقعیت شما/);
   push({ coords: { latitude: 36.3001, longitude: 59.506, accuracy: 12 } }); await flushView();
-  assert.match(text(view), /کیلومتر تا مقصد|متر تا مقصد/);
+  assert.match(text(view), /پیاده تا ایستگاه/); assert.match(text(view), /[۰-۹]+\s(کیلومتر|متر)/); assert.ok(button(view.el, 'پایان')); assert.ok(button(view.el, 'نمای کلی'));
+  assert.ok(view.el.className.includes('is-navigating'));
   fail({ code: 2, message: '' }); await flushView();
   assert.equal(cleared, 0, 'a transient «no fix» does not end following');
   push({ coords: { latitude: 36.3001, longitude: 59.507, accuracy: 12 } }); await flushView();
-  assert.match(text(view), /تا مقصد/);
+  assert.match(text(view), /پیاده تا ایستگاه/);
   const far = { coords: { latitude: 36.31, longitude: 59.506, accuracy: 10 } };
   push(far); push(far); push(far); await flushView();
   assert.match(text(view), /از مسیر خارج شدید/); assert.ok(button(view.el, 'مسیر جدید'));
   push({ coords: { latitude: 36.3, longitude: 59.5239, accuracy: 8 } }); await flushView();
   assert.match(text(view), /به مقصد رسیدید/); assert.equal(cleared, 1);
+  await button(view.el, 'بستن').dispatch('click'); await flushView();
+  assert.ok(!view.el.className.includes('is-navigating'), 'closing leaves navigation mode');
 });
 
 test('following without watchPosition support says so and sends nothing', async t => {
@@ -418,7 +421,7 @@ test('following without watchPosition support says so and sends nothing', async 
   await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');
   await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
   const n = requests.length;
-  await button(view.el, 'شروع مسیریابی روی نقشه').dispatch('click'); await flushView();
+  await button(view.el, 'شروع مسیریابی').dispatch('click'); await flushView();
   assert.match(text(view), /پشتیبانی نمی کند/); assert.equal(requests.length, n);
 });
 
@@ -428,7 +431,51 @@ test('following: a refused permission ends the watch and says how to allow it', 
   const { view } = setup(t, { watch }, async url => url === 'api/trip' ? new Response(JSON.stringify(reply({ options: [{ ...busOption(420), legs: [{ type: 'walk', from: 'a', to: 'b', durationS: 60, distanceM: 90, basis: 'routed', straightLineM: 80, path: '_zp|E_bdjJ?od@' }] }] }))) : null);
   await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');
   await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
-  await button(view.el, 'شروع مسیریابی روی نقشه').dispatch('click'); await flushView();
+  await button(view.el, 'شروع مسیریابی').dispatch('click'); await flushView();
   fail({ code: 1, message: 'denied' }); await flushView();
-  assert.equal(cleared, 1); assert.match(text(view), /دسترسی به موقعیت داده نشد/); assert.ok(button(view.el, 'شروع مسیریابی روی نقشه'));
+  assert.equal(cleared, 1); assert.match(text(view), /دسترسی به موقعیت داده نشد/); assert.ok(button(view.el, 'شروع مسیریابی'));
+});
+
+test('navigation with provider steps: the banner gives the next turn and its distance, a car trip that leaves the line is re-planned from the current position', async t => {
+  // car leg 59.500 → 59.524 along lat 36.3 with a left turn at 59.512
+  const carOption = { id: 'c', kind: 'car', title: 'با خودرو', leaveAt: '16:00', leaveEpoch: 1, arriveAt: '16:10', arriveEpoch: 2, totalS: 600, ifMissed: null, notes: [],
+    legs: [{ type: 'car', durationS: 600, distanceM: 2150, basis: 'routed', traffic: 'provider_traffic', path: '_zp|E_bdjJ?od@?od@?od@?od@',
+      steps: [{ text: 'در بلوار وکیل آباد حرکت کنید', kind: 'depart', modifier: null, lat: 36.3, lon: 59.5, distanceM: 1080 },
+        { text: 'به چپ بپیچید و وارد آیت الله عبادی شوید', kind: 'turn', modifier: 'left', lat: 36.3, lon: 59.512, distanceM: 1080 },
+        { text: 'در مقصد قرار دارید', kind: 'arrive', modifier: null, lat: 36.3, lon: 59.524, distanceM: 0 }] }] };
+  let push = null, trips = 0;
+  const watch = { start: ok => { push = ok; return 1; }, stop: () => {} };
+  const { view, requests } = setup(t, { watch }, async url => url === 'api/trip' ? (trips++, new Response(JSON.stringify(reply({ options: [carOption] })))) : null);
+  await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');
+  await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
+  await button(view.el, 'شروع مسیریابی').dispatch('click'); await flushView();
+  push({ coords: { latitude: 36.3001, longitude: 59.506, accuracy: 8, speed: 10, heading: 90 } }); await flushView();
+  const out = text(view);
+  assert.match(out, /به چپ بپیچید و وارد آیت الله عبادی شوید/); assert.match(out, /(۵۳۰|۵۴۰|۵۵۰)\sمتر/);
+  assert.doesNotMatch(out, /سپس/, 'the turn after is 1 km away: no «then» line (shown only within 400 m)'); assert.match(out, /رسیدن\s[۰-۹]{2}:[۰-۹]{2}/);
+  // three fixes 1 km off the line: a car trip is re-planned by itself from where the person is
+  const far = { coords: { latitude: 36.31, longitude: 59.506, accuracy: 10 } };
+  push(far); push(far); push(far); await flushView(); await wait(20); await flushView();
+  assert.equal(trips, 2);
+  const last = requests.filter(r => r.url === 'api/trip').at(-1).body;
+  assert.deepEqual(last.from, { lat: 36.31, lon: 59.506 });
+  assert.ok(view.el.className.includes('is-navigating'), 'still navigating on the new route');
+});
+
+test('navigation: «نمای کلی» frees the camera and «دنبال کردن» brings it back; «پایان» ends it and restores the trip card', async t => {
+  let push = null, cleared = 0;
+  const watch = { start: ok => { push = ok; return 1; }, stop: () => { cleared++; } };
+  const { view } = setup(t, { watch }, async url => url === 'api/trip' ? new Response(JSON.stringify(reply({ options: [{ ...busOption(420), legs: [{ type: 'walk', from: 'مبدأ', to: 'ایستگاه', durationS: 600, distanceM: 2100, basis: 'routed', straightLineM: 2000, path: '_zp|E_bdjJ?od@?od@?od@?od@' }] }] }))) : null);
+  await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');
+  await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
+  await button(view.el, 'شروع مسیریابی').dispatch('click'); await flushView();
+  push({ coords: { latitude: 36.3, longitude: 59.503, accuracy: 8 } }); await flushView();
+  await button(view.el, 'نمای کلی').dispatch('click'); await flushView();
+  assert.ok(button(view.el, 'دنبال کردن'));
+  const recenter = findAll(view.el, n => n.className?.includes?.('tp-nav-recenter'))[0];
+  assert.equal(recenter.hidden, false, '«ادامهٔ مسیر» shows while the camera is free');
+  await button(view.el, 'دنبال کردن').dispatch('click'); await flushView();
+  assert.equal(recenter.hidden, true);
+  await button(view.el, 'پایان').dispatch('click'); await flushView();
+  assert.equal(cleared, 1); assert.ok(!view.el.className.includes('is-navigating')); assert.ok(button(view.el, 'شروع مسیریابی'));
 });

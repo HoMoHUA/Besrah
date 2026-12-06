@@ -8,13 +8,14 @@ import { canOpenLocationSettings, locationAdvice, openLocationSettings, resolveU
 import { fa } from '../format.js';
 import { createMapPicker } from '../ui/map-picker.js';
 import { decodePolyline, followState } from '../ui/polyline.js';
+import { navModel, navState, distanceText, headingOf } from '../ui/nav.js';
 import { snappPriceBlock, createSnappRequest } from '../ui/snapp-link.js';
 import { cheapestSnapp } from '../snapp-search.js';
 import { animateList, registerBottomSheet } from '../ui/libs.js';
 
 const DEBOUNCE_MS = 400;
 // The pin's height on the full-screen map (matches `.view--trip .tp-map__pin { top: 42% }`), above the card.
-const PIN_Y = 0.42;
+const PIN_Y = 0.42, NAV_Y = 0.62;
 const BASIS = { routed: 'اندازه گیری مسیریاب', model: 'مدل برنامهٔ قطار', assumption: 'فرض', unknown: 'نامعلوم' };
 const KIND = { metro: 'مترو', bus: 'اتوبوس', car: 'خودرو', walk: 'پیاده' };
 const REASONS = {
@@ -294,7 +295,7 @@ export function createTripView(ctx) {
     }
     drawOut();
   }
-  async function plan() {
+  async function plan({ keepNav = false } = {}) {
     if (!(S.to && (S.from || S.gps))) return;
     if (!S.from) {
       // One tap on the search button is the explicit request for the current position.
@@ -304,11 +305,13 @@ export function createTripView(ctx) {
     }
     tripController?.abort(); tripController = new AbortController(); const mine = tripController;
     snappController?.abort(); snappController = null; S.snappTrip = null;
-    S.status = 'loading'; S.result = null; drawOut(); drawSubmit();
+    // A new route while navigating keeps the old line on the map until the new one arrives.
+    if (!keepNav) { S.status = 'loading'; S.result = null; drawOut(); drawSubmit(); }
     try {
       const payload = { from: { lat: S.from.lat, lon: S.from.lon }, to: { lat: S.to.lat, lon: S.to.lon }, ...(S.time ? { time: S.time } : {}), ...(store?.prefs?.().transitMaxWalkMin ? { maxWalkMin: store.prefs().transitMaxWalkMin } : {}), ...(store?.prefs?.().transitPriority ? { priority: store.prefs().transitPriority } : {}) };
       const result = await api.trip(payload, mine.signal);
       if (mine !== tripController) return;
+      if (keepNav) { S.result = result; S.status = 'ok'; S.sel = 0; return; }
       stopFollow(); S.result = result; S.status = 'ok'; S.sel = 0;
       openSheet(false); showRoute();
       queueMicrotask?.(() => out.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
@@ -334,10 +337,11 @@ export function createTripView(ctx) {
     const board = ride?.from && typeof actions?.openStation === 'function'
       ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => actions.openStation(ride.from) }, `تابلوی حرکت ایستگاه ${ride.from}`) : null;
     const start = typeof store?.startActiveTrip === 'function' && Number.isSafeInteger(o.leaveEpoch) && Number.isSafeInteger(o.arriveEpoch)
-      ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm'], onClick: () => startTrip(o) }, 'شروع این سفر') : null;
+      ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => startTrip(o) }, 'نمایش در صفحهٔ خانه') : null;
     const follow = o.legs.some(l => typeof l.path === 'string' && decodePolyline(l.path).length > 1) && (S.sel ?? 0) === (S.result?.options ?? []).indexOf(o)
-      ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm'], onClick: () => (F.on ? stopFollow() : startFollow()) }, F.on ? 'توقف مسیریابی' : 'شروع مسیریابی روی نقشه') : null;
-    return board || start || follow ? h('div', { class: 'fd-actions' }, follow, start, board) : null;
+      // the one main action of a trip card, as «شروع» in navigation apps
+      ? h('button', { type: 'button', class: ['cm-btn', 'tp-start'], onClick: () => (F.on ? stopFollow() : startFollow()) }, icon('location_north_up_right_circle_fill'), h('span', { text: F.on ? 'توقف مسیریابی' : 'شروع مسیریابی' })) : null;
+    return board || start || follow ? h('div', { class: ['fd-actions', 'tp-actions'] }, follow, start, board) : null;
   }
 
   function optionCard(o, decision, i = 0, all = [o]) {
@@ -418,69 +422,127 @@ export function createTripView(ctx) {
     if (!c || (c.lat >= 35.9 && c.lat <= 36.7 && c.lon >= 59.0 && c.lon <= 60.2)) return undefined;
     return { lat: Math.round(c.lat * 1e4) / 1e4, lon: Math.round(c.lon * 1e4) / 1e4 };
   }
-  // Following the trip live (as in Snapp / Neshan navigation): only after the person taps «شروع مسیریابی», the device's own
-  // position is watched, shown on the line and used for the remaining distance and for noticing a wrong turn. Fixes stay in
-  // memory on this device and are sent nowhere; «مسیر جدید» re-plans from the current position like any other search.
-  const F = { on: false, fixes: [], watch: null, timer: 0, state: null, error: '' };
-  const followBar = h('div', { class: 'tp-follow', role: 'status', 'aria-live': 'polite', hidden: true });
-  const fixText = m => !Number.isFinite(m) ? '' : m >= 1000 ? `${fa((m / 1000).toFixed(1))} کیلومتر` : `${fa(Math.max(10, Math.round(m / 10) * 10))} متر`;
-  const allPoints = () => routeLines().flatMap(l => l.points);
-  function drawFollow() {
-    followBar.replaceChildren();
-    const arrived = F.state?.status === 'arrived';
-    followBar.hidden = !F.on && !F.error && !arrived;
-    followBar.dataset.state = F.error ? 'error' : F.state?.status ?? 'waiting';
-    if (F.error) { followBar.append(h('span', { text: F.error }), h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm'], onClick: () => stopFollow() }, 'بستن')); return; }
-    if (!F.on && !arrived) return;
-    const st = F.state;
-    const msg = F.on && F.weak && (!st || st.status === 'waiting') ? 'سیگنال موقعیت ضعیف است؛ در انتظار موقعیت…'
-      : !st || st.status === 'waiting' ? 'در انتظار موقعیت شما…'
-      : st.status === 'arrived' ? 'به مقصد رسیدید.'
-      : st.status === 'off_route' ? 'از مسیر خارج شدید.'
-      : `${fixText(st.snap.remainingM)} تا مقصد`;
-    followBar.append(...[h('b', { text: msg }),
-      st?.status === 'off_route' ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm'], onClick: reroute }, 'مسیر جدید') : null,
-      h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => stopFollow() }, st?.status === 'arrived' ? 'بستن' : 'توقف')].filter(Boolean));
+  // Navigation mode (as in Neshan / Google Maps / Snapp): only after the person taps «شروع مسیریابی» the device's own
+  // position is watched. A banner at the top gives the next maneuver (the provider's own Persian instruction) and the
+  // distance to it, a panel at the bottom the time and distance left and the arrival clock. The camera follows the
+  // person low on the screen with a cone toward the direction of travel; touching the map frees it and «ادامهٔ مسیر»
+  // brings it back. The screen stays on while navigating where the browser allows it. Fixes stay in memory on this
+  // device and are sent nowhere; a new route is asked for (from the current position, like any search) only on
+  // «مسیر جدید», or by itself for a car or walking trip that has clearly left the line (at most once a minute).
+  const F = { on: false, fixes: [], watch: null, state: null, nav: null, model: null, error: '', weak: false, overview: false, followSince: 0, wake: null, reroutes: 0, lastReroute: 0, buzzed: null };
+  const navTop = h('section', { class: 'tp-nav-top', role: 'status', 'aria-live': 'polite', hidden: true });
+  const navBottom = h('section', { class: 'tp-nav-bottom', 'aria-label': 'مسیریابی', hidden: true });
+  const recenterBtn = h('button', { type: 'button', class: ['cm-btn', 'tp-nav-recenter'], hidden: true, onClick: () => { F.overview = false; F.followSince = Date.now(); followCamera(true); drawNav(); } },
+    icon('location_north_up_right_circle_fill'), h('span', { text: 'ادامهٔ مسیر' }));
+  const allPoints = () => F.model?.points ?? routeLines().flatMap(l => l.points);
+  const cameraFree = () => F.overview || ((map.touchedAt?.() ?? 0) > F.followSince && Date.now() - (map.touchedAt?.() ?? 0) < 12_000);
+  const clockText = d => d instanceof Date ? fa(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`) : '';
+  const btn = (text, onClick, cls = []) => h('button', { type: 'button', class: ['cm-btn', ...cls], onClick }, text);
+  // append without the empty slots of optional parts (a bare null would show as the text «null» in a browser)
+  const put = (node, ...kids) => node.append(...kids.filter(Boolean));
+  function drawNav() {
+    const st = F.state?.status, active = F.on || st === 'arrived' || Boolean(F.error);
+    el.classList.toggle('is-navigating', active);
+    document.body?.classList?.toggle?.('is-navigating', active);
+    navTop.hidden = navBottom.hidden = !active;
+    recenterBtn.hidden = !(F.on && st !== 'arrived' && cameraFree());
+    navTop.replaceChildren(); navBottom.replaceChildren();
+    if (!active) return;
+    navTop.dataset.state = F.error ? 'error' : st ?? 'waiting';
+    const end = btn(st === 'arrived' || F.error ? 'بستن' : 'پایان', () => stopFollow(), ['tp-nav-end']);
+    if (F.error) { put(navTop, h('div', { class: 'tp-nav-main' }, h('span', { class: 'tp-nav-arrow', 'aria-hidden': 'true', text: '!' }), h('p', { class: 'tp-nav-text', text: F.error }))); put(navBottom, end); return; }
+    const nav = F.nav;
+    if (st === 'arrived') {
+      put(navTop, h('div', { class: 'tp-nav-main' }, h('span', { class: 'tp-nav-arrow', 'aria-hidden': 'true', text: '⚑' }), h('p', { class: 'tp-nav-text' }, h('b', { text: 'به مقصد رسیدید' }))));
+    } else if (st === 'off_route') {
+      put(navTop, h('div', { class: 'tp-nav-main' }, h('span', { class: 'tp-nav-arrow', 'aria-hidden': 'true', text: '⤺' }),
+        h('p', { class: 'tp-nav-text' }, h('b', { text: 'از مسیر خارج شدید' }), h('span', { text: F.rerouting ? 'در حال پیدا کردن مسیر جدید…' : 'برگردید یا مسیر جدید بگیرید.' }))),
+        F.rerouting ? null : btn('مسیر جدید', reroute, ['tp-nav-reroute']));
+    } else if (!nav) {
+      put(navTop, h('div', { class: 'tp-nav-main' }, h('span', { class: ['tp-nav-arrow', 'tp-nav-arrow--wait'], 'aria-hidden': 'true', text: '◌' }),
+        h('p', { class: 'tp-nav-text' }, h('b', { text: F.weak ? 'سیگنال موقعیت ضعیف است' : 'در انتظار موقعیت شما…' }), h('span', { text: 'در فضای باز سریع تر پیدا می شود.' }))));
+    } else {
+      const b = nav.banner;
+      put(navTop, h('div', { class: 'tp-nav-main' },
+        h('span', { class: 'tp-nav-arrow', 'aria-hidden': 'true', text: b.arrow }),
+        h('p', { class: 'tp-nav-text' }, h('b', { class: 'tp-nav-dist', text: distanceText(b.distM) }), h('span', { text: b.text }))),
+        b.then ? h('p', { class: 'tp-nav-then' }, h('span', { text: 'سپس' }), h('span', { 'aria-hidden': 'true', text: b.then.arrow }), h('span', { text: b.then.text })) : null,
+        F.weak ? h('p', { class: 'tp-nav-weak', text: 'سیگنال موقعیت ضعیف است؛ آخرین موقعیت نشان داده می شود.' }) : null);
+    }
+    const left = nav ? nav.remainingM : null;
+    put(navBottom, end,
+      h('div', { class: 'tp-nav-sum' },
+        h('b', { class: 'tp-nav-time', text: st === 'arrived' ? 'رسیدید' : nav?.remainingS != null ? durationLabel(nav.remainingS) : nav ? 'زمان نامعلوم' : '—' }),
+        h('span', { class: 'tp-nav-meta', text: [Number.isFinite(left) && st !== 'arrived' ? distanceText(left) : '', st === 'arrived' ? `ساعت رسیدن ${clockText(new Date())}` : nav?.arriveAt ? `رسیدن ${clockText(nav.arriveAt)}` : ''].filter(Boolean).join(' · ') })),
+      st === 'arrived' ? null : btn(F.overview ? 'دنبال کردن' : 'نمای کلی', () => { F.overview = !F.overview; if (F.overview) showRoute(); else { F.followSince = Date.now(); followCamera(true); } drawNav(); }, ['cm-btn--ghost', 'tp-nav-overview']));
+  }
+  function followCamera(force = false) {
+    const fix = F.fixes.at(-1);
+    if (!fix || (!force && cameraFree())) return;
+    map.recenter(fix, F.fixes.length === 1 || force ? Math.max(16, map.zoom?.() ?? 16) : undefined, { animate: true });
   }
   function onFix(c) {
     if (!F.on || !Number.isFinite(c?.latitude) || !Number.isFinite(c?.longitude)) return;
     F.error = ''; F.weak = false;
-    F.fixes.push({ lat: c.latitude, lon: c.longitude, accuracy: Number.isFinite(c.accuracy) ? c.accuracy : 0 }); F.fixes = F.fixes.slice(-5);
+    F.fixes.push({ lat: c.latitude, lon: c.longitude, accuracy: Number.isFinite(c.accuracy) ? c.accuracy : 0, heading: Number.isFinite(c.heading) ? c.heading : null, speed: Number.isFinite(c.speed) ? c.speed : null });
+    F.fixes = F.fixes.slice(-6);
     F.state = followState(allPoints(), F.fixes);
-    // The camera follows the person, unless they moved the map in the last 12 seconds (then they are looking around).
-    const fix = F.fixes.at(-1);
-    if (Date.now() - (map.touchedAt?.() ?? 0) > 12_000) map.recenter(fix, F.fixes.length === 1 ? 16 : undefined, { animate: true });
-    drawFollow(); map.redraw();
-    if (F.state.status === 'arrived') stopFollow({ keep: true });
+    F.nav = F.state.snap ? navState(F.model, F.state.snap.alongM) : null;
+    // a short buzz once when a maneuver is 60 m ahead (only where the device supports it)
+    const b = F.nav?.banner;
+    if (b && b.distM < 60 && F.buzzed !== b.text) { F.buzzed = b.text; try { navigator.vibrate?.(120); } catch { /* not supported */ } }
+    followCamera();
+    drawNav(); map.redraw();
+    if (F.state.status === 'arrived') { try { navigator.vibrate?.([80, 60, 80]); } catch { /* not supported */ } stopFollow({ keep: true }); return; }
+    const o = S.result?.options?.[S.sel ?? 0];
+    if (F.state.status === 'off_route' && !F.rerouting && (o?.kind === 'car' || o?.kind === 'walk') && F.reroutes < 5 && Date.now() - F.lastReroute > 60_000) reroute();
   }
+  async function keepAwake(on) {
+    try {
+      if (on && !F.wake && navigator.wakeLock?.request) F.wake = await navigator.wakeLock.request('screen');
+      if (!on && F.wake) { await F.wake.release?.(); F.wake = null; }
+    } catch { F.wake = null; }
+  }
+  const onVisible = () => { if (F.on && document.visibilityState === 'visible') { F.wake = null; keepAwake(true); } };
   function startFollow() {
-    if (F.on || !allPoints().length) return;
+    if (F.on || !routeLines().length) return;
     const geo = typeof navigator !== 'undefined' ? navigator.geolocation : null;
-    if (!geo?.watchPosition) { F.error = 'این دستگاه دنبال کردن موقعیت را پشتیبانی نمی کند.'; drawFollow(); return; }
-    F.on = true; F.fixes = []; F.state = null; F.error = ''; map.stopPulse?.();
+    if (!geo?.watchPosition) { F.error = 'این دستگاه دنبال کردن موقعیت را پشتیبانی نمی کند.'; drawNav(); return; }
+    F.model = navModel(S.result?.options?.[S.sel ?? 0]);
+    F.on = true; F.fixes = []; F.state = null; F.nav = null; F.error = ''; F.weak = false; F.overview = false; F.followSince = Date.now(); F.buzzed = null;
+    map.stopPulse?.(); map.setFocus?.(NAV_Y); openSheet(false);
     // Only a refusal ends following. «No fix» and timeouts are normal in tunnels and indoors: the watch keeps running,
-    // the bar says the signal is weak, and the next fix clears it.
+    // the banner says the signal is weak, and the next fix clears it.
     F.watch = geo.watchPosition(p => onFix(p.coords), e => {
-      if (e?.code === 1) { stopFollow(); F.error = 'دسترسی به موقعیت داده نشد؛ در تنظیمات اجازه بدهید.'; drawFollow(); return; }
+      if (e?.code === 1) { stopFollow(); F.error = 'دسترسی به موقعیت داده نشد؛ در تنظیمات اجازه بدهید.'; drawNav(); return; }
       if (!F.on) return;
-      F.weak = true; drawFollow();
+      F.weak = true; drawNav();
     }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
-    drawFollow(); drawOut();
+    keepAwake(true); document.addEventListener?.('visibilitychange', onVisible);
+    drawNav(); drawOut();
   }
   function stopFollow(opts = {}) {
     if (F.watch !== null) navigator.geolocation?.clearWatch?.(F.watch);
-    F.watch = null; F.on = false; F.error = ''; F.weak = false;
-    if (!opts.keep) { F.fixes = []; F.state = null; }
-    drawFollow(); map.redraw(); drawOut();
+    F.watch = null; F.on = false; F.error = ''; F.weak = false; F.rerouting = false;
+    if (!opts.keep) { F.fixes = []; F.state = null; F.nav = null; F.model = null; F.reroutes = 0; }
+    keepAwake(false); document.removeEventListener?.('visibilitychange', onVisible);
+    map.setFocus?.(PIN_Y);
+    drawNav(); map.redraw(); drawOut();
   }
   async function reroute() {
     const here = F.fixes.at(-1);
-    if (!here) return;
-    stopFollow();
+    if (!here || F.rerouting) return;
+    const kind = S.result?.options?.[S.sel ?? 0]?.kind, reroutes = F.reroutes + 1;
+    F.rerouting = true; F.lastReroute = Date.now(); drawNav();
     S.gps = false; S.from = { lat: Math.round(here.lat * 1e5) / 1e5, lon: Math.round(here.lon * 1e5) / 1e5, name: 'موقعیت من', precision: 'gps' };
     drawChosen(); drawOrigin();
-    await plan();
-    startFollow();
+    await plan({ keepNav: true });
+    F.rerouting = false;
+    const i = S.result?.options?.findIndex(o => o.kind === kind) ?? -1;
+    if (S.status !== 'ok' || i < 0) { stopFollow(); F.error = 'مسیر جدید پیدا نشد. دوباره امتحان کنید.'; drawNav(); return; }
+    S.sel = i; drawOut();
+    stopFollow({ keep: false }); startFollow(); F.reroutes = reroutes; F.lastReroute = Date.now();
+    onFix({ latitude: here.lat, longitude: here.lon, accuracy: here.accuracy, heading: here.heading, speed: here.speed });
   }
   // The chosen option's legs as lines on the map: the planner's own route lines, never a guess between two points.
   function routeLines() {
@@ -496,9 +558,11 @@ export function createTripView(ctx) {
   }
   const map = createMapPicker({
     inline: true, label: 'نقطه', zoom: 13, focusY: PIN_Y, onLocate: () => locateOnMap(),
-    markers: () => [S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }].filter(Boolean),
+    // while navigating only the destination is marked; the person's own dot is the start (as in other map apps)
+    markers: () => [!F.on && S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }].filter(Boolean),
     routes: () => routeLines(),
-    live: () => (F.on || F.state?.status === 'arrived' ? F.fixes.at(-1) ?? null : null),
+    live: () => (F.on || F.state?.status === 'arrived' ? (F.fixes.length ? { ...F.fixes.at(-1), heading: headingOf(F.fixes) } : null) : null),
+    onInteract: () => { if (F.on) queueMicrotask(drawNav); },
     overlay: pinTag,
     choices: [
       { text: 'تأیید مبدأ', name: 'مبدأ روی نقشه', onPick: point => { S.gps = false; choose('from', point, { auto: true }); } },
@@ -567,7 +631,7 @@ export function createTripView(ctx) {
       h('nav', { class: 'tp-head-links', 'aria-label': 'بخش‌های بسراه' },
         h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('metro') }, icon('tram_fill'), h('span', { text: 'مترو' })),
         h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('bus') }, icon('bus_fill'), h('span', { text: 'اتوبوس' })))),
-    h('div', { class: 'tp-stage' }, map.el, followBar),
+    h('div', { class: 'tp-stage' }, map.el, navTop, recenterBtn, navBottom),
     sheet_);
   drawChosen(); drawLocate(); drawSubmit(); drawOut(); ['from', 'to'].forEach(drawPick); drawOrigin(); setStep('from');
   // A destination handed over by another view (a Snapp Pay branch's or a food vendor's point): the map goes there, the

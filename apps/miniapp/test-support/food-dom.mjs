@@ -11,6 +11,11 @@ class TestNode {
     this.className = '';
   }
   get textContent() { return this.text + this.children.map(child => child.textContent).join(''); }
+  get classList() {
+    const node = this, list = () => node.className.split(/\s+/).filter(Boolean), set = v => { node.className = v.join(' '); };
+    return { contains: c => list().includes(c), add: (...c) => set([...new Set([...list(), ...c])]), remove: (...c) => set(list().filter(x => !c.includes(x))),
+      toggle: (c, force) => { const on = force === undefined ? !list().includes(c) : Boolean(force); on ? set([...new Set([...list(), c])]) : set(list().filter(x => x !== c)); return on; } };
+  }
   set textContent(value) { this.text = String(value); this.children = []; }
   set innerHTML(value) {
     if (value !== '') throw new Error('test DOM only supports clearing markup');

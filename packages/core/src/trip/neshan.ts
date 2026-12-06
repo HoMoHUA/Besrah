@@ -1,11 +1,11 @@
 // Neshan REST adapter (server side only). The key comes from the environment, travels only in a request header, and is never
 // logged, echoed or stored. Every call is bounded: timeout, in-flight cap, daily cap, small TTL cache.
-import { cleanPath } from './polyline.js';
+import { cleanPath, cleanSteps, type RouteStep } from './polyline.js';
 // Honest labels: `provider_traffic` means "the provider's traffic-aware endpoint", not proof that a number is live.
 
 export type RouteMode = 'pedestrian' | 'car';
 export interface LatLon { lat: number; lon: number }
-export interface RouteLeg { mode: RouteMode; durationS: number; distanceM: number; traffic: 'provider_traffic' | 'none'; source: 'neshan'; fetchedAt: number; /** The route line as an encoded polyline, when the provider sent a well-formed one. */ path?: string }
+export interface RouteLeg { mode: RouteMode; durationS: number; distanceM: number; traffic: 'provider_traffic' | 'none'; source: 'neshan'; fetchedAt: number; /** The route line as an encoded polyline, when the provider sent a well-formed one. */ path?: string; /** Turn instructions (Persian, from the provider). */ steps?: RouteStep[] }
 export type RouterFailure = 'unavailable' | 'unauthorized' | 'rate_limited' | 'timeout' | 'bad_response' | 'no_route';
 export class RouterError extends Error { constructor(readonly code: RouterFailure) { super(code); } }
 
@@ -107,7 +107,8 @@ export function createNeshan(options: NeshanOptions = {}): Router {
         durationS += l.duration.value; distanceM += l.distance.value;
       }
       const path = cleanPath((body as { routes: Array<{ overview_polyline?: { points?: unknown } }> }).routes[0]?.overview_polyline?.points);
-      const out: RouteLeg = { mode, durationS: Math.round(durationS), distanceM: Math.round(distanceM), traffic: mode === 'car' ? 'provider_traffic' : 'none', source: 'neshan', fetchedAt: now(), ...(path ? { path } : {}) };
+      const steps = path ? leg.flatMap(l => cleanSteps((l as { steps?: unknown }).steps)) : [];
+      const out: RouteLeg = { mode, durationS: Math.round(durationS), distanceM: Math.round(distanceM), traffic: mode === 'car' ? 'provider_traffic' : 'none', source: 'neshan', fetchedAt: now(), ...(path ? { path } : {}), ...(steps.length ? { steps } : {}) };
       if (cache.size >= 200) cache.delete(cache.keys().next().value as string);
       cache.set(id, { at: now(), leg: out });
       return out;

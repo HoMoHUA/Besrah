@@ -83,6 +83,7 @@ export const MINIAPP_ASSETS: ReadonlyArray<readonly [route: string, file: string
   ['/app/ui/toast.js', 'ui/toast.js'],
   ['/app/ui/libs.js', 'ui/libs.js'],
   ['/app/ui/polyline.js', 'ui/polyline.js'],
+  ['/app/ui/nav.js', 'ui/nav.js'],
   ['/app/vendor/libs/anime.js', 'vendor/libs/anime.js'],
   ['/app/vendor/libs/auto-animate.js', 'vendor/libs/auto-animate.js'],
   ['/app/vendor/libs/bottom-sheet.js', 'vendor/libs/bottom-sheet.js'],
