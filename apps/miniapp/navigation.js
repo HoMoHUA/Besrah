@@ -1,7 +1,7 @@
 // Indexed route history supports nested Back and native browser Forward without persisting user data.
 export const NAV_VIEWS = ['home', 'saved', 'services', 'settings', 'profile'];
-export const ROUTES = [...NAV_VIEWS, 'about', 'metro', 'bus', 'food', 'trip', 'shop', 'favourites'];
-export const activeNav = view => view === 'about' ? 'profile' : ['metro', 'bus', 'food', 'trip', 'shop', 'favourites'].includes(view) ? 'services' : view;
+export const ROUTES = [...NAV_VIEWS, 'about', 'places', 'metro', 'bus', 'food', 'trip', 'shop', 'favourites'];
+export const activeNav = view => view === 'about' || view === 'places' ? 'profile' : ['metro', 'bus', 'food', 'trip', 'shop', 'favourites'].includes(view) ? 'services' : view;
 export function createNavigation() {
   let cursor = 0;
   const entries = [{ view: 'home', scroll: 0 }];

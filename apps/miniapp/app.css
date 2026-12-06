@@ -1426,3 +1426,57 @@ body.is-navigating .app-nav, body.is-navigating .edge--bottom { display: none; }
 .fd-dish__vendor { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; }
 .fd-dish__actions { margin-top: 4px; }
 .fd-dish__actions .cm-btn { min-height: 44px; }
+/* Weekly routine: the one daily question */
+.rt-ask { position: fixed; inset: 0; z-index: 60; display: grid; align-items: end; justify-items: center; padding: 16px 12px calc(16px + var(--safe-bottom, 0px)); background: rgb(0 0 0 / 0.42); }
+.rt-ask__card { width: min(460px, 100%); padding: 20px 18px; border-radius: 22px; display: grid; gap: 10px; background: var(--surface); color: var(--ink); box-shadow: 0 18px 48px rgb(0 0 0 / 0.28); }
+.rt-ask__when { margin: 0; color: var(--muted); font-size: 13px; }
+.rt-ask__title { margin: 0; font-size: 19px; line-height: 1.6; }
+.rt-ask__prefs { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+.rt-ask__actions { display: grid; gap: 8px; margin-top: 6px; }
+.rt-ask__actions .cm-btn { min-height: 48px; width: 100%; }
+.rt-ask__actions .rt-ask__later { min-height: 44px; }
+@media (min-width: 700px) { .rt-ask { align-items: center; } }
+/* «کجا هستید؟» place chips in section headers */
+.pl-row { display: grid; gap: 6px; }
+.pl-row__label { font-size: 13px; color: var(--muted); }
+.pl-row__chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-block: 2px; }
+.pl-row__chips::-webkit-scrollbar { display: none; }
+.pl-chip { flex: 0 0 auto; min-height: 40px; display: inline-flex; align-items: center; gap: 6px; }
+.pl-chip .hms { font-size: 16px; }
+/* Places and weekly routine */
+.view--places .pl-body { display: grid; gap: 18px; padding: 0 16px 120px; }
+.pl-section { display: grid; gap: 10px; }
+.pl-section > h2 { margin: 6px 0 0; font-size: 18px; }
+.pl-sub { margin: 8px 0 0; font-size: 16px; }
+.pl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pl-item { display: grid; grid-template-columns: 40px 1fr; gap: 10px; align-items: center; padding: 12px; }
+.pl-item__icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-size: 18px; }
+.pl-item__text { display: grid; gap: 2px; min-width: 0; }
+.pl-item__text b { overflow-wrap: anywhere; }
+.pl-item__text small { color: var(--muted); }
+.pl-item__actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.pl-item__actions .cm-btn { min-height: 44px; }
+.pl-danger { color: #B42318; }
+html[data-theme="dark"] .pl-danger { color: #FDA29B; }
+.pl-add { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.pl-editor { display: grid; gap: 10px; padding: 14px; }
+.pl-editor h2, .pl-editor h3 { margin: 0; font-size: 16px; }
+.pl-map { height: min(360px, 52vh); border-radius: 16px; overflow: hidden; position: relative; }
+.pl-map .tp-map { height: 100%; }
+.pl-picked { color: var(--accent); font-weight: 700; align-self: center; }
+.pl-editor__save .cm-btn { min-height: 48px; flex: 1 1 auto; }
+.pl-meal { display: grid; gap: 8px; padding: 12px; }
+.pl-meal__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pl-meal__head h3 { margin: 0; font-size: 16px; }
+.pl-meal__time { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.pl-time { width: 7.5em; min-height: 44px; }
+.pl-pref { display: inline-flex; align-items: center; gap: 4px; padding-inline-end: 4px; }
+.pl-pref__x { border: 0; background: none; color: var(--muted); min-width: 32px; min-height: 32px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
+.pl-pref-add { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.pl-pref-add .cm-btn { min-height: 44px; }
+.pl-ask { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+.pl-ask input { width: 20px; height: 20px; }
+.pl-message:empty { display: none; }
+.pl-message { margin: 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tp-places { margin-block-end: 4px; }
+.tp-places[hidden] { display: none; }

@@ -7,6 +7,7 @@ import { h, backButton, icon } from '../ui/dom.js';
 import { canOpenLocationSettings, locationAdvice, openLocationSettings, resolveUserCoords } from '../logic.js';
 import { fa } from '../format.js';
 import { createMapPicker } from '../ui/map-picker.js';
+import { placeRow, placeLabel } from '../ui/places.js';
 import { decodePolyline, followState } from '../ui/polyline.js';
 import { navModel, navState, distanceText, headingOf } from '../ui/nav.js';
 import { snappPriceBlock, createSnappRequest } from '../ui/snapp-link.js';
@@ -401,6 +402,7 @@ export function createTripView(ctx) {
   let originControls = null;
   // In the origin step the search stays open (Snapp lets you type the origin); elsewhere «my location» needs no search.
   function drawOrigin() { if (originControls) originControls.hidden = Boolean(S.gps && !S.from) && S.step !== 'from'; }
+  const placeSlots = { from: h('div', { class: 'tp-places', hidden: true }), to: h('div', { class: 'tp-places', hidden: true }) };
   const pickerBlock = (key, label, extra) => {
     const input = h('input', { class: 'fd-input', type: 'search', enterkeyhint: 'search', autocomplete: 'off', placeholder: `${label}: نام ایستگاه یا نشانی`, 'aria-label': label });
     input.addEventListener('input', () => { S.pick[key].q = input.value; clearTimeout(timers[key]); timers[key] = setTimeout(() => search(key), DEBOUNCE_MS); });
@@ -408,7 +410,7 @@ export function createTripView(ctx) {
     const select = h('select', { class: ['fd-input', 'tp-station'], 'aria-label': `${label}: انتخاب ایستگاه از فهرست` });
     select.addEventListener('change', () => pickStation(key, select.value));
     selects[key] = select; fillSelect(key);
-    const controls = h('div', { class: 'tp-controls' }, input, lists[key], select, extra ?? null);
+    const controls = h('div', { class: 'tp-controls' }, placeSlots[key], input, lists[key], select, extra ?? null);
     if (key === 'from') originControls = controls;
     return h('section', { class: 'tp-pick', 'aria-label': label }, h('h2', { text: label }), chosen[key], controls);
   };
@@ -574,6 +576,21 @@ export function createTripView(ctx) {
   const fromBlock = pickerBlock('from', 'مبدأ', h('div', { class: 'fd-row' }, locateBtn,
     h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => { S.from = null; S.gps = true; drawChosen(); drawSubmit(); drawOrigin(); setStep(S.to ? 'done' : 'to'); } }, 'از جای فعلی خودم')));
   const toBlock = pickerBlock('to', 'مقصد');
+  // Saved addresses (خانه، محل کار…) as one-tap origin or destination, as in Snapp and Tapsi. Rebuilt on every entry.
+  const pickPlace = (key, p) => {
+    if (key === 'from') S.gps = false;
+    choose(key, { lat: p.lat, lon: p.lon, name: placeLabel(p), precision: 'coordinates' }, { auto: true });
+    map.recenter(p, 15);
+  };
+  function drawPlaces() {
+    const has = typeof store?.places === 'function' && store.places().length > 0;
+    for (const key of ['from', 'to']) {
+      placeSlots[key].replaceChildren(...(has ? [placeRow({ store: key === 'from' ? store : { places: () => store.places() }, current: null, onPlace: p => pickPlace(key, p),
+        onManage: () => actions.go('places'), label: key === 'from' ? 'مبدأ از آدرس‌های من' : 'مقصد از آدرس‌های من' })] : []));
+      placeSlots[key].hidden = !has;
+    }
+  }
+
   const stepHint = h('p', { class: 'tp-step-hint', role: 'status' });
   const backToFrom = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => setStep('from') }, 'تغییر مبدأ');
   const backToTo = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => setStep('to') }, 'تغییر مقصد');
@@ -653,7 +670,7 @@ export function createTripView(ctx) {
     inputs[key].value = value; S.pick[key].q = value; search(key);
     return true;
   };
-  return { el, onShow(options) { fillSelect('from'); fillSelect('to'); map.start();
+  return { el, onShow(options) { fillSelect('from'); fillSelect('to'); drawPlaces(); map.start();
     if (acceptDestination(options?.to)) return;
     const from = prefill('from', options?.fromText), to = prefill('to', options?.toText);
     if (from) { S.gps = false; drawChosen(); drawSubmit(); drawOrigin(); }   // a typed origin replaces «my location»

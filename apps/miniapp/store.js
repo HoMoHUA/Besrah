@@ -2,6 +2,7 @@
 // The storage object is injected so the module is testable and survives blocked/full storage.
 export const KEYS = Object.freeze({
   recents: 'besrah:recents', favs: 'besrah:favs', last: 'besrah:last', theme: 'besrah:theme', prefs: 'besrah:prefs', suggest: 'besrah:suggest-location', choices: 'besrah:explicit-saves:v1', mealPlan: 'besrah:meal-plan:v1', dismissed: 'besrah:dismissed-suggestions:v1', activeTrip: 'besrah:active-trip:v1', snapp: 'besrah:snapp-session:v1', snappPay: 'besrah:snapppay-session:v1',
+  places: 'besrah:places:v1', activePlace: 'besrah:active-place:v1', routine: 'besrah:routine:v1', routineAnswers: 'besrah:routine-answers:v1',
 });
 const MAX_NAME = 64;
 const THEMES = ['auto', 'light', 'dark'];
@@ -82,6 +83,55 @@ export const validSnappSession = s => Boolean(s) && typeof s.access === 'string'
 // the device itself asks Snapp Pay for the account summary, search and in-store shops with it. «قطع اتصال» removes it.
 export const validSnappPaySession = s => Boolean(s) && typeof s.access === 'string' && typeof s.refresh === 'string'
   && s.access.length > 20 && s.access.length < 8192 && s.refresh.length > 10 && s.refresh.length < 4096 && (s.expAt === null || Number.isFinite(s.expAt));
+// ── Saved places and the weekly routine (owner spec 2026-12-06) ──
+// Places are addresses the person saved by hand («خانه»، «محل کار»…). Unlike everything else in this file they keep a
+// point, because their whole use is «use this as where I am / where I start». They stay on this device only.
+export const PLACE_KINDS = Object.freeze({ home: 'خانه', work: 'محل کار', uni: 'دانشگاه', school: 'مدرسه', gym: 'باشگاه', other: 'سایر' });
+export const MAX_PLACES = 12;
+const inIran = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && lat >= 24 && lat <= 40.5 && lon >= 43.5 && lon <= 64;
+const cleanText = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n) : '');
+export function sanitizePlace(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+  if (typeof p.id !== 'string' || !/^p[0-9a-z]{4,16}$/.test(p.id) || !Object.hasOwn(PLACE_KINDS, p.kind)) return null;
+  const lat = Number(p.lat), lon = Number(p.lon);
+  if (!inIran(lat, lon)) return null;
+  const title = cleanText(p.title, 32) || PLACE_KINDS[p.kind];
+  const note = cleanText(p.note, 120);
+  return { id: p.id, kind: p.kind, title, lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, ...(note ? { note } : {}) };
+}
+export const newPlaceId = (rand = Math.random) => 'p' + Array.from({ length: 8 }, () => '0123456789abcdefghijklmnopqrstuvwxyz'[Math.floor(rand() * 36)]).join('');
+
+// The weekly routine: «Saturday to Wednesday I'm at work; breakfast and lunch there», and per meal the dishes the person
+// prefers. Days: Saturday = 0 … Friday = 6 (Iranian week). Times are the usual meal times, HH:MM.
+export const MEALS = Object.freeze({ breakfast: 'صبحانه', lunch: 'ناهار', dinner: 'شام' });
+export const DEFAULT_MEAL_TIMES = Object.freeze({ breakfast: '07:30', lunch: '13:00', dinner: '20:30' });
+const MAX_BLOCKS = 8, MAX_PREFS = 6;
+export function sanitizeRoutine(r, placeIds = null) {
+  const out = { blocks: [], prefs: { breakfast: [], lunch: [], dinner: [] }, times: { ...DEFAULT_MEAL_TIMES }, budget: {}, ask: true };
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return out;
+  const seen = new Set();
+  for (const b of Array.isArray(r.blocks) ? r.blocks.slice(0, MAX_BLOCKS) : []) {
+    if (!b || typeof b !== 'object' || typeof b.placeId !== 'string' || (placeIds && !placeIds.has(b.placeId))) continue;
+    const days = [...new Set(Array.isArray(b.days) ? b.days : [])].filter(d => Number.isInteger(d) && d >= 0 && d <= 6).sort((x, y) => x - y);
+    const meals = [...new Set(Array.isArray(b.meals) ? b.meals : [])].filter(m => Object.hasOwn(MEALS, m));
+    if (!days.length || !meals.length) continue;
+    const id = typeof b.id === 'string' && /^b[0-9a-z]{4,16}$/.test(b.id) && !seen.has(b.id) ? b.id : 'b' + newPlaceId().slice(1);
+    seen.add(id);
+    out.blocks.push({ id, placeId: b.placeId, days, meals });
+  }
+  for (const m of Object.keys(MEALS)) {
+    const list = Array.isArray(r.prefs?.[m]) ? r.prefs[m] : [];
+    out.prefs[m] = [...new Set(list.map(x => cleanText(x, 40)).filter(Boolean))].slice(0, MAX_PREFS);
+    if (typeof r.times?.[m] === 'string' && HHMM.test(r.times[m])) out.times[m] = r.times[m];
+    const cap = r.budget?.[m];
+    if (Number.isInteger(cap) && cap >= 20000 && cap <= 5000000) out.budget[m] = cap;
+  }
+  out.ask = r.ask !== false;
+  return out;
+}
+const ANSWERS = ['brought', 'order', 'skip'];
+const ANSWER_KEY = /^\d{4}-\d{2}-\d{2}:(breakfast|lunch|dinner)$/;
+
 export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}) {
   const listeners = new Set();
   const read = key => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
@@ -103,6 +153,10 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
     mealPlan: [],
     dismissed: {},
     activeTrip: null,
+    places: [],
+    activePlace: null,
+    routine: sanitizeRoutine(null),
+    routineAnswers: {},
   };
   try { state.prefs = sanitizePrefs(JSON.parse(read(KEYS.prefs))); } catch { state.prefs = {}; }
   state.suggestLocation = read(KEYS.suggest) === '1';
@@ -138,6 +192,16 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
     }
   } catch { /* corrupt storage is ignored */ }
   try { state.activeTrip = sanitizeActiveTrip(JSON.parse(read(KEYS.activeTrip))); } catch { state.activeTrip = null; }
+  try {
+    const raw = JSON.parse(read(KEYS.places)), ids = new Set();
+    if (Array.isArray(raw)) state.places = raw.slice(0, MAX_PLACES).map(sanitizePlace).filter(p => p && !ids.has(p.id) && ids.add(p.id));
+  } catch { state.places = []; }
+  { const a = read(KEYS.activePlace); state.activePlace = a === 'gps' || state.places.some(p => p.id === a) ? a : null; }
+  try { state.routine = sanitizeRoutine(JSON.parse(read(KEYS.routine)), new Set(state.places.map(p => p.id))); } catch { state.routine = sanitizeRoutine(null); }
+  try {
+    const raw = JSON.parse(read(KEYS.routineAnswers));
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) for (const [k, v] of Object.entries(raw).slice(-30)) if (ANSWER_KEY.test(k) && ANSWERS.includes(v)) state.routineAnswers[k] = v;
+  } catch { /* ignore */ }
   try { const last = JSON.parse(read(KEYS.last)); if (isName(last)) state.last = last; } catch { /* ignore */ }
   { const theme = read(KEYS.theme); if (THEMES.includes(theme)) state.theme = theme; }
 
@@ -153,6 +217,10 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
     else if (key === 'activeTrip') write(KEYS.activeTrip, JSON.stringify(state.activeTrip));
     else if (key === 'prefs') write(KEYS.prefs, JSON.stringify(state.prefs));
     else if (key === 'suggest') write(KEYS.suggest, state.suggestLocation ? '1' : '0');
+    else if (key === 'places') write(KEYS.places, JSON.stringify(state.places));
+    else if (key === 'activePlace') write(KEYS.activePlace, state.activePlace ?? '');
+    else if (key === 'routine') write(KEYS.routine, JSON.stringify(state.routine));
+    else if (key === 'routineAnswers') write(KEYS.routineAnswers, JSON.stringify(state.routineAnswers));
     emit(key);
   };
 
@@ -256,6 +324,37 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
       if (recents.length !== state.recents.length) { state.recents = recents; save('recents'); }
       if (favs.length !== state.favs.length) { state.favs = favs; save('favs'); }
       if (state.last && !keep.has(state.last)) { state.last = null; try { storage?.removeItem(KEYS.last); } catch { /* ignore */ } emit('last'); }
+    },
+    // ── saved places ──
+    places: () => state.places.map(p => ({ ...p })),
+    place: id => { const p = state.places.find(x => x.id === id); return p ? { ...p } : null; },
+    savePlace(input) {
+      const id = input?.id && state.places.some(p => p.id === input.id) ? input.id : newPlaceId();
+      const safe = sanitizePlace({ ...input, id });
+      if (!safe) return null;
+      const i = state.places.findIndex(p => p.id === id);
+      if (i < 0 && state.places.length >= MAX_PLACES) return null;
+      if (i < 0) state.places = [...state.places, safe]; else state.places = state.places.map(p => (p.id === id ? safe : p));
+      save('places'); return { ...safe };
+    },
+    removePlace(id) {
+      if (!state.places.some(p => p.id === id)) return;
+      state.places = state.places.filter(p => p.id !== id); save('places');
+      if (state.activePlace === id) { state.activePlace = null; save('activePlace'); }
+      const r = sanitizeRoutine(state.routine, new Set(state.places.map(p => p.id)));
+      if (r.blocks.length !== state.routine.blocks.length) { state.routine = r; save('routine'); }
+    },
+    // «where I am» chosen in a header: a saved place id, 'gps' (read the phone's position), or null (not chosen)
+    activePlace: () => state.activePlace,
+    setActivePlace(id) { const v = id === 'gps' || state.places.some(p => p.id === id) ? id : null; if (v !== state.activePlace) { state.activePlace = v; save('activePlace'); } },
+    // ── weekly routine ──
+    routine: () => JSON.parse(JSON.stringify(state.routine)),
+    setRoutine(r) { state.routine = sanitizeRoutine(r, new Set(state.places.map(p => p.id))); save('routine'); return JSON.parse(JSON.stringify(state.routine)); },
+    routineAnswer: key => state.routineAnswers[key] ?? null,
+    answerRoutine(key, answer) {
+      if (!ANSWER_KEY.test(key) || !ANSWERS.includes(answer)) return false;
+      const next = Object.fromEntries(Object.entries({ ...state.routineAnswers, [key]: answer }).slice(-30));
+      state.routineAnswers = next; save('routineAnswers'); return true;
     },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   };
