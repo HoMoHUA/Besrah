@@ -117,15 +117,16 @@ function vendorDto(v: RawVendor, matched: RawItem[], total: number, near: FoodQu
   };
 }
 
-export function searchFood(index: FoodIndex, query: FoodQuery, nowMs = Date.now()): FoodSearchResult {
+type Hit = { v: IndexedVendor; items: RawItem[]; score: number; dist: number | null; cheapest: number | null; full: boolean };
+/** Every vendor that matches the query, with the items that match in it (shared by the vendor and the item views). */
+function collectHits(index: FoodIndex, query: FoodQuery) {
   const tokens = normalizeFa(query.q ?? '').split(' ').filter(Boolean).slice(0, 6);
-  const limit = Math.min(20, Math.max(1, Math.floor(query.limit ?? 10))), offset = Math.min(400, Math.max(0, Math.floor(query.offset ?? 0)));
   const askedForSide = tokens.some(t => SIDE_WORDS.test(t) || SIDE_START.test(t));
   const near = query.near ?? null;
   const radius = near && query.radiusM ? query.radiusM : null;
   const priced = query.maxPrice != null || query.minPrice != null;
   let unknownExcluded = 0;
-  const hits: Array<{ v: IndexedVendor; items: RawItem[]; score: number; dist: number | null; cheapest: number | null; full: boolean }> = [];
+  const hits: Hit[] = [];
   for (const v of index.vendors) {
     if (query.source && v.raw.s !== query.source) continue;
     if (!verticalMatches(v.assessment.vertical, query.vertical)) continue;
@@ -163,6 +164,21 @@ export function searchFood(index: FoodIndex, query: FoodQuery, nowMs = Date.now(
     const prices = items.map(finalPrice).filter((p): p is number => p !== null);
     hits.push({ v, items, score: best + vendorHits.length * 0.5 + Math.min(1, weightedRating(v.raw) / 10), dist, cheapest: prices.length ? Math.min(...prices) : null, full });
   }
+  return { hits, tokens, near, priced, unknownExcluded };
+}
+
+function snapshotOf(index: FoodIndex, nowMs: number) {
+  const ageHours = index.capturedTo === null ? null : Math.max(0, Math.round((nowMs / 1000 - index.capturedTo) / 3600));
+  return { capturedFrom: iso(index.capturedFrom), capturedTo: iso(index.capturedTo), ageHours, stale: ageHours === null || ageHours > STALE_HOURS };
+}
+const PRICE_NOTES = [
+  'قیمت ها و منو آخرین مشاهدهٔ ثبت شده از فروشگاه ها هستند، نه قیمت لحظه ای؛ پیش از سفارش در پلتفرم اصلی تأیید کنید.',
+  'هزینهٔ ارسال، کارمزد، تخفیف روز و محدودهٔ ارسال به موقعیت شما در این فهرست نیست؛ مجموع پرداخت از اینجا محاسبه نمی شود.',
+];
+
+export function searchFood(index: FoodIndex, query: FoodQuery, nowMs = Date.now()): FoodSearchResult {
+  const limit = Math.min(20, Math.max(1, Math.floor(query.limit ?? 10))), offset = Math.min(400, Math.max(0, Math.floor(query.offset ?? 0)));
+  const { hits, tokens, near, priced, unknownExcluded } = collectHits(index, query);
   const sort = query.sort ?? (near && !tokens.length ? 'distance' : 'relevance');
   hits.sort((a, b) => {
     // a vendor that really lists the dish always beats one that only has a similar name
@@ -172,21 +188,55 @@ export function searchFood(index: FoodIndex, query: FoodQuery, nowMs = Date.now(
     if (sort === 'rating') return weightedRating(b.v.raw) - weightedRating(a.v.raw) || b.score - a.score;
     return b.score - a.score || weightedRating(b.v.raw) - weightedRating(a.v.raw);
   });
-  // within a vendor: cheapest known first when budget is set, otherwise best name match first
+  // within a vendor: cheapest known first when a budget is set or the list is sorted by price, otherwise best name match first
   const page = hits.slice(offset, offset + limit).map(h => {
-    const items = priced ? h.items.slice().sort((a, b) => (finalPrice(a) ?? Infinity) - (finalPrice(b) ?? Infinity)) : h.items;
+    const items = priced || sort === 'price' ? h.items.slice().sort((a, b) => (finalPrice(a) ?? Infinity) - (finalPrice(b) ?? Infinity)) : h.items;
     return vendorDto(h.v.raw, items, h.items.length, near);
   });
-  const ageHours = index.capturedTo === null ? null : Math.max(0, Math.round((nowMs / 1000 - index.capturedTo) / 3600));
-  const stale = ageHours === null || ageHours > STALE_HOURS;
-  const notes = [
-    'قیمت ها و منو آخرین مشاهدهٔ ثبت شده از فروشگاه ها هستند، نه قیمت لحظه ای؛ پیش از سفارش در پلتفرم اصلی تأیید کنید.',
-    'هزینهٔ ارسال، کارمزد، تخفیف روز و محدودهٔ ارسال به موقعیت شما در این فهرست نیست؛ مجموع پرداخت از اینجا محاسبه نمی شود.',
-  ];
-  if (stale) notes.unshift(ageNote(ageHours));
+  const snapshot = snapshotOf(index, nowMs);
+  const notes = [...PRICE_NOTES];
+  if (snapshot.stale) notes.unshift(ageNote(snapshot.ageHours));
   if (priced && unknownExcluded) notes.push(`${unknownExcluded} قلم بدون قیمت معلوم از نتیجهٔ بودجه کنار گذاشته شد؛ نبود قیمت به معنای صفر تومان نیست.`);
-  return { total: hits.length, offset, limit, vendors: page, unknownPriceExcluded: unknownExcluded,
-    snapshot: { capturedFrom: iso(index.capturedFrom), capturedTo: iso(index.capturedTo), ageHours, stale }, notes };
+  return { total: hits.length, offset, limit, vendors: page, unknownPriceExcluded: unknownExcluded, snapshot, notes };
+}
+
+/** One dish in the item view: the item and the vendor that sells it. */
+export interface FoodItemHit {
+  item: FoodItemDto;
+  vendor: Pick<FoodVendorDto, 'id' | 'provider' | 'logo' | 'name' | 'branch' | 'vertical' | 'verticalLabel' | 'distanceM' | 'rating' | 'orderUrl' | 'orderCode' | 'capturedAt'>;
+}
+export interface FoodItemsResult {
+  total: number; offset: number; limit: number; items: FoodItemHit[]; unknownPriceExcluded: number;
+  snapshot: FoodSearchResult['snapshot']; notes: string[];
+}
+
+/**
+ * The item view: every matching dish across all menus, cheapest first (or nearest first), so the cheapest «چلو کباب» in the
+ * city is one list and not one item per restaurant. Only items that carry the dish in their own name or menu are listed
+ * (a vendor that merely has a similar name adds nothing), and an item without a known price is never put first: it is
+ * left out and counted.
+ */
+export function searchFoodItems(index: FoodIndex, query: FoodQuery, nowMs = Date.now()): FoodItemsResult {
+  const limit = Math.min(30, Math.max(1, Math.floor(query.limit ?? 20))), offset = Math.min(600, Math.max(0, Math.floor(query.offset ?? 0)));
+  const { hits, near } = collectHits(index, query);
+  const rows: Array<{ h: Hit; it: RawItem; p: number }> = [];
+  let unknown = 0;
+  for (const h of hits) {
+    if (!h.full) continue;
+    for (const it of h.items) { const p = finalPrice(it); if (p === null) unknown++; else rows.push({ h, it, p }); }
+  }
+  const byDistance = query.sort === 'distance' && near;
+  rows.sort((a, b) => (byDistance ? (a.h.dist ?? Infinity) - (b.h.dist ?? Infinity) || a.p - b.p : a.p - b.p || (a.h.dist ?? Infinity) - (b.h.dist ?? Infinity)));
+  const items = rows.slice(offset, offset + limit).map(({ h, it }) => {
+    const d = vendorDto(h.v.raw, [], 0, near);
+    return { item: itemDto(it), vendor: { id: d.id, provider: d.provider, logo: d.logo ?? null, name: d.name, branch: d.branch, vertical: d.vertical, verticalLabel: d.verticalLabel,
+      distanceM: d.distanceM, rating: d.rating, orderUrl: d.orderUrl, orderCode: d.orderCode, capturedAt: d.capturedAt } };
+  });
+  const snapshot = snapshotOf(index, nowMs);
+  const notes = [...PRICE_NOTES];
+  if (snapshot.stale) notes.unshift(ageNote(snapshot.ageHours));
+  if (unknown) notes.push(`${unknown} قلم بدون قیمت معلوم در این فهرست نیامد؛ نبود قیمت به معنای ارزان بودن نیست.`);
+  return { total: rows.length, offset, limit, items, unknownPriceExcluded: unknown, snapshot, notes };
 }
 
 export interface FoodVendorDetail extends Omit<FoodVendorDto, 'matched' | 'matchedCount' | 'cheapestMatchedToman'> {

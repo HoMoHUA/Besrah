@@ -100,6 +100,11 @@ export const MINIAPP_ASSETS: ReadonlyArray<readonly [route: string, file: string
   ['/app/views/favourites.js', 'views/favourites.js'],
   ['/app/views/about.js', 'views/about.js'],
   ['/app/assets/logo.svg', 'assets/logo.svg'],
+  // «open in app» page for Snappfood / Tapsi Food vendors (Telegram opens it in the real browser).
+  ['/app/open/', 'open/index.html'],
+  ['/app/open/open.js', 'open/open.js'],
+  ['/app/open/open.css', 'open/open.css'],
+  ['/app/ui/app-link.js', 'ui/app-link.js'],
   ['/app/assets/hero-metro.svg', 'assets/hero-metro.svg'],
   ['/app/assets/icon-192.png', 'assets/icon-192.png'],
   ['/app/assets/icon-512.png', 'assets/icon-512.png'],
@@ -125,6 +130,9 @@ export const MINIAPP_ASSETS: ReadonlyArray<readonly [route: string, file: string
 // connect-src names exactly app.snapppay.ir; product pictures and shop logos come from Snapp Pay's two image hosts,
 // and Besfood's item pictures and vendor logos from Snappfood's and Tapsi Food's own image hosts (2026-11 rescan).
 export const MINIAPP_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://image.searchwise.ir https://web-cdn.snapp.ir https://cdn.snappfood.ir https://cdn.tapsi.food; connect-src 'self' https://app.snapppay.ir; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org https://*.telegram.org";
+
+// The «open in app» page loads only its own script, style, font and the logo; it navigates to intent:/https links itself.
+export const OPEN_PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 interface Loaded { body: Buffer; etag: string; mtimeMs: number; size: number }
 const cache = new Map<string, Loaded>();
@@ -156,6 +164,7 @@ function serve(file: string, mime: string) {
     if (file === 'index.html') {
       reply.header('Content-Security-Policy', MINIAPP_CSP).header('Referrer-Policy', 'no-referrer').header('Permissions-Policy', 'geolocation=(self)');
     }
+    if (file === 'open/index.html') reply.header('Content-Security-Policy', OPEN_PAGE_CSP).header('Referrer-Policy', 'no-referrer');
     if (matches(req.headers['if-none-match'], loaded.etag)) return reply.code(304).send();
     return reply.type(mime).send(loaded.body);
   };

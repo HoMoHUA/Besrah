@@ -1,0 +1,11 @@
+@font-face { font-family: AzarMehr; src: url('../vendor/hm7/fonts/AzarMehr-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+@font-face { font-family: AzarMehr; src: url('../vendor/hm7/fonts/AzarMehr-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+:root { color-scheme: light dark; --bg: #F4F6F2; --ink: #0B2526; --muted: #5B6B6B; --accent: #0A5556; --on: #FFFFFF; }
+@media (prefers-color-scheme: dark) { :root { --bg: #061C1D; --ink: #EAF2EE; --muted: #9DB2AE; --accent: #D7FF63; --on: #0C2A2B; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--ink); font-family: AzarMehr, system-ui, sans-serif; }
+.op { width: min(420px, 100%); padding: 32px 24px; display: grid; gap: 14px; justify-items: center; text-align: center; }
+.op__title { margin: 8px 0 0; font-size: 22px; }
+.op__text { margin: 0; color: var(--muted); line-height: 1.8; }
+.op__btn { display: block; width: 100%; min-height: 52px; padding: 14px; border-radius: 14px; background: var(--accent); color: var(--on); font-weight: 700; font-size: 17px; text-decoration: none; }
+.op__link { color: var(--accent); padding: 10px; min-height: 44px; }
