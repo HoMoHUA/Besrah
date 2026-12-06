@@ -1,5 +1,6 @@
 import { h, icon, reducedMotion } from './dom.js';
 import { fa } from '../format.js';
+import { snapToRoute } from './polyline.js';
 
 const TILE = 256;
 const EXTENT = 4096;
@@ -35,7 +36,7 @@ function trace(ctx, points) {
  * covered by its parent (zooming in) or its children (zooming out), so the map never flashes blank; zoom buttons, wheel and
  * double-tap animate, and pinch/wheel zoom around the fingers or the cursor.
  */
-export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, routes = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5 }) {
+export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, routes = null, live = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5 }) {
   // `focusY`: where the pin sits, as a share of the map's height (a card over the lower part moves it up). The picked point
   // is always the one under the pin.
   const canvas = h('canvas', { tabindex: 0, 'aria-label': 'نقشه. با کلیدهای جهت حرکت کنید و با مثبت و منفی بزرگ‌نمایی را تغییر دهید.' });
@@ -306,6 +307,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     }
     const lines = routes?.() ?? [];
     if (lines.length) drawRoute(context, lines, world, x0, y0, color);
+    if (lines.length && live?.()) drawLive(context, lines, live(), world, x0, y0, color);
     const dots = [...(other ? [{ ...other, kind: 'previous' }] : []), ...(markers?.() ?? [])];
     for (const dot of dots) {
       if (!Number.isFinite(dot?.lat) || !Number.isFinite(dot?.lon)) continue;
@@ -367,6 +369,46 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       schedule();
     }
     ctx.restore();
+  }
+
+  /**
+   * Following a trip: the part already travelled is greyed, a glow rests just ahead of the person and breathes while they
+   * move, and their own position is a blue dot with its accuracy ring. Position comes from the device only.
+   */
+  function drawLive(ctx, lines, fix, world, x0, y0, color) {
+    if (!Number.isFinite(fix?.lat) || !Number.isFinite(fix?.lon)) return;
+    const geo = lines.flatMap(l => l.points);
+    const snap = snapToRoute(geo, fix);
+    const toScreen = p => { const q = projectMapPoint(p); return [q.x * world - x0, q.y * world - y0]; };
+    const accent = color('--accent') || '#0e8a86';
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.setLineDash([]);
+    if (snap) {
+      const pts = geo.map(toScreen), at = toScreen(snap.point);
+      const done = [...pts.slice(0, snap.index + 1), at], ahead = [at, ...pts.slice(snap.index + 1)];
+      const stroke = (path, width, style) => { ctx.beginPath(); path.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.lineWidth = width; ctx.strokeStyle = style; ctx.stroke(); };
+      if (done.length > 1) stroke(done, 7, '#9aa4a8cc');
+      // the lit stretch ahead: about 22% of what is left, at least 60 px, breathing slowly
+      let left = 0; for (let i = 1; i < ahead.length; i++) left += Math.hypot(ahead[i][0] - ahead[i - 1][0], ahead[i][1] - ahead[i - 1][1]);
+      const want = Math.max(60, left * 0.22); let acc = 0; const lit = [ahead[0]];
+      for (let i = 1; i < ahead.length && acc < want; i++) {
+        const seg = Math.hypot(ahead[i][0] - ahead[i - 1][0], ahead[i][1] - ahead[i - 1][1]);
+        if (!seg) continue;
+        const take = Math.min(1, (want - acc) / seg); lit.push([ahead[i - 1][0] + (ahead[i][0] - ahead[i - 1][0]) * take, ahead[i - 1][1] + (ahead[i][1] - ahead[i - 1][1]) * take]); acc += seg;
+      }
+      if (lit.length > 1) {
+        const pulse = reducedMotion() ? 1 : 0.65 + 0.35 * Math.sin(performance.now() / 380);
+        ctx.shadowColor = accent; ctx.shadowBlur = 10 + 12 * pulse;
+        stroke(lit, 9, accent); stroke(lit, 4, '#ffffff'); ctx.shadowBlur = 0;
+      }
+    }
+    // the person: accuracy ring (capped), white ring, blue dot
+    const [px, py] = toScreen(fix), perM = world / (40075016.686 * Math.cos(fix.lat * Math.PI / 180));
+    const ring = Math.min(Math.max((fix.accuracy ?? 0) * perM, 0), 90);
+    if (ring > 10) { ctx.beginPath(); ctx.arc(px, py, ring, 0, Math.PI * 2); ctx.fillStyle = '#2b6cb022'; ctx.fill(); }
+    ctx.beginPath(); ctx.arc(px, py, 9, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fillStyle = '#2b6cb0'; ctx.fill();
+    ctx.restore();
+    if (!reducedMotion()) schedule();
   }
 
   /** Re-runs the glow along the current route (a new route, or the person picked another option). */
@@ -435,9 +477,11 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     const r = canvas.getBoundingClientRect?.();
     return r ? { x: event.clientX - r.left - r.width / 2, y: event.clientY - r.top - r.height * focusY } : null;
   };
+  let touchedAt = 0;
   canvas.addEventListener('pointerdown', event => {
     if (pointers.size >= 2 || (event.button ?? 0) !== 0) return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, t: Date.now(), x0: event.clientX, y0: event.clientY });
+    touchedAt = Date.now();
     canvas.setPointerCapture?.(event.pointerId);
     target = zoom; anchor = null;   // a finger stops any zoom animation where it is
   });
@@ -523,6 +567,9 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       schedule();
     },
     redraw: schedule,
+    /** When a finger last touched the map (a follow camera waits a little after that, as in other map apps). */
+    touchedAt: () => touchedAt,
+    stopPulse: () => { routeUntil = 0; },
     pulseRoute,
     fit: fitPoints,
     start() {

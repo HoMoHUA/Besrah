@@ -387,3 +387,48 @@ for (const [name, waitS, expectWait] of [['a reported wait', 420, /انتظار:
     if (waitS === null) assert.match(out, /زمان رسیدن|نامشخص/);
   });
 }
+
+test('following the trip: starts only on a tap, the position shows remaining distance, a detour offers a new route, arrival stops the watch, leaving the view stops it', async t => {
+  const PATH = '_zp|E_bdjJ?od@?od@?od@?od@';   // lat 36.3, lon 59.500 → 59.524
+  const withPath = () => ({ ...busOption(420), legs: [{ type: 'walk', from: 'مبدأ', to: 'ایستگاه', durationS: 60, distanceM: 90, basis: 'routed', straightLineM: 80, path: PATH }, ...busOption(420).legs.slice(1).map(({ path: _p, ...l }) => l)] });
+  let push = null, started = 0, cleared = 0;
+  let fail = null;
+  const watch = { start: (ok, err) => { started++; push = ok; fail = err; return 7; }, stop: id => { assert.equal(id, 7); cleared++; } };
+  const { view } = setup(t, { watch }, async url => url === 'api/trip' ? new Response(JSON.stringify(reply({ options: [withPath()] }))) : null);
+  await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');
+  await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
+  assert.equal(started, 0, 'no position is watched before the tap');
+  await button(view.el, 'شروع مسیریابی روی نقشه').dispatch('click'); await flushView();
+  assert.equal(started, 1); assert.match(text(view), /در انتظار موقعیت شما/);
+  push({ coords: { latitude: 36.3001, longitude: 59.506, accuracy: 12 } }); await flushView();
+  assert.match(text(view), /کیلومتر تا مقصد|متر تا مقصد/);
+  fail({ code: 2, message: '' }); await flushView();
+  assert.equal(cleared, 0, 'a transient «no fix» does not end following');
+  push({ coords: { latitude: 36.3001, longitude: 59.507, accuracy: 12 } }); await flushView();
+  assert.match(text(view), /تا مقصد/);
+  const far = { coords: { latitude: 36.31, longitude: 59.506, accuracy: 10 } };
+  push(far); push(far); push(far); await flushView();
+  assert.match(text(view), /از مسیر خارج شدید/); assert.ok(button(view.el, 'مسیر جدید'));
+  push({ coords: { latitude: 36.3, longitude: 59.5239, accuracy: 8 } }); await flushView();
+  assert.match(text(view), /به مقصد رسیدید/); assert.equal(cleared, 1);
+});
+
+test('following without watchPosition support says so and sends nothing', async t => {
+  const { view, requests } = setup(t, {}, async url => url === 'api/trip' ? new Response(JSON.stringify(reply({ options: [{ ...busOption(420), legs: [{ type: 'walk', from: 'a', to: 'b', durationS: 60, distanceM: 90, basis: 'routed', straightLineM: 80, path: '_zp|E_bdjJ?od@' }] }] }))) : null);
+  await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');
+  await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
+  const n = requests.length;
+  await button(view.el, 'شروع مسیریابی روی نقشه').dispatch('click'); await flushView();
+  assert.match(text(view), /پشتیبانی نمی کند/); assert.equal(requests.length, n);
+});
+
+test('following: a refused permission ends the watch and says how to allow it', async t => {
+  let fail = null, cleared = 0;
+  const watch = { start: (ok, err) => { fail = err; return 3; }, stop: () => { cleared++; } };
+  const { view } = setup(t, { watch }, async url => url === 'api/trip' ? new Response(JSON.stringify(reply({ options: [{ ...busOption(420), legs: [{ type: 'walk', from: 'a', to: 'b', durationS: 60, distanceM: 90, basis: 'routed', straightLineM: 80, path: '_zp|E_bdjJ?od@' }] }] }))) : null);
+  await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');
+  await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
+  await button(view.el, 'شروع مسیریابی روی نقشه').dispatch('click'); await flushView();
+  fail({ code: 1, message: 'denied' }); await flushView();
+  assert.equal(cleared, 1); assert.match(text(view), /دسترسی به موقعیت داده نشد/); assert.ok(button(view.el, 'شروع مسیریابی روی نقشه'));
+});
