@@ -272,13 +272,15 @@ describe('places: input without multi-result search', () => {
   it('near a point outside Mashhad, the address is searched as typed and accepted within 80 km of the map view', async () => {
     const ahvaz = { lat: 31.3183, lon: 48.6706 };
     const { router, calls } = counting({ status: 'ok', point: { lat: 31.33, lon: 48.69 } });
-    const app = buildServer({ now: () => NOW_MS, trip: { router, stations, metro: null } });
+    // Without the named-places index the address goes to the geocoder (with it, Kianpars is found as a place; see places tests).
+    const none = { get: async () => null };
+    const app = buildServer({ now: () => NOW_MS, trip: { router, stations, metro: null, places: none } });
     const res = (await post(app, { q: 'کیانپارس', near: ahvaz })).json();
     expect(calls).toEqual(['کیانپارس']);
     expect(res.geocoder).toBe('ok');
     expect(res.places.some((p: { kind: string }) => p.kind === 'station')).toBe(false);
     const far = counting({ status: 'ok', point: { lat: 35.7, lon: 51.4 } });
-    const app2 = buildServer({ now: () => NOW_MS, trip: { router: far.router, stations, metro: null } });
+    const app2 = buildServer({ now: () => NOW_MS, trip: { router: far.router, stations, metro: null, places: none } });
     expect((await post(app2, { q: 'کیانپارس', near: ahvaz })).json().geocoder).toBe('outside_coverage');
     expect((await post(app2, { q: 'x y', near: { lat: 41, lon: 29 } })).statusCode).toBe(400);
     const coords = (await post(app2, { q: '31.33000, 48.69000', near: ahvaz })).json();

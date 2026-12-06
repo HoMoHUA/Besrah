@@ -1494,3 +1494,10 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .spay-confirm__amount b { font-size: 22px; }
 .spay-confirm .fd-actions .cm-btn { min-height: 48px; flex: 1 1 auto; }
 .spay-barcode__listen:empty { display: none; }
+
+/* More whole trips under the two cards (other bus lines, bus + metro, a change between buses). */
+.tp-more { padding: 10px 14px; border-radius: 18px; }
+.tp-more > summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
+.tp-more__list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.tp-more__pick { display: grid; gap: 2px; width: 100%; text-align: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); font: inherit; }
+.tp-more__pick span { font-size: 0.85em; color: var(--muted, var(--ink)); }

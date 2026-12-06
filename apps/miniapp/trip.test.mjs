@@ -382,11 +382,26 @@ for (const [name, waitS, expectWait] of [['a reported wait', 420, /انتظار:
     await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');
     await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
     const out = text(view);
-    assert.match(out, /اتوبوس خط ۳۸ به سمت پایانه زکریا/); assert.match(out, /۹ ایستگاه/); assert.match(out, /برآورد با سرعت فرضی/);
+    assert.match(out, /اتوبوس خط ۳۸ به سمت پایانه زکریا/); assert.match(out, /۹ ایستگاه/); assert.match(out, /سواری \(تخمینی\)/);
     assert.match(out, expectWait); assert.doesNotMatch(out, /اتوبوسی در راه نیست/);
     if (waitS === null) assert.match(out, /زمان رسیدن|نامشخص/);
   });
 }
+
+test('bus wait labels: live, the next bus, the city-average estimate; more trips fold under «گزینه‌های دیگر» and one can be chosen', async t => {
+  const { busWaitText } = await import('./views/trip.js');
+  assert.match(busWaitText({ waitS: 600, waitAtStopS: 300, waitBasis: 'live' }), /انتظار در ایستگاه: ۵ دقیقه \(زندهٔ سامانهٔ شهرداری\)/);
+  assert.match(busWaitText({ waitS: 30, waitAtStopS: 700, waitBasis: 'next_estimate' }), /اتوبوس بعدی \(تخمینی\)/);
+  assert.match(busWaitText({ waitS: null, waitAtStopS: 480, waitBasis: 'estimate' }), /حدود ۸ دقیقه \(تخمینی، میانگین شهری\)/);
+  const alt = { ...busOption(420), id: 'b:2:0', title: 'اتوبوس خط 85' };
+  const { view } = setup(t, undefined, async url => url === 'api/trip' ? new Response(JSON.stringify(reply({ options: [busOption(420)], alternatives: [alt] }))) : null);
+  await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');
+  await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
+  assert.match(text(view), /گزینه‌های دیگر \(۱\)/);
+  await findAll(view.el, n => n.tagName === 'button' && n.className.split(' ').includes('tp-more__pick'))[0].dispatch('click'); await flushView();
+  assert.match(text(view), /اتوبوس خط ۸۵|اتوبوس خط 85/);
+  assert.doesNotMatch(text(view), /گزینه‌های دیگر/);
+});
 
 test('following the trip: starts only on a tap, the position shows remaining distance, a detour offers a new route, arrival stops the watch, leaving the view stops it', async t => {
   const PATH = '_zp|E_bdjJ?od@?od@?od@?od@';   // lat 36.3, lon 59.500 → 59.524

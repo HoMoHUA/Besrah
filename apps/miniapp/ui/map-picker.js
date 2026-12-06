@@ -36,6 +36,25 @@ function trace(ctx, points) {
  * covered by its parent (zooming in) or its children (zooming out), so the map never flashes blank; zoom buttons, wheel and
  * double-tap animate, and pinch/wheel zoom around the fingers or the cursor.
  */
+// Map badges for named places: a letter people know (H for hospital, P for parking…), a colour per kind, the zoom it
+// starts at, and whether its name is written next to it.
+const PLACE_ZOOM = 14.5, PLACE_NAME_ZOOM = 15.5;
+const PLACE_ICON = {
+  H: { glyph: 'H', color: '#D92D20', z: 14.5, named: true }, clinic: { glyph: '+', color: '#E04F5F', z: 16, named: true },
+  pharmacy: { glyph: '+', color: '#12B76A', z: 16.5, named: false }, university: { glyph: 'U', color: '#6941C6', z: 14.5, named: true },
+  school: { glyph: 'S', color: '#7A5AF8', z: 16, named: false }, police: { glyph: '★', color: '#1849A9', z: 14.5, named: true },
+  fire: { glyph: 'F', color: '#C4320A', z: 15, named: true }, gov: { glyph: 'G', color: '#475467', z: 16, named: true },
+  mosque: { glyph: 'م', color: '#087443', z: 15.5, named: true }, rail: { glyph: 'M', color: '#B42318', z: 14.5, named: true },
+  bus: { glyph: 'B', color: '#0086C9', z: 15, named: true }, airport: { glyph: '✈', color: '#155EEF', z: 14.5, named: true },
+  mall: { glyph: '◆', color: '#DD2590', z: 15, named: true }, cart: { glyph: '◆', color: '#C11574', z: 16, named: true },
+  bank: { glyph: '$', color: '#B54708', z: 16.5, named: false }, fuel: { glyph: '⛽', color: '#344054', z: 15.5, named: true },
+  hotel: { glyph: 'h', color: '#0E9384', z: 16, named: true }, museum: { glyph: '◉', color: '#B93815', z: 15, named: true },
+  park: { glyph: '♣', color: '#3B7C0F', z: 15, named: true }, sport: { glyph: '◎', color: '#4E5BA6', z: 16, named: true },
+  food: { glyph: '•', color: '#E62E05', z: 17, named: false }, cinema: { glyph: '▶', color: '#7839EE', z: 16, named: true },
+  library: { glyph: 'L', color: '#5925DC', z: 16.5, named: false }, post: { glyph: '✉', color: '#B54708', z: 16.5, named: false },
+  parking: { glyph: 'P', color: '#155EEF', z: 16.5, named: false }, shop: { glyph: '•', color: '#667085', z: 17.5, named: false },
+  office: { glyph: '•', color: '#667085', z: 17.5, named: false },
+};
 export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, routes = null, live = null, onInteract = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5 }) {
   let focus = focusY;
   // `focus`: where the pin sits, as a share of the map's height (a card over the lower part moves it up). The picked point
@@ -56,6 +75,16 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   };
   const context = canvas.getContext?.('2d') ?? null;
   const cache = new Map(), pending = new Map(), bitmaps = new Map();
+  // Named places (hospital, university, police…) of each z13 tile, from the same host; drawn as small badges when zoomed in.
+  const placeTiles = new Map();
+  function placesOf(key) {
+    if (placeTiles.has(key)) return placeTiles.get(key);
+    placeTiles.set(key, undefined);
+    if (placeTiles.size > 400) placeTiles.delete(placeTiles.keys().next().value);
+    fetch(new URL(`api/map/places/${key}`, document.baseURI)).then(r => (r.ok ? r.json() : null))
+      .then(d => { placeTiles.set(key, Array.isArray(d?.p) ? d.p : []); schedule(); }).catch(() => placeTiles.set(key, []));
+    return undefined;
+  }
   let center = projectMapPoint(start);
   let zoom = clamp(startZoom, MIN_ZOOM, MAX_ZOOM), target = zoom, anchor = null;
   let frame = 0, active = false, idleTimer = 0, interacting = false, lastTap = null;
@@ -173,6 +202,43 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     const out = { px: size, theme: colors.theme, surface };
     remember(bitmaps, key, out, BITMAP_CACHE);
     return out;
+  }
+
+  function drawPlaces(ctx, keys, world, x0, y0, width, height, occupied, style, color) {
+    const named = zoom >= PLACE_NAME_ZOOM;
+    let icons = 0, names = 0;
+    ctx.font = `bold 11px ${style.fontFamily}`;
+    for (const key of keys) {
+      const list = placesOf(key);
+      if (!list) continue;
+      for (const [icon, name, lat, lon] of list) {
+        const meta = PLACE_ICON[icon] ?? PLACE_ICON.shop;
+        if (zoom < meta.z) continue;
+        const p = projectMapPoint({ lat, lon }), x = p.x * world - x0, y = p.y * world - y0;
+        if (x < 10 || x > width - 10 || y < 10 || y > height - 10) continue;
+        if (occupied.some(([px, py, pw]) => Math.abs(x - px) < pw + 10 && Math.abs(y - py) < 18)) continue;
+        if (icons >= 70) return;
+        icons++;
+        ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2);
+        ctx.fillStyle = meta.color; ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = color('--surface'); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.font = `bold 11px ${style.fontFamily}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(meta.glyph, x, y + 0.5);
+        let w = 10;
+        if (named && names < 35 && meta.named) {
+          ctx.font = `11px ${style.fontFamily}`;
+          const label = name.length > 26 ? `${name.slice(0, 25)}…` : name;
+          const tw = ctx.measureText(label).width;
+          const lx = x - 12 - tw / 2;          // to the left of the badge (RTL reading)
+          if (lx - tw / 2 > 2 && !occupied.some(([px, py, pw]) => Math.abs(lx - px) < pw + tw / 2 && Math.abs(y - py) < 16)) {
+            ctx.lineWidth = 3; ctx.strokeStyle = color('--surface'); ctx.fillStyle = meta.color;
+            ctx.strokeText(label, lx, y); ctx.fillText(label, lx, y);
+            occupied.push([lx, y, tw / 2 + 2]); names++;
+          }
+        }
+        occupied.push([x, y, w]);
+      }
+    }
   }
 
   let sized = '', frameWasBusy = false;
@@ -306,6 +372,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       seen.add(name); occupied.push([x, y, w]);
       context.strokeText(name, x, y); context.fillText(name, x, y);
     }
+    if (zoom >= PLACE_ZOOM && tileZoom === 13) drawPlaces(context, [...visible].filter(k => k.startsWith('13/')), world, x0, y0, width, height, occupied, style, color);
     const lines = routes?.() ?? [];
     if (lines.length) drawRoute(context, lines, world, x0, y0, color);
     if (lines.length && live?.()) drawLive(context, lines, live(), world, x0, y0, color);

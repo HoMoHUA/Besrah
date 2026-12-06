@@ -44,7 +44,7 @@ export const COORDINATE_ERRORS = {
   invalid: 'این عددها مختصات معتبری نیستند. مثال درست: ۳۶٫۲۹۴۲۱، ۵۹٫۵۹۶۷۸ (دست کم سه رقم اعشار) یا پیوند اشتراک نقشه.',
   outside_coverage: 'این مختصات بیرون از محدودهٔ مشهد است.',
 };
-const PRECISION = { geocoded: 'نشانی (نقطهٔ تقریبی)', station: 'ایستگاه مترو', coordinates: 'مختصات واردشده (دقیق)' };
+const PRECISION = { geocoded: 'نشانی (نقطهٔ تقریبی؛ روی نقشه بررسی کنید)', station: 'ایستگاه مترو', coordinates: 'مختصات واردشده (دقیق)', poi: 'مکان' };
 // The fare as the server reports it. A missing or unknown fare is said to be unknown, never shown as free.
 export function fareLine(fare) {
   if (!fare || fare.state !== 'known' || !Number.isSafeInteger(fare.toman) || fare.toman < 0) return 'کرایه: نامعلوم';
@@ -88,6 +88,15 @@ export function certainty(o) {
   return parts.length > 1 ? `منشأ زمان کل: ${parts.join('، ')}.` : '';
 }
 
+/** The wait at the stop: the live municipal report, the bus after a missed one, or the city-average estimate. */
+export function busWaitText(leg) {
+  if (leg.waitBasis === 'live' && Number.isFinite(leg.waitAtStopS)) return `انتظار در ایستگاه: ${leg.waitAtStopS < 60 ? 'کمتر از یک دقیقه' : durationLabel(leg.waitAtStopS)} (زندهٔ سامانهٔ شهرداری)`;
+  if (leg.waitBasis === 'next_estimate' && Number.isFinite(leg.waitAtStopS)) return `انتظار: حدود ${durationLabel(leg.waitAtStopS)} برای اتوبوس بعدی (تخمینی)`;
+  if (leg.waitBasis === 'estimate' && Number.isFinite(leg.waitAtStopS)) return `انتظار: حدود ${durationLabel(leg.waitAtStopS)} (تخمینی، میانگین شهری)`;
+  if (leg.waitS === null || leg.waitS === undefined) return 'انتظار: نامشخص';
+  return `انتظار: ${leg.waitS < 60 ? 'در حال رسیدن' : `${durationLabel(leg.waitS)} (سامانهٔ شهرداری)`}`;
+}
+
 function legRow(leg) {
   const row = (title, detail, basis) => h('li', { class: ['tp-leg', `tp-leg--${basis}`] },
     h('span', { class: 'tp-leg__body' }, h('b', { text: title }), detail ? h('span', { text: detail }) : null),
@@ -96,13 +105,14 @@ function legRow(leg) {
     case 'walk':
       return leg.durationS == null
         ? row(`پیاده از ${leg.from} تا ${leg.to}`, `مدت اندازه گیری نشده، فاصلهٔ هوایی حدود ${meters(leg.straightLineM)} (زمان نیست)`, 'unknown')
+        : leg.basis === 'estimate' ? row(`پیاده از ${leg.from} تا ${leg.to}`, `حدود ${durationLabel(leg.durationS)} (${meters(leg.straightLineM)} فاصلهٔ هوایی، تخمینی)`, 'assumption')
         : row(`پیاده از ${leg.from} تا ${leg.to}`, `${durationLabel(leg.durationS)}، ${meters(leg.distanceM)}`, 'routed');
     case 'station_access': return row('ورود به ایستگاه تا سکو', durationLabel(leg.durationS), 'assumption');
     case 'station_egress': return row('خروج از سکو تا بیرون ایستگاه', durationLabel(leg.durationS), 'assumption');
     case 'metro':
       return row(`مترو خط ${fa(leg.line)}${leg.service ? `، سرویس ${leg.service}` : ''} به سمت ${leg.toward}`, `${leg.from} ${clock(leg.departAt)} ← ${leg.to} ${clock(leg.arriveAt)}، ${durationLabel(leg.durationS)}`, 'model');
     case 'bus':
-      return row(`اتوبوس خط ${faLine(leg.line)} به سمت ${leg.toward}`, `${leg.from} ← ${leg.to}، ${fa(leg.stops)} ایستگاه، ${durationLabel(leg.durationS)} (برآورد با سرعت فرضی). انتظار: ${leg.waitS === null ? 'نامشخص' : leg.waitS < 60 ? 'در حال رسیدن' : `${durationLabel(leg.waitS)} (سامانهٔ شهرداری)`}`, leg.waitS === null ? 'unknown' : 'assumption');
+      return row(`اتوبوس خط ${faLine(leg.line)} به سمت ${leg.toward}`, `${leg.from} ← ${leg.to}، ${fa(leg.stops)} ایستگاه، حدود ${durationLabel(leg.durationS)} سواری (تخمینی). ${busWaitText(leg)}`, 'assumption');
     case 'car': return row('با خودرو', `${durationLabel(leg.durationS)}، ${meters(leg.distanceM)}، با داده ترافیک مسیریاب`, 'routed');
     default: return null;
   }
@@ -163,6 +173,7 @@ export function createTripView(ctx) {
   function placeDetail(place) {
     if (place.precision === 'coordinates') return place.nearStation ? `${PRECISION.coordinates}؛ نزدیک ترین ایستگاه: ${place.nearStation.name}، فاصلهٔ هوایی ${meters(place.nearStation.distanceM)}` : PRECISION.coordinates;
     if (place.precision === 'station' && Array.isArray(place.lines) && place.lines.length) return `${PRECISION.station}، خط ${place.lines.map(fa).join(' و ')}`;
+    if (place.precision === 'poi') return [place.category || PRECISION.poi, place.area, Number.isFinite(place.distanceM) ? `${meters(place.distanceM)} از مرکز نقشه` : null].filter(Boolean).join(' · ');
     return PRECISION[place.precision] ?? '';
   }
   function choose(key, place, { auto = false } = {}) {
@@ -176,6 +187,13 @@ export function createTripView(ctx) {
     S.pick[key] = { q: '', status: 'idle', places: [] }; inputs[key].value = '';
     if (selects[key]) selects[key].value = '';
     drawPick(key); drawChosen(); S.result = null; S.status = 'idle'; drawOut(); drawSubmit();
+    // A point chosen from a list (search, station, saved address) is shown on the map, close up and under the pin, so the
+    // person can see it is the right place (the owner's check: «دانشگاه آزاد» must land on the campus, not a square).
+    // The route view later fits both ends.
+    if (!auto) {
+      try { map.recenter?.(S[key], 16, { animate: true }); map.redraw?.(); }
+      catch { /* the map is not built yet (first draw) */ }
+    }
     advance(auto);
   }
   // Snapp's order: the origin first, then the destination, then the trip. A step that is already settled is skipped.
@@ -381,6 +399,20 @@ export function createTripView(ctx) {
       h('div', { class: 'fd-row' }, q.answers.map(a => h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', onClick: () => { store.setPrefs({ ...store.prefs(), transitPriority: a.priority }); plan(); } }, a.label))),
       h('p', { class: 'fd-note', text: 'پاسخ شما فقط روی همین دستگاه ذخیره می شود و در پروفایل قابل تغییر است.' }));
   }
+  // More whole trips (other bus lines, bus + metro, one change between buses), folded under the two cards. Choosing one
+  // moves it into the cards so the map, the route line and navigation follow it.
+  function alternativesBlock(r) {
+    const more = Array.isArray(r.alternatives) ? r.alternatives : [];
+    if (!more.length) return null;
+    const pick = o => { stopFollow(); r.alternatives = more.filter(x => x !== o); r.options = [...r.options, o]; S.sel = r.options.length - 1; drawOut(); showRoute(); };
+    return h('details', { class: ['tp-more', 'cm-card'] },
+      h('summary', { text: `گزینه‌های دیگر (${fa(more.length)})` }),
+      h('ul', { class: 'tp-more__list' }, more.map(o => h('li', { class: 'tp-more__item' },
+        h('button', { type: 'button', class: 'tp-more__pick', onClick: () => pick(o) },
+          h('b', { text: o.title }),
+          h('span', { text: [chain(o.legs), o.arriveAt ? `رسیدن حدود ${clock(o.arriveAt)}` : 'زمان رسیدن نامعلوم', Number.isFinite(o.totalS) ? durationLabel(o.totalS) : null].filter(Boolean).join(' · ') }))))));
+  }
+
   function drawOut() {
     queueMicrotask(() => map?.redraw?.());
     if (S.status === 'loading') { out.replaceChildren(h('div', { class: 'fd-skeleton', 'aria-busy': 'true', 'aria-label': 'در حال محاسبه' }, [0, 1].map(() => h('div', { class: 'cm-skel fd-skeleton__card' })))); return; }
@@ -393,6 +425,7 @@ export function createTripView(ctx) {
     out.replaceChildren(...nodes(
       r.status !== 'ok' ? h('p', { class: 'tp-status', role: 'status', text: REASONS[r.reason] ?? 'نتیجه ناقص است.' }) : null,
       r.options.length ? r.options.map((o, i, all) => optionCard(o, r.decision, i, all)) : h('div', { class: 'empty-state' }, h('p', { text: REASONS[r.reason] ?? 'گزینه ای پیدا نشد.' })),
+      alternativesBlock(r),
       questionBlock(r.decision),
       S.snapp?.data ? snappPriceBlock(S.snapp.data, { faTime: t => new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }), search: S.snappSearch ?? { status: 'idle' }, onFind: typeof api.snappCandidates === 'function' ? findCheapest : null, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null }) : S.snapp?.note ? h('p', { class: 'fd-note', role: 'status', text: S.snapp.note }) : null,
       r.decision?.notes?.length ? h('ul', { class: 'fd-notes' }, r.decision.notes.map(t => h('li', { text: t }))) : null,

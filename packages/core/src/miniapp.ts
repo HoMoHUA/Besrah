@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { registerMapTiles } from './map-tiles.js';
+import { registerPlaceTiles } from './places/index.js';
 import { NETWORK_PATH } from './network.js';
 
 const APP_ROOT = new URL('../../../apps/miniapp/', import.meta.url);
@@ -176,6 +177,7 @@ function serve(file: string, mime: string) {
 
 export function registerMiniapp(app: FastifyInstance) {
   registerMapTiles(app);
+  registerPlaceTiles(app);
   app.get('/app', async (_req, reply) => reply.redirect('/app/'));
   for (const [route, file] of MINIAPP_ASSETS) {
     const mime = MIME[file.split('.').pop() as string];
