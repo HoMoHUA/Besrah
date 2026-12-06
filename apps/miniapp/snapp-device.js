@@ -33,6 +33,41 @@ export function nativeSnapp(native, key, body, bearer = '', extra = '', timeoutM
   });
 }
 
+// ── The requested ride: same reading as parseRide in packages/core/src/providers/snapp.ts. ──
+export const RIDE_PHASE = { 1: 'searching', 2: 'accepted', 3: 'arrived', 4: 'boarded', 5: 'finished', 6: 'cancelled', 7: 'cancelled_by_driver', 8: 'cancelled', 9: 'no_driver', 10: 'failed',
+  11: 'cancelled', 12: 'boarded', 13: 'cancelled', 14: 'finished', 15: 'finished', 16: 'boarded', 17: 'boarded', 18: 'searching', 19: 'cancelled', 20: 'finished', 21: 'finished' };
+/** Phases after which nothing changes any more: polling stops. */
+export const RIDE_DONE = new Set(['finished', 'cancelled', 'cancelled_by_driver', 'no_driver', 'failed']);
+export const cancelStep = state => (state === 1 ? 'before_accept' : state === 2 ? 'accepted' : state === 3 ? 'arrived' : null);
+const shortText = v => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 140) : '');
+function rideTexts(ride) {
+  const out = [];
+  const walk = (v, key, depth) => {
+    if (out.length >= 8 || depth > 5 || v === null || v === undefined) return;
+    if (typeof v === 'string') { if (/(text|title|message|description|hint|subtitle|caption)$/i.test(key)) { const t = shortText(v); if (t && /[\u0600-\u06FF]/.test(t) && !out.includes(t)) out.push(t); } return; }
+    if (Array.isArray(v)) { for (const x of v.slice(0, 20)) walk(x, key, depth + 1); return; }
+    if (typeof v === 'object') for (const [k, x] of Object.entries(v)) if (k !== 'driver') walk(x, k, depth + 1);
+  };
+  walk(ride, '', 0);
+  return out;
+}
+export function parseRide(body) {
+  const root = body?.data ?? body;
+  const ride = root?.ride ?? root?.started_ride ?? null;
+  const info = ride?.ride_info;
+  if (!ride || !info || typeof info !== 'object') return { phase: 'none', state: null, rideId: null, driver: null, messages: [], price: null };
+  const state = Number.isInteger(info.current_state) ? info.current_state : null;
+  const d = ride.driver;
+  const plate = typeof d?.plate_number_url === 'string' && /^https:\/\/[a-z0-9.-]*snapp[a-z0-9.-]*\//i.test(d.plate_number_url) ? d.plate_number_url.slice(0, 300) : null;
+  return {
+    phase: state === null ? 'unknown' : RIDE_PHASE[state] ?? 'unknown', state,
+    rideId: typeof info.ride_id === 'string' || typeof info.ride_id === 'number' ? String(info.ride_id).slice(0, 64) : null,
+    driver: d !== null && typeof d === 'object' && state !== null && state >= 2 ? { name: shortText(d.driver_name) || null, vehicle: shortText(d.vehicle_model) || null, plateImage: plate } : null,
+    messages: rideTexts(ride),
+    price: Number.isFinite(info.final_price) ? Math.round(info.final_price) : null,
+  };
+}
+
 /** Snapp's price slider («فلکسی»), read as Snapp's own app does; same as parseFlexi in packages/core. */
 export const validFlexiStep = v => Number.isInteger(v) && Math.abs(v) <= 1000;
 export function parseFlexi(f) {
@@ -79,6 +114,8 @@ const uuid = () => globalThis.crypto?.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-8xxx
 export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
   let config = null;
   const canRequestRide = (native.version?.() ?? 0) >= 3;
+  // Older app builds cannot read the ride's state from the phone; then the server passes it through (session not kept).
+  const canTrackRide = (native.version?.() ?? 0) >= 4;
   const cfg = async () => (config ??= await api.snappConfig());
   const methods = new Map();            // phone -> { method, captchaType } Snapp gave with the code, memory only
   const attestation = c => ({ method: c ? c.type : 'skip', platform: c ? 'captcha' : 'skip' });
@@ -105,6 +142,24 @@ export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
         && r.body && typeof r.body === 'object' && !(r.body.status >= 400));
       if (!accepted) throw fail('server', 'unavailable', r.status);
       return { status: 'requested' };
+    },
+    async snappRideStatus(session) {
+      if (!canTrackRide) return api.snappRideStatus(session);
+      if (!session?.access) throw fail('unauthenticated', 'unauthorized', 401);
+      const r = await nativeSnapp(native, 'ride-status', null, session.access);
+      if (r.status === 401 || r.status === 403) throw fail('unauthenticated', 'unauthorized', r.status);
+      if (r.status === 429) throw fail('rate_limited', 'rate_limited', 429);
+      if (r.status === 404 || r.status === 204) return parseRide(null);
+      if (r.status < 200 || r.status >= 300) throw fail('server', 'unavailable', r.status);
+      return parseRide(r.body);
+    },
+    async snappRideCancel(session, rideId, state) {
+      if (!canTrackRide) return api.snappRideCancel(session, rideId, state);
+      const step = cancelStep(state);
+      if (!session?.access || !step || !/^[A-Za-z0-9_-]{1,64}$/.test(String(rideId ?? ''))) throw fail('server', 'unavailable');
+      const r = await nativeSnapp(native, 'ride-cancel', {}, session.access, `${rideId}/${step}`);
+      if (r.status < 200 || r.status >= 300 || (r.body && r.body.status >= 400)) throw fail('server', 'unavailable', r.status);
+      return { status: 'cancelled' };
     },
     async snappOtp(phone, captcha) {
       const cellphone = normalizePhone(phone);

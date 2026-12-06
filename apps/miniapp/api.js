@@ -238,6 +238,16 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (data?.status !== 'requested') throw new ApiError('server');
       return data;
     },
+    async snappRideStatus(session, signal) {
+      const data = await post('api/snapp/ride/status', { session }, signal);
+      if (data?.schemaVersion !== 1 || typeof data.phase !== 'string' || !Array.isArray(data.messages)) throw new ApiError('server');
+      return data;
+    },
+    async snappRideCancel(session, rideId, state) {
+      const data = await post('api/snapp/ride/cancel', { session, rideId, state });
+      if (data?.status !== 'cancelled') throw new ApiError('server');
+      return data;
+    },
     async snappPrice(from, to, session, signal) {
       const data = await post('api/snapp/price', { from, to, ...(session ? { session } : {}) }, signal);
       if (data?.schemaVersion !== 1 || !Array.isArray(data.services) || (data.session && !validSnappSession(data.session))) throw new ApiError('server');

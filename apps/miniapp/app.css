@@ -1501,3 +1501,10 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .tp-more__list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
 .tp-more__pick { display: grid; gap: 2px; width: 100%; text-align: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); font: inherit; }
 .tp-more__pick span { font-size: 0.85em; color: var(--muted, var(--ink)); }
+
+/* The requested Snapp ride: state, Snapp's own texts, the driver, cancel. */
+.snapp-ride { display: grid; gap: 6px; padding: 12px 14px; border-radius: 18px; margin-top: 8px; }
+.snapp-ride__state { font-weight: 700; margin: 0; }
+.snapp-ride__time { color: var(--muted, var(--ink)); }
+.snapp-ride__notes { margin: 0; padding-inline-start: 18px; display: grid; gap: 2px; }
+.snapp-ride__driver { margin: 0; }

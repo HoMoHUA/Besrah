@@ -319,3 +319,40 @@ test('the slider has every step Snapp sends: the lowest price is the lowest of S
   assert.equal(f.defaultStep, 0);
   assert.equal(parseFlexi({ is_upfront_enabled: true, config: { default_step: -500 }, prices }).defaultStep, -100);
 });
+
+test('after a request the ride state is followed: searching with Snapp’s text, the driver, cancel; polling stops at the end', async t => {
+  installFoodDom(t);
+  const { rideTracker } = await import('./ui/snapp-link.js');
+  const { parseRide } = await import('./snapp-device.js');
+  const answers = [
+    { phase: 'none', state: null, rideId: null, driver: null, messages: [] },
+    parseRide({ data: { ride: { ride_info: { ride_id: 'r1', current_state: 1 }, preferences: { widgets: [{ text: 'درخواست شما برای ۸ راننده ارسال شد' }] } } } }),
+    parseRide({ data: { ride: { ride_info: { ride_id: 'r1', current_state: 2 }, driver: { driver_name: 'رضا', vehicle_model: 'سمند' } } } }),
+  ];
+  const cancels = [];
+  const api = { snappRideStatus: async () => answers.shift() ?? answers.at(-1), snappRideCancel: async (_s, id, state) => { cancels.push([id, state]); return { status: 'cancelled' }; } };
+  const store = { snappSession: () => ({ access: 'a'.repeat(40) }) };
+  const queued = [];
+  let clock = 0;
+  const tr = rideTracker({ api, store, now: () => clock, setTimer: fn => { queued.push(fn); return queued.length; }, clearTimer: () => {} });
+  const text = () => findAll(tr.el, () => true).map(n => n.textContent).join(' ');
+  tr.start(); await flushView();
+  assert.match(text(), /در حال ثبت درخواست/);
+  clock = 65_000; await queued.shift()(); await flushView();
+  assert.match(text(), /در جست‌وجوی راننده/); assert.match(text(), /۸ راننده ارسال شد/); assert.match(text(), /زمان جست‌وجو: ۱:۰۵/);
+  const cancel = findAll(tr.el, n => n.tagName === 'button')[0];
+  assert.equal(cancel.hidden, false);
+  await queued.shift()(); await flushView();
+  assert.match(text(), /راننده پیدا شد/); assert.match(text(), /رضا · خودرو: سمند/);
+  await cancel.dispatch('click'); await flushView();
+  assert.deepEqual(cancels, [['r1', 2]]);
+  assert.match(text(), /سفر لغو شد/);
+  assert.equal(tr.last.phase, 'cancelled');
+});
+
+test('parseRide in the app reads Snapp’s ride the same way as the server', async () => {
+  const { parseRide, cancelStep } = await import('./snapp-device.js');
+  assert.deepEqual(parseRide({ data: { started_ride: { ride_info: { ride_id: 7, current_state: 4 } } } }), { phase: 'boarded', state: 4, rideId: '7', driver: null, messages: [], price: null });
+  assert.equal(parseRide({}).phase, 'none');
+  assert.equal(cancelStep(1), 'before_accept'); assert.equal(cancelStep(5), null);
+});

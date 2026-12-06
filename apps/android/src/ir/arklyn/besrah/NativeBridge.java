@@ -31,7 +31,7 @@ final class NativeBridge {
     }
 
     @JavascriptInterface
-    public int version() { return 3; }
+    public int version() { return 4; }   // 4: ride status and cancel
 
     @JavascriptInterface
     public boolean liveNotifications() { return TripNotifier.liveCapsuleEnabled(activity); }

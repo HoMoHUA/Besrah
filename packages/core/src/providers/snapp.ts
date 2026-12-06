@@ -100,6 +100,50 @@ export function parsePrice(body: unknown): PriceResult | null {
   return { services, ttlS: ttl };
 }
 
+// ── A requested ride, as Snapp's passenger app reads it (GET /api-base/v2/passenger/ride → ride | started_ride). ──
+/** Snapp's ride states (`ride_info.current_state`), grouped into what the person needs to know. */
+export const RIDE_PHASE: Record<number, RidePhase> = { 1: 'searching', 2: 'accepted', 3: 'arrived', 4: 'boarded', 5: 'finished', 6: 'cancelled', 7: 'cancelled_by_driver',
+  8: 'cancelled', 9: 'no_driver', 10: 'failed', 11: 'cancelled', 12: 'boarded', 13: 'cancelled', 14: 'finished', 15: 'finished', 16: 'boarded', 17: 'boarded', 18: 'searching', 19: 'cancelled', 20: 'finished', 21: 'finished' };
+export type RidePhase = 'none' | 'searching' | 'accepted' | 'arrived' | 'boarded' | 'finished' | 'cancelled' | 'cancelled_by_driver' | 'no_driver' | 'failed' | 'unknown';
+export interface RideStatus {
+  phase: RidePhase; state: number | null; rideId: string | null;
+  driver: { name: string | null; vehicle: string | null; plateImage: string | null } | null;
+  /** Snapp's own short texts on the ride (e.g. how many drivers the request went to), as Snapp words them. */
+  messages: string[];
+  price: number | null;
+}
+const shortText = (v: unknown) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 140) : '');
+/** Texts Snapp puts on a ride for the passenger: widgets, titles, messages (bounded, de-duplicated, Persian or digits). */
+function rideTexts(ride: any): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown, key: string, depth: number) => {
+    if (out.length >= 8 || depth > 5 || v === null || v === undefined) return;
+    if (typeof v === 'string') { if (/(text|title|message|description|hint|subtitle|caption)$/i.test(key)) { const t = shortText(v); if (t && /[\u0600-\u06FF]/.test(t) && !out.includes(t)) out.push(t); } return; }
+    if (Array.isArray(v)) { for (const x of v.slice(0, 20)) walk(x, key, depth + 1); return; }
+    if (typeof v === 'object') for (const [k, x] of Object.entries(v as Record<string, unknown>)) if (k !== 'driver') walk(x, k, depth + 1);
+  };
+  walk(ride, '', 0);
+  return out;
+}
+export function parseRide(body: any): RideStatus {
+  const root = body?.data ?? body;
+  const ride = root?.ride ?? root?.started_ride ?? null;
+  const info = ride?.ride_info;
+  if (!ride || !info || typeof info !== 'object') return { phase: 'none', state: null, rideId: null, driver: null, messages: [], price: null };
+  const state = Number.isInteger(info.current_state) ? info.current_state as number : null;
+  const d = ride.driver;
+  const plate = typeof d?.plate_number_url === 'string' && /^https:\/\/[a-z0-9.-]*snapp[a-z0-9.-]*\//i.test(d.plate_number_url) ? d.plate_number_url.slice(0, 300) : null;
+  return {
+    phase: state === null ? 'unknown' : RIDE_PHASE[state] ?? 'unknown', state,
+    rideId: typeof info.ride_id === 'string' || typeof info.ride_id === 'number' ? String(info.ride_id).slice(0, 64) : null,
+    driver: d !== null && typeof d === 'object' && state !== null && state >= 2 ? { name: shortText(d.driver_name) || null, vehicle: shortText(d.vehicle_model) || null, plateImage: plate } : null,
+    messages: rideTexts(ride),
+    price: Number.isFinite(info.final_price) ? Math.round(info.final_price) : null,
+  };
+}
+/** Snapp's cancel path step for a state: before a driver accepts, after, or after arrival. */
+export const cancelStep = (state: number | null): string | null => (state === 1 ? 'before_accept' : state === 2 ? 'accepted' : state === 3 ? 'arrived' : null);
+
 export class SnappError extends Error { constructor(public kind: 'unauthorized' | 'limited' | 'bad_phone' | 'wrong_code' | 'captcha' | 'captcha_wrong' | 'upstream', public captchaType?: string) { super(kind); } }
 
 export function createSnappClient(cfg: SnappConfig, opts: { fetch?: typeof fetch; timeoutMs?: number } = {}) {
@@ -168,6 +212,22 @@ export function createSnappClient(cfg: SnappConfig, opts: { fetch?: typeof fetch
       if (r.status === 204) return;
       if (r.status < 200 || r.status >= 300 || !r.body || typeof r.body !== 'object'
         || (typeof r.body.status === 'number' && r.body.status >= 400)) throw new SnappError('upstream');
+    },
+    /** The ride in progress on this account (Snapp's own app polls the same address). */
+    async currentRide(s: SnappSession): Promise<RideStatus> {
+      const r = await call(`${API}/api-base/v2/passenger/ride`, { method: 'GET', headers: headers({ Authorization: `Bearer ${s.access}`, 'App-Version': 'pwa', 'x-app-name': 'passenger-pwa', 'x-app-version': 'v18.50.1', 'x-app-version-code': '0' }) });
+      if (r.status === 401 || r.status === 403) throw new SnappError('unauthorized');
+      if (r.status === 429) throw new SnappError('limited');
+      if (r.status === 404 || r.status === 204) return parseRide(null);
+      if (r.status < 200 || r.status >= 300) throw new SnappError('upstream');
+      return parseRide(r.body);
+    },
+    /** Cancel the ride (PATCH …/cancel/{before_accept|accepted|arrived}), as the passenger app does. */
+    async cancelRide(s: SnappSession, rideId: string, step: string): Promise<void> {
+      const r = await call(`${API}/api-base/v2/passenger/ride/${encodeURIComponent(rideId)}/cancel/${step}`, { method: 'PATCH', headers: headers({ Authorization: `Bearer ${s.access}`, 'App-Version': 'pwa', 'x-app-name': 'passenger-pwa', 'x-app-version': 'v18.50.1', 'x-app-version-code': '0' }), body: '{}' });
+      if (r.status === 401 || r.status === 403) throw new SnappError('unauthorized');
+      if (r.status === 429) throw new SnappError('limited');
+      if (r.status < 200 || r.status >= 300 || (typeof r.body?.status === 'number' && r.body.status >= 400)) throw new SnappError('upstream');
     },
     async price(s: SnappSession, from: Point, to: Point): Promise<PriceResult> {
       const r = await call(`${API}/v3/price`, { method: 'POST', headers: headers({ Authorization: `Bearer ${s.access}` }), body: JSON.stringify({
@@ -332,6 +392,27 @@ export function registerSnapp(app: FastifyInstance, opts: { config?: SnappConfig
       recentRequests.set(sessionKey, clock() + 30_000);
       activeRequests.delete(sessionKey);
     }
+  });
+
+  // 2b. The requested ride: its state (searching, driver on the way, arrived…) and cancelling it. The session comes from
+  //     the device with each call and is never kept; nothing about the ride is stored or logged.
+  const rideLimit = createWindowLimiter(40, 60_000, clock);
+  app.post('/app/api/snapp/ride/status', { bodyLimit: 4096 }, async (req, reply) => {
+    noStore(reply);
+    if (!client) return reply.code(503).send({ error: 'not_configured' });
+    const b = req.body as { session?: unknown } | null;
+    if (!b || !validSession(b.session)) return reply.code(401).send({ error: 'personal_session_required' });
+    if (!rideLimit.allow(clientKey(req))) return reply.code(429).header('Retry-After', '5').send({ error: 'rate_limited' });
+    try { return { schemaVersion: 1, ...(await client.currentRide(b.session)) }; } catch (e) { return fail(reply, e); }
+  });
+  app.post('/app/api/snapp/ride/cancel', { bodyLimit: 4096 }, async (req, reply) => {
+    noStore(reply);
+    if (!client) return reply.code(503).send({ error: 'not_configured' });
+    const b = req.body as { session?: unknown; rideId?: unknown; state?: unknown } | null;
+    if (!b || !validSession(b.session)) return reply.code(401).send({ error: 'personal_session_required' });
+    const step = cancelStep(typeof b.state === 'number' ? b.state : null);
+    if (typeof b.rideId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(b.rideId) || !step) return bad(reply);
+    try { await client.cancelRide(b.session, b.rideId, step); return { status: 'cancelled' }; } catch (e) { return fail(reply, e); }
   });
 
   // 3. Live prices: the person's own session when given, else the shared service session (cached, capped).
