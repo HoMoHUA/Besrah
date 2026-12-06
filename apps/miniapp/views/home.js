@@ -1,10 +1,12 @@
-// Home: one question ("where to?"), up to two suggestions built from the clock and, only if the user allows, their position,
-// three services, a few shortcuts and an honest note about the data. Product detail belongs behind its own service card.
+// Home, laid out like Snapp's and Tapsi's: the three services first (big tiles), a row of quick shortcuts that are not
+// already in the bottom bar, a swipeable banner row («کجا می‌روید؟» first), then «پیشنهاد حالا». Suggestions are built
+// from the clock and, only if the user allows, their position. Product detail belongs behind its own service card.
 import { homeLayout, isLive } from '../services.js';
 import { h, icon } from '../ui/dom.js';
 import { serviceLogo } from '../ui/service-card.js';
 import { resolveUserCoords } from '../logic.js';
 import { nativeTrip } from '../store.js';
+import { animateList, enter } from '../ui/libs.js';
 
 const REFRESH_MS = 60_000;
 const hhmmTehran = sec => new Date(sec * 1000).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Tehran' });
@@ -23,11 +25,11 @@ export function activeTripLines(trip, nowSec) {
   return lines;
 }
 const INTENTS = [
-  ['now', 'همین حالا'],
-  ['coffee', 'کافه'],
-  ['sweets', 'شیرینی'],
-  ['gift', 'گل و هدیه'],
-  ['essentials', 'خرید روزمره'],
+  ['now', 'همین حالا', 'clock_fill'],
+  ['coffee', 'کافه', 'cup_fill'],
+  ['sweets', 'شیرینی', 'star_fill'],
+  ['gift', 'گل و هدیه', 'gift_fill'],
+  ['essentials', 'خرید روزمره', 'cart'],
 ];
 
 export function createHomeView({ actions, api, store }) {
@@ -35,14 +37,15 @@ export function createHomeView({ actions, api, store }) {
   const { primary } = homeLayout();
   let suggestions = { status: 'idle', cards: [], locationUsed: false, note: '' }, lastAt = 0, controller = null, locating = false, chosenIntent = 'now', lastPoint = null;
 
+  // Big service tile (Snapp's top row): the glossy service icon and its name; the subtitle stays for screen readers.
   const tile = service => h('button', {
     type: 'button', class: ['sv-tile', !isLive(service) && 'is-planned'], dataset: { service: service.id },
     'aria-label': `${service.title}، ${service.subtitle}${isLive(service) ? '' : '، به زودی'}`,
     onClick: () => actions.serviceAction(service),
   }, h('span', { class: 'sv-tile__art' }, serviceLogo(service), !isLive(service) && h('span', { class: 'sv-tile__badge', text: 'به زودی' })),
-  h('strong', { class: 'sv-tile__name', text: service.title }), h('span', { class: 'sv-tile__sub', text: service.subtitle }));
-  const shortcut = (label, ico, onClick) => h('button', { type: 'button', class: 'sc-chip', onClick }, h('span', { class: 'sc-chip__ico' }, icon(ico)), h('span', { text: label }));
-
+  h('strong', { class: 'sv-tile__name', text: service.title }));
+  // Small shortcut tile (Snapp's second row). Saved and settings live in the bottom bar, so they are not repeated here.
+  const quick = (label, ico, onClick) => h('button', { type: 'button', class: 'hm-quick', onClick }, h('span', { class: 'hm-quick__ico' }, icon(ico)), h('span', { class: 'hm-quick__label', text: label }));
   const sugHost = h('section', { class: 'sg-host', 'aria-label': 'پیشنهادهای حالا', 'aria-live': 'polite' });
   const liveHost = h('section', { class: 'lv-host', 'aria-label': 'سفر در جریان', 'aria-live': 'polite' });
   let liveTimer = null, livePhase = null;
@@ -107,41 +110,53 @@ export function createHomeView({ actions, api, store }) {
     if (s.status === 'loading') { sugHost.replaceChildren(h('div', { class: 'cm-skel sg-skeleton', 'aria-busy': 'true' })); return; }
     sugHost.replaceChildren(...[
       h('div', { class: 'section-head' }, h('h2', { text: 'پیشنهاد حالا' })),
-      h('div', { class: 'sg-intents fd-scroll', role: 'group', 'aria-label': 'موضوع پیشنهاد' },
-        INTENTS.map(([id, label]) => h('button', {
-          type: 'button', class: ['cm-chip','fd-chip'], 'aria-pressed': String(chosenIntent === id),
+      h('div', { class: 'sg-intents', role: 'group', 'aria-label': 'موضوع پیشنهاد' },
+        INTENTS.map(([id, label, ico]) => h('button', {
+          type: 'button', class: 'sg-intent', 'aria-pressed': String(chosenIntent === id),
           onClick: () => { if (chosenIntent !== id) { chosenIntent = id; load(lastPoint); } },
-        }, label))),
+        }, h('span', { class: 'sg-intent__ico' }, icon(ico)), h('span', { text: label })))),
       ...visible.map(cardEl),
       hidden > 0 ? h('div', { class: 'sg-hidden' },
         h('span', { text: visible.length ? `${hidden} پیشنهاد را پنهان کرده اید.` : 'پیشنهادهای این زمان را پنهان کرده اید؛ تا یک هفته دوباره نشان داده نمی شوند.' }),
         h('button', { type: 'button', class: 'sg-restore', onClick: () => { store.clearDismissed?.(); drawSuggestions(); } }, 'نمایش دوباره')) : null,
       !s.locationUsed ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm', 'sg-locate'], onClick: withPosition }, 'ایستگاه نزدیک من را هم نشان بده') : null,
-      h('p', { class: 'fd-note', text: s.note }),
+      s.note ? h('p', { class: ['fd-note', 'sg-note'], text: s.note }) : null,
     ].filter(Boolean));
   }
 
+  // Banner row (Snapp's promo carousel): swipe with the finger, the dots follow. «کجا می‌روید؟» comes first.
+  const routeBanner = h('button', { type: 'button', class: ['rt-card', 'hm-banner'], 'aria-label': 'مقصد را انتخاب کنید؛ مبدأ موقعیت فعلی شماست', onClick: () => actions.go('trip', { focus: 'to' }) },
+    art,
+    h('span', { class: 'rt-card__title', text: 'کجا می روید؟' }),
+    h('span', { class: 'rt-card__dest' }, h('span', { class: 'rt-field__ico' }, icon('flag_fill')), h('span', { text: 'نام مکان، نشانی یا ایستگاه مقصد' })),
+    h('span', { class: 'rt-card__from' }, icon('location_north_up_right_circle_fill'), h('span', { text: 'از موقعیت فعلی شما' })));
+  const promo = (kind, title, text, cta, ico, onClick) => h('button', { type: 'button', class: ['hm-banner', `hm-banner--${kind}`], onClick },
+    h('span', { class: 'hm-banner__ico', 'aria-hidden': 'true' }, icon(ico)),
+    h('span', { class: 'hm-banner__title', text: title }), h('span', { class: 'hm-banner__text', text }), h('span', { class: 'hm-banner__cta', text: cta }));
+  const slides = [routeBanner,
+    promo('food', 'غذا و کافهٔ نزدیک', 'منوها و قیمت‌های ثبت‌شده، مرتب به فاصله', 'بریم بسفود', 'fork_knife_fill', () => actions.go('food', { near: true })),
+    promo('shop', 'مقایسهٔ قیمت پیش از خرید', 'قیمت فروشنده‌ها کنار هم، با قسطی اسنپ‌پی', 'مقایسه کن', 'bag_fill', () => actions.go('shop'))];
+  const track = h('div', { class: 'hm-banners__track', role: 'group', 'aria-label': 'معرفی سرویس ها' }, slides);
+  const dots = h('div', { class: 'hm-banners__dots', 'aria-hidden': 'true' }, slides.map((_, k) => h('span', { class: 'hm-dot', dataset: { on: String(k === 0) } })));
+  track.addEventListener('scroll', () => {
+    const w = track.clientWidth || 1, k = Math.round(Math.abs(track.scrollLeft) / w);
+    [...dots.children].forEach((d, i) => { d.dataset.on = String(i === k); });
+  }, { passive: true });
+
   root.append(
-    h('div', { class: 'home-greeting' }, h('div', {}, h('p', { class: 'eyebrow', text: 'بِسراه' }), h('h1', { text: 'سلام! امروز چه برنامه‌ای دارید؟' }))),
     liveHost,
-    h('button', { type: 'button', class: 'rt-card', 'aria-label': 'مقصد را انتخاب کنید؛ مبدأ موقعیت فعلی شماست', onClick: () => actions.go('trip', { focus: 'to' }) },
-      art,
-      h('span', { class: 'rt-card__kicker', text: 'مسیر مکان به مکان' }),
-      h('span', { class: 'rt-card__title', text: 'کجا می روید؟' }),
-      h('span', { class: 'rt-card__dest' }, h('span', { class: 'rt-field__ico' }, icon('flag_fill')), h('span', { text: 'نام مکان، نشانی یا ایستگاه مقصد' })),
-      h('span', { class: 'rt-card__from' }, icon('location_north_up_right_circle_fill'), h('span', { text: 'از موقعیت فعلی شما' }))),
-    sugHost,
-    h('section', { class: 'sv-panel', 'aria-labelledby': 'products-title' },
-      h('div', { class: 'section-head' }, h('h2', { id: 'products-title', text: 'سرویس های بِسراه' })),
-      h('div', { class: 'sv-grid' }, primary.map(tile))),
-    h('section', { class: 'sc-row', 'aria-label': 'میان بُرها' },
-      shortcut('ایستگاه نزدیک', 'location_north_up_right_circle_fill', () => actions.heroAction({ id: 'locate' })),
-      shortcut('ذخیره ها', 'heart', () => actions.go('saved')),
-      shortcut('همه سرویس ها', 'square_grid_2x2', () => actions.go('services'))),
-    h('button', { type: 'button', class: 'discovery-note', onClick: () => actions.go('about') },
-      h('span', { class: 'discovery-note__icon' }, icon('checkmark_shield')),
-      h('span', {}, h('strong', { text: 'هر عدد با منشأش می آید' }), h('span', { text: 'زمان مترو برآورد مدل است، قیمت ها ثبت شده اند و هر چه نامعلوم باشد نامعلوم می ماند.' })), icon('chevron_left')));
+    h('section', { class: 'sv-panel', 'aria-label': 'سرویس های بِسراه' }, h('div', { class: 'sv-grid' }, primary.map(tile))),
+    h('section', { class: 'hm-quicks', 'aria-label': 'میان بُرها' },
+      quick('مترو', 'tram_fill', () => actions.go('metro')),
+      quick('اتوبوس', 'bus_fill', () => actions.go('bus')),
+      quick('ایستگاه نزدیک', 'location_north_up_right_circle_fill', () => actions.heroAction({ id: 'locate' })),
+      quick('بیشتر', 'square_grid_2x2', () => actions.go('services'))),
+    h('section', { class: 'hm-banners' }, track, dots),
+    sugHost);
   drawSuggestions();
+  // Suggestions that come, go or move do so softly; the home blocks rise in one after the other the first time it shows.
+  animateList(sugHost);
+  let entered = false;
 
   // Inline the (same-origin, test-validated) artwork so its ids can be animated; the <img> stays as the fallback.
   fetch('assets/hero-brand.svg', { credentials: 'omit' }).then(r => r.ok ? r.text() : Promise.reject(new Error('art'))).then(text => {
@@ -158,6 +173,7 @@ export function createHomeView({ actions, api, store }) {
     // Position is requested at load only if the user turned that on in Profile; otherwise the clock-only suggestion appears
     // and the position is asked for solely by tapping the button.
     onShow() {
+      if (!entered) { entered = true; enter([...root.querySelectorAll?.('.sv-tile, .hm-quick, .hm-banners') ?? []]); }
       drawLive(); clearInterval(liveTimer); liveTimer = null;
       // Refresh only while a trip is running; never keep a timer alive for nothing (and never hold a test process open).
       if (store?.activeTrip?.()) { liveTimer = setInterval(() => { drawLive(); if (!store.activeTrip?.()) { clearInterval(liveTimer); liveTimer = null; } }, 30_000); liveTimer?.unref?.(); }
