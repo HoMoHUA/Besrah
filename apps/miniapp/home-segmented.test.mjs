@@ -9,7 +9,7 @@ import { installFoodDom, findAll, byClass } from './test-support/food-dom.mjs';
 
 const click = node => node.listeners.get('click')({ type: 'click', target: node });
 
-test('home shows exactly the three services, a destination-first card, and each control is wired to its own destination', t => {
+test('home: the three services first, quick shortcuts not repeated from the bottom bar, the route banner, each wired to its own destination', t => {
   installFoodDom(t); globalThis.fetch = () => Promise.reject(new Error('offline'));
   const calls = [];
   const view = createHomeView({ api: { homeSuggestions: async () => ({ cards: [], note: '' }) }, store: { suggestLocation: () => false },
@@ -18,10 +18,13 @@ test('home shows exactly the three services, a destination-first card, and each 
   assert.deepEqual(tiles.map(n => n.dataset.service), ['besrah', 'food', 'pay']);
   assert.deepEqual(SERVICES.map(s => s.id), ['besrah', 'food', 'pay']);
   tiles.forEach(click); click(byClass(view.el, 'rt-card'));
-  findAll(view.el, n => n.className === 'sc-chip').forEach(click);
-  assert.deepEqual(calls, [['service', 'besrah'], ['service', 'food'], ['service', 'pay'], ['go', 'trip', { focus: 'to' }], ['hero', 'locate'], ['go', 'saved', undefined], ['go', 'services', undefined]]);
+  findAll(view.el, n => n.className === 'hm-quick').forEach(click);
+  assert.deepEqual(calls, [['service', 'besrah'], ['service', 'food'], ['service', 'pay'], ['go', 'trip', { focus: 'to' }],
+    ['go', 'metro', undefined], ['go', 'bus', undefined], ['hero', 'locate'], ['go', 'services', undefined]]);
+  assert.deepEqual(view.el.children.map(n => n.className).filter(Boolean).slice(0, 4), ['lv-host', 'sv-panel', 'hm-quicks', 'hm-banners'], 'services come first');
   const text = view.el.textContent;
-  assert.match(text, /کجا می روید/); assert.match(text, /از موقعیت فعلی شما/); assert.match(text, /هر عدد با منشأش می آید/);
+  assert.match(text, /کجا می روید/); assert.match(text, /از موقعیت فعلی شما/);
+  assert.doesNotMatch(text, /ذخیره ها|سلام!/, 'nothing repeated from the bottom bar, no greeting');
   assert.match(text, /بسخرید/); assert.doesNotMatch(text, /رهیاب|مبدأ\n?مقصد/);
 });
 

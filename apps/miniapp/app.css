@@ -1218,3 +1218,50 @@ body[data-view="trip"] .app-main { padding: 0; }
 .view--trip .tp-stage, .view--trip .tp-head, .view--trip .tp-map__tag { touch-action: none; }
 .view--trip .tp-map__tag { pointer-events: none; }
 .view--trip .tp-sheet, .view--trip .tp-sheet__body { touch-action: pan-y; }
+
+/* ---- Home, Snapp/Tapsi layout: big service tiles, a quick row, a banner row, then «پیشنهاد حالا». ---- */
+.view--home { gap: 18px; }
+.view--home .sv-panel { padding: 12px; border-radius: 26px; background: var(--surface-2, color-mix(in srgb, var(--surface) 70%, var(--bg))); }
+.view--home .sv-grid { gap: 10px; }
+.view--home .sv-tile { gap: 8px; padding: 0; border: 0; background: none; box-shadow: none; }
+.view--home .sv-tile__art { max-width: none; width: 100%; aspect-ratio: 1 / .92; display: grid; place-items: center; border-radius: 22px;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: 0 3px 0 var(--line); }
+.view--home .sv-tile__art .service-logo { width: 68%; height: auto; aspect-ratio: 1; border-radius: 22%; }
+.view--home .sv-tile__name { font: 800 14.5px/1.6 var(--font-sans); }
+.view--home .sv-tile:active .sv-tile__art { transform: translateY(2px); box-shadow: 0 1px 0 var(--line); }
+
+.hm-quicks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.hm-quick { display: grid; justify-items: center; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
+.hm-quick__ico { display: grid; place-items: center; width: 100%; aspect-ratio: 1.15; border-radius: 18px; background: var(--surface);
+  border: 1px solid var(--line); color: var(--accent); font-size: 26px; }
+.hm-quick__label { font: 700 12.5px/1.6 var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.hm-quick:active .hm-quick__ico { transform: scale(.96); }
+
+.hm-banners { display: grid; gap: 8px; }
+.hm-banners__track { display: grid; grid-auto-flow: column; grid-auto-columns: 100%; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain; scrollbar-width: none; border-radius: 24px; }
+.hm-banners__track::-webkit-scrollbar { display: none; }
+.hm-banners__track > * { scroll-snap-align: start; }
+.hm-banners__dots { display: flex; justify-content: center; gap: 6px; }
+.hm-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--line); transition: width .3s ease, background-color .3s ease; }
+.hm-dot[data-on="true"] { width: 18px; background: var(--accent); }
+.hm-banner { position: relative; isolation: isolate; display: grid; align-content: center; gap: 6px; min-height: 172px; width: 100%; padding: 18px;
+  border: 0; border-radius: 24px; overflow: hidden; text-align: start; cursor: pointer; font-family: var(--font-sans); }
+.rt-card.hm-banner { gap: 10px; padding: 18px 18px 16px; }
+.rt-card.hm-banner .rt-card__title { font-size: 22px; line-height: 1.5; }
+.hm-banner--food { background: var(--svc-food); color: #fff; }
+.hm-banner--shop { background: var(--svc-pay); color: #fff; }
+.hm-banner__ico { position: absolute; inset-inline-end: 14px; bottom: -10px; z-index: -1; font-size: 120px; opacity: .22; }
+.hm-banner__title { font: 900 21px/1.5 var(--font-sans); }
+.hm-banner__text { font: 600 13px/1.8 var(--font-sans); opacity: .92; max-width: 78%; }
+.hm-banner__cta { justify-self: start; margin-top: 6px; padding: 6px 16px; border-radius: 999px; background: #fff; color: #14163a; font: 800 13px/1.6 var(--font-sans); }
+
+.view--home .sg-host { gap: 12px; }
+.sg-intents { display: flex; gap: 14px; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: none; }
+.sg-intents::-webkit-scrollbar { display: none; }
+.sg-intent { flex: none; display: grid; justify-items: center; gap: 6px; width: 70px; padding: 0; border: 0; background: none; color: var(--ink);
+  font: 700 12px/1.6 var(--font-sans); cursor: pointer; }
+.sg-intent__ico { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+  font-size: 26px; transition: background-color .25s ease, color .25s ease, transform .25s ease; }
+.sg-intent[aria-pressed="true"] .sg-intent__ico { background: var(--accent); color: var(--on-accent); transform: scale(1.05); }
+.sg-note { font-size: 11.5px; }
