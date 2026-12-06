@@ -27,4 +27,25 @@ describe('Neshan keeps the route line', () => {
     const bad = await router(body('not a polyline!!')).route('car', { lat: 36.3, lon: 59.6 }, { lat: 36.31, lon: 59.61 });
     expect(bad.path).toBeUndefined(); expect(bad.durationS).toBe(600);
   });
+  it('passes the turn steps with a valid line, and none without one', async () => {
+    const line = encodePolyline([[36.3, 59.6], [36.31, 59.61]]);
+    const withSteps = (points: string) => ({ routes: [{ overview_polyline: { points }, legs: [{ duration: { value: 600 }, distance: { value: 1200 }, steps: [{ instruction: 'به راست بپیچید', type: 'turn', modifier: 'right', start_location: [59.6, 36.3], distance: { value: 80 } }] }] }] });
+    expect((await router(withSteps(line)).route('car', { lat: 36.3, lon: 59.6 }, { lat: 36.31, lon: 59.61 })).steps).toEqual([{ text: 'به راست بپیچید', kind: 'turn', modifier: 'right', lat: 36.3, lon: 59.6, distanceM: 80 }]);
+    expect((await router(withSteps('bad!!')).route('car', { lat: 36.3, lon: 59.6 }, { lat: 36.31, lon: 59.61 })).steps).toBeUndefined();
+  });
+});
+
+import { cleanSteps } from '../../src/trip/polyline.js';
+describe('cleanSteps: the provider turn instructions, validated', () => {
+  it('keeps text, kind, modifier, start point (Neshan sends [lon, lat]) and distance; drops malformed steps', () => {
+    const out = cleanSteps([
+      { instruction: 'به چپ بپیچید و وارد آیت الله عبادی شوید', type: 'end of road', modifier: 'left', start_location: [59.608169, 36.301351], distance: { value: 49 } },
+      { instruction: '<b>x</b>', type: 'teleport', start_location: [59, 36] },
+      { instruction: 'ادامه دهید', type: 'continue', modifier: 'weird', start_location: ['a', 1] },
+      { instruction: 'در مقصد قرار دارید', type: 'arrive', start_location: [59.529954, 36.318906], distance: { value: 0 } }, null, 'x']);
+    expect(out).toEqual([
+      { text: 'به چپ بپیچید و وارد آیت الله عبادی شوید', kind: 'end of road', modifier: 'left', lat: 36.301351, lon: 59.608169, distanceM: 49 },
+      { text: 'در مقصد قرار دارید', kind: 'arrive', modifier: null, lat: 36.318906, lon: 59.529954, distanceM: 0 }]);
+    expect(cleanSteps('nope')).toEqual([]); expect(cleanSteps(Array(500).fill({ instruction: 'a', type: 'turn', start_location: [59, 36] })).length).toBe(120);
+  });
 });

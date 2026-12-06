@@ -43,3 +43,25 @@ export function encodePolyline(points: ReadonlyArray<readonly [number, number]>)
   }
   return out;
 }
+
+/** One turn instruction as the provider gives it: Persian text, maneuver kind and where it starts. */
+export interface RouteStep { text: string; kind: string; modifier: string | null; lat: number; lon: number; distanceM: number }
+const KINDS = new Set(['depart', 'turn', 'new name', 'continue', 'merge', 'on ramp', 'off ramp', 'fork', 'end of road', 'roundabout', 'rotary', 'roundabout turn', 'exit roundabout', 'exit rotary', 'notification', 'arrive']);
+const MODIFIERS = new Set(['uturn', 'sharp right', 'right', 'slight right', 'straight', 'slight left', 'left', 'sharp left']);
+const clean = (v: unknown, max: number) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max) : '';
+/** The provider's steps, validated and bounded (at most 120); anything malformed is dropped, never repaired by guessing. */
+export function cleanSteps(value: unknown): RouteStep[] {
+  if (!Array.isArray(value)) return [];
+  const out: RouteStep[] = [];
+  for (const s of value.slice(0, 120)) {
+    if (!s || typeof s !== 'object') continue;
+    const x = s as Record<string, unknown>;
+    const at = x.start_location, text = clean(x.instruction, 160), kind = clean(x.type, 24);
+    if (!Array.isArray(at) || at.length < 2 || typeof at[0] !== 'number' || typeof at[1] !== 'number') continue;
+    const [lon, lat] = at as [number, number];
+    if (!text || !KINDS.has(kind) || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
+    const d = (x.distance as { value?: unknown } | undefined)?.value, mod = clean(x.modifier, 16);
+    out.push({ text, kind, modifier: MODIFIERS.has(mod) ? mod : null, lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6, distanceM: typeof d === 'number' && Number.isFinite(d) && d >= 0 ? Math.round(d) : 0 });
+  }
+  return out;
+}

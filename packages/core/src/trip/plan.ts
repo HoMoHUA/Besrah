@@ -3,7 +3,7 @@
 // A leg nobody measured stays `unknown`; straight-line distance is never presented as a duration or an ETA.
 import { optionFare, type Fare } from './fares.js';
 import { epochToTehranHms, tehranDay } from '../time.js';
-import { encodePolyline } from './polyline.js';
+import { encodePolyline, type RouteStep } from './polyline.js';
 import { BUS_RIDE_KMH, MAX_PROPOSALS, type BusPlanner, type BusProposal } from '../bus/plan.js';
 import { RouterError, type LatLon, type RouteLeg, type Router } from './neshan.js';
 
@@ -20,11 +20,11 @@ export interface MetroAnswer { status: string; message: string; options: readonl
 export type MetroPlanner = (line: 1 | 2, originId: string, destinationId: string, readyEpoch: number) => Promise<MetroAnswer>;
 
 export type Leg =
-  | { type: 'walk'; from: string; to: string; durationS: number | null; distanceM: number | null; basis: 'routed' | 'unknown'; straightLineM: number; path?: string }
+  | { type: 'walk'; from: string; to: string; durationS: number | null; distanceM: number | null; basis: 'routed' | 'unknown'; straightLineM: number; path?: string; steps?: RouteStep[] }
   | { type: 'station_access' | 'station_egress'; durationS: number; basis: 'assumption' }
   | { type: 'metro'; line: 1 | 2; service: 'A' | 'B' | null; toward: string; from: string; to: string; departAt: string; arriveAt: string; durationS: number; basis: 'model'; confidence: string; eventId: string | null; /** Boarding and alighting stations, as an encoded line (not the track). */ path?: string }
   | { type: 'bus'; line: string; toward: string; from: string; to: string; stops: number; /** Live wait at the boarding stop from the municipal system, or null when it reported none. */ waitS: number | null; durationS: number; basis: 'assumption'; path?: string }
-  | { type: 'car'; durationS: number; distanceM: number; basis: 'routed'; traffic: 'provider_traffic'; path?: string };
+  | { type: 'car'; durationS: number; distanceM: number; basis: 'routed'; traffic: 'provider_traffic'; path?: string; steps?: RouteStep[] };
 
 export interface TripOption {
   id: string; kind: 'metro' | 'bus' | 'car' | 'walk'; title: string;
@@ -74,6 +74,9 @@ function shortlist(origin: LatLon, destination: LatLon, stations: readonly Stati
   return pairs.sort((a, b) => a.straight - b.straight).slice(0, MAX_PAIRS);
 }
 
+/** The provider's line and turn instructions for a leg, when it sent them. */
+const geom = (r: RouteLeg | null | undefined) => ({ ...(r?.path ? { path: r.path } : {}), ...(r?.path && r.steps?.length ? { steps: r.steps } : {}) });
+
 async function leg(router: Router, mode: 'pedestrian' | 'car', a: LatLon, b: LatLon): Promise<RouteLeg | null> {
   try { return await router.route(mode, a, b); } catch (error) { if (error instanceof RouterError || error instanceof Error) return null; return null; }
 }
@@ -105,8 +108,8 @@ export async function planTrip(origin: LatLon, destination: LatLon, readyEpoch: 
     try { answer = await deps.metro!(p.line, p.o.id, p.d.id, ready); } catch { metroProblem = 'metro_unavailable'; return; }
     if (!answer.options.length) { metroProblem ??= answer.status; return; }
     const first = (x: LatLon, s: StationGeo, to: boolean, w: RouteLeg | null): Leg => to
-      ? { type: 'walk', from: 'مبدأ', to: `ایستگاه ${s.name}`, durationS: w?.durationS ?? null, distanceM: w?.distanceM ?? null, basis: w ? 'routed' : 'unknown', straightLineM: Math.round(haversineM(x, s)), ...(w?.path ? { path: w.path } : {}) }
-      : { type: 'walk', from: `ایستگاه ${s.name}`, to: 'مقصد', durationS: w?.durationS ?? null, distanceM: w?.distanceM ?? null, basis: w ? 'routed' : 'unknown', straightLineM: Math.round(haversineM(s, x)), ...(w?.path ? { path: w.path } : {}) };
+      ? { type: 'walk', from: 'مبدأ', to: `ایستگاه ${s.name}`, durationS: w?.durationS ?? null, distanceM: w?.distanceM ?? null, basis: w ? 'routed' : 'unknown', straightLineM: Math.round(haversineM(x, s)), ...geom(w) }
+      : { type: 'walk', from: `ایستگاه ${s.name}`, to: 'مقصد', durationS: w?.durationS ?? null, distanceM: w?.distanceM ?? null, basis: w ? 'routed' : 'unknown', straightLineM: Math.round(haversineM(s, x)), ...geom(w) };
     if (walkA === null || walkB === null) {
       // No measured walk: show only what the timetable model knows, with no arrival time.
       unrouted.push({ id: `m:${p.o.id}:${p.d.id}:${p.line}`, kind: 'metro', title: `مترو از ${p.o.name} به ${p.d.name}`, leaveAt: null, leaveEpoch: null, arriveAt: null, arriveEpoch: null, totalS: null,
@@ -138,7 +141,7 @@ export async function planTrip(origin: LatLon, destination: LatLon, readyEpoch: 
     const wa = router.configured ? await leg(router, 'pedestrian', origin, b.board) : null, wb = router.configured ? await leg(router, 'pedestrian', b.alight, destination) : null;
     const walkA = wa?.durationS ?? null, walkB = wb?.durationS ?? null;
     if (deps.maxWalkS && ((walkA ?? 0) > deps.maxWalkS || (walkB ?? 0) > deps.maxWalkS)) return;
-    const walkLeg = (from: string, to: string, w: RouteLeg | null, straight: number): Leg => ({ type: 'walk', from, to, durationS: w?.durationS ?? null, distanceM: w?.distanceM ?? null, basis: w ? 'routed' : 'unknown', straightLineM: Math.round(straight), ...(w?.path ? { path: w.path } : {}) });
+    const walkLeg = (from: string, to: string, w: RouteLeg | null, straight: number): Leg => ({ type: 'walk', from, to, durationS: w?.durationS ?? null, distanceM: w?.distanceM ?? null, basis: w ? 'routed' : 'unknown', straightLineM: Math.round(straight), ...geom(w) });
     const missed = b.waitS !== null && walkA !== null && walkA > b.waitS;
     const known = walkA !== null && walkB !== null && b.waitS !== null && !missed;
     const legs: Leg[] = [walkLeg('مبدأ', `ایستگاه ${b.board.name}`, wa, haversineM(origin, b.board)),
@@ -157,10 +160,10 @@ export async function planTrip(origin: LatLon, destination: LatLon, readyEpoch: 
   const car = await carP, walkDirect = await walkDirectP;
   const others: Candidate[] = [];
   if (car) others.push({ pairKey: 'car', arrive: readyEpoch + car.durationS, option: { id: 'car', kind: 'car', title: 'با خودرو', leaveAt: hhmm(readyEpoch), leaveEpoch: readyEpoch, arriveAt: hhmm(readyEpoch + car.durationS), arriveEpoch: readyEpoch + car.durationS, totalS: car.durationS,
-    legs: [{ type: 'car', durationS: car.durationS, distanceM: car.distanceM, basis: 'routed', traffic: 'provider_traffic', ...(car.path ? { path: car.path } : {}) }], ifMissed: null,
+    legs: [{ type: 'car', durationS: car.durationS, distanceM: car.distanceM, basis: 'routed', traffic: 'provider_traffic', ...geom(car) }], ifMissed: null,
     notes: ['زمان را مسیریاب با داده ترافیک خود اعلام کرده است؛ زنده بودن آن تضمین نمی شود. پارک و هزینه در آن نیست.'] } });
   if (walkDirect && walkDirect.durationS <= 40 * 60) others.push({ pairKey: 'walk', arrive: readyEpoch + walkDirect.durationS, option: { id: 'walk', kind: 'walk', title: 'پیاده', leaveAt: hhmm(readyEpoch), leaveEpoch: readyEpoch, arriveAt: hhmm(readyEpoch + walkDirect.durationS), arriveEpoch: readyEpoch + walkDirect.durationS, totalS: walkDirect.durationS,
-    legs: [{ type: 'walk', from: 'مبدأ', to: 'مقصد', durationS: walkDirect.durationS, distanceM: walkDirect.distanceM, basis: 'routed', straightLineM: Math.round(direct), ...(walkDirect.path ? { path: walkDirect.path } : {}) }], ifMissed: null, notes: [] } });
+    legs: [{ type: 'walk', from: 'مبدأ', to: 'مقصد', durationS: walkDirect.durationS, distanceM: walkDirect.distanceM, basis: 'routed', straightLineM: Math.round(direct), ...geom(walkDirect) }], ifMissed: null, notes: [] } });
 
   const options = pickDistinct([...candidates, ...others]);
   const metroOptions = options.filter(o => o.kind === 'metro').length;
