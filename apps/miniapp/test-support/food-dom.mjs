@@ -43,11 +43,11 @@ export function button(root, text) {
 }
 export const flushView = () => new Promise(resolve => setImmediate(resolve));
 
-export function installFoodDom(t, { browser, native } = {}) {
+export function installFoodDom(t, { browser, native, watch } = {}) {
   const globals = {
     Node: TestNode,
     document: { createElement: tag => new TestNode(tag), createTextNode: text => new TestNode('', text) },
-    navigator: { userAgent: 'node-test', ...(browser ? { geolocation: { getCurrentPosition: browser } } : {}) },
+    navigator: { userAgent: 'node-test', ...(browser || watch ? { geolocation: { ...(browser ? { getCurrentPosition: browser } : {}), ...(watch ? { watchPosition: watch.start, clearWatch: watch.stop } : {}) } } : {}) },
     window: native ? { Telegram: { WebApp: native } } : {},
     // Any accidental persistence/network operation must fail the test.
     localStorage: { setItem() { throw new Error('food must not persist location'); }, getItem() { throw new Error('food must not read location storage'); } },

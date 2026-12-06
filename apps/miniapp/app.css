@@ -1356,3 +1356,11 @@ bottom-sheet.tp-bsheet:not(:defined) { position: absolute; display: flex; flex-d
 /* The option whose route is drawn on the map (only shown when there are two). */
 .tp-card.is-selected { outline: 2px solid var(--accent); outline-offset: -2px; }
 .tp-card:not(.is-selected) { cursor: pointer; }
+
+/* Live trip following: the bar floats over the top of the map, under the header. */
+.tp-follow { position: absolute; inset-inline: 12px; top: 12px; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line, #d9dede); box-shadow: 0 2px 8px #0002; }
+.tp-follow[hidden] { display: none; }
+.tp-follow b { flex: 1; font-size: 15px; }
+.tp-follow[data-state="off_route"] { border-color: #d97706; }
+.tp-follow[data-state="arrived"] { border-color: var(--accent); }
+.tp-follow[data-state="error"] { border-color: #c0392b; }
