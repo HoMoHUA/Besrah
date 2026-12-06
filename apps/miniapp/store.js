@@ -2,7 +2,7 @@
 // The storage object is injected so the module is testable and survives blocked/full storage.
 export const KEYS = Object.freeze({
   recents: 'besrah:recents', favs: 'besrah:favs', last: 'besrah:last', theme: 'besrah:theme', prefs: 'besrah:prefs', suggest: 'besrah:suggest-location', choices: 'besrah:explicit-saves:v1', mealPlan: 'besrah:meal-plan:v1', dismissed: 'besrah:dismissed-suggestions:v1', activeTrip: 'besrah:active-trip:v1', snapp: 'besrah:snapp-session:v1', snappPay: 'besrah:snapppay-session:v1',
-  places: 'besrah:places:v1', activePlace: 'besrah:active-place:v1', routine: 'besrah:routine:v1', routineAnswers: 'besrah:routine-answers:v1',
+  places: 'besrah:places:v1', activePlace: 'besrah:active-place:v1', routine: 'besrah:routine:v1', routineAnswers: 'besrah:routine-answers:v1', creditHistory: 'besrah:snapppay-credit-history:v1',
 });
 const MAX_NAME = 64;
 const THEMES = ['auto', 'light', 'dark'];
@@ -157,6 +157,7 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
     activePlace: null,
     routine: sanitizeRoutine(null),
     routineAnswers: {},
+    creditHistory: [],
   };
   try { state.prefs = sanitizePrefs(JSON.parse(read(KEYS.prefs))); } catch { state.prefs = {}; }
   state.suggestLocation = read(KEYS.suggest) === '1';
@@ -202,6 +203,11 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
     const raw = JSON.parse(read(KEYS.routineAnswers));
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) for (const [k, v] of Object.entries(raw).slice(-30)) if (ANSWER_KEY.test(k) && ANSWERS.includes(v)) state.routineAnswers[k] = v;
   } catch { /* ignore */ }
+  try {
+    const raw = JSON.parse(read(KEYS.creditHistory));
+    const num = v => (v === null || Number.isFinite(v) ? v : undefined);
+    if (Array.isArray(raw)) state.creditHistory = raw.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.d) && Number.isFinite(x.total) && [x.balance, x.debt, x.score].every(v => num(v) !== undefined)).slice(-180);
+  } catch { state.creditHistory = []; }
   try { const last = JSON.parse(read(KEYS.last)); if (isName(last)) state.last = last; } catch { /* ignore */ }
   { const theme = read(KEYS.theme); if (THEMES.includes(theme)) state.theme = theme; }
 
@@ -221,6 +227,7 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
     else if (key === 'activePlace') write(KEYS.activePlace, state.activePlace ?? '');
     else if (key === 'routine') write(KEYS.routine, JSON.stringify(state.routine));
     else if (key === 'routineAnswers') write(KEYS.routineAnswers, JSON.stringify(state.routineAnswers));
+    else if (key === 'creditHistory') write(KEYS.creditHistory, JSON.stringify(state.creditHistory));
     emit(key);
   };
 
@@ -355,6 +362,15 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
       if (!ANSWER_KEY.test(key) || !ANSWERS.includes(answer)) return false;
       const next = Object.fromEntries(Object.entries({ ...state.routineAnswers, [key]: answer }).slice(-30));
       state.routineAnswers = next; save('routineAnswers'); return true;
+    },
+    // ── Snapp Pay credit history (device only): one snapshot a day, the last one of that day wins ──
+    creditHistory: () => state.creditHistory.map(x => ({ ...x })),
+    recordCredit(snap) {
+      if (!snap || !/^\d{4}-\d{2}-\d{2}$/.test(snap.d) || !Number.isFinite(snap.total)) return;
+      const keep = { d: snap.d, total: snap.total, balance: Number.isFinite(snap.balance) ? snap.balance : null, debt: Number.isFinite(snap.debt) ? snap.debt : null,
+        score: Number.isFinite(snap.score) ? snap.score : null, settlePassed: snap.settlePassed === true, contractEnd: typeof snap.contractEnd === 'string' ? snap.contractEnd.slice(0, 10) : null };
+      state.creditHistory = [...state.creditHistory.filter(x => x.d !== keep.d), keep].sort((a, b) => a.d.localeCompare(b.d)).slice(-180);
+      save('creditHistory');
     },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   };

@@ -1480,3 +1480,17 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .pl-message { margin: 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .tp-places { margin-block-end: 4px; }
 .tp-places[hidden] { display: none; }
+/* Snapp Pay credit: one pool */
+.spay-acct__bar { inline-size: 100%; block-size: 8px; margin-block: 4px 2px; }
+.spay-acct__history summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; }
+.spay-acct__history ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }
+.spay-prod__plan, .spay-prod__fits { margin: 0; }
+.spay-prod__fits { color: var(--accent); }
+/* Snapp Pay in-store confirm (after the cashier's scan) */
+.spay-confirm { display: grid; gap: 10px; padding: 14px; border-radius: 18px; border: 1px solid var(--line, rgb(0 0 0 / 0.12)); }
+.spay-confirm h3 { margin: 0; }
+.spay-confirm__shop { margin: 0; font-weight: 700; }
+.spay-confirm__amount { margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.spay-confirm__amount b { font-size: 22px; }
+.spay-confirm .fd-actions .cm-btn { min-height: 48px; flex: 1 1 auto; }
+.spay-barcode__listen:empty { display: none; }

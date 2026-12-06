@@ -5,6 +5,8 @@
 import { h } from './dom.js';
 import { fa } from '../format.js';
 import { keepFocus, otpDigits, otpField, phoneDigits } from './otp.js';
+import { creditChanges, installmentSplit } from '../snapppay.js';
+import { EVENTS, ERRORS as PAY_ERRORS, listenInStore, parseOptions } from '../snapppay-instore.js';
 
 const ERRORS = {
   bad_phone: 'شمارهٔ همراه درست نیست؛ مثلاً ۰۹۱۲۱۲۳۴۵۶۷.',
@@ -127,21 +129,37 @@ export function createSnappPayLinkCard({ api, store, onLinked = () => {}, compac
 }
 
 /** The person's own Snapp Pay credit, as Snapp Pay states it now. */
-export function snappPayAccountBlock(a, { onRetry, status = 'ok' } = {}) {
+const million = v => (v >= 1e6 ? `${fa((Math.round(v / 1e5) / 10).toLocaleString('en-US'))} میلیون` : toman(v));
+/**
+ * The credit as Snapp Pay works (owner, 2026-12-06): one pool, used either in four installments or at month-end; a purchase
+ * takes its whole price from the pool either way. «Snapp services only» is a month-end sub-limit inside the same pool.
+ * In-store purchase is open to everyone. `history` is the device's own daily snapshots (store.creditHistory()).
+ */
+export function snappPayAccountBlock(a, { onRetry, status = 'ok', history = [] } = {}) {
   if (status === 'loading') return h('section', { class: 'cm-card spay-acct', 'aria-busy': 'true', 'aria-label': 'اعتبار اسنپ‌پی' }, h('div', { class: 'cm-skel fd-skeleton__card' }));
-  if (status !== 'ok' || !a) return h('section', { class: 'cm-card spay-acct', role: 'status' }, h('p', { class: 'fd-note', text: status === 'unauthenticated' ? 'اتصال اسنپ‌پی منقضی شد؛ دوباره وارد شوید.' : 'اعتبار اسنپ‌پی الان دریافت نشد.' }),
+  if (status !== 'ok' || !a) return h('section', { class: 'cm-card spay-acct', role: 'status' }, h('p', { class: 'fd-note', text: status === 'unauthenticated' ? 'اتصال اسنپ‌پی منقضی شد؛ دوباره وارد شوید.' : 'اعتبار اسنپ‌پی الان خوانده نشد.' }),
     onRetry && status !== 'unauthenticated' ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: onRetry }, 'تلاش دوباره') : null);
   const row = (label, value, hint) => h('li', null, h('span', { class: 'spay-acct__label', text: label }), h('b', { class: 'spay-acct__value', text: toman(value) }), hint ? h('small', { text: hint }) : null);
   const settle = a.settleDeadline ? day(a.settleDeadline) : null, contract = a.contractEnd ? day(a.contractEnd) : null;
+  const used = Number.isFinite(a.totalCreditToman) && Number.isFinite(a.balanceToman) && a.totalCreditToman > 0 ? Math.min(1, Math.max(0, 1 - a.balanceToman / a.totalCreditToman)) : null;
+  const changes = creditChanges(history).slice(0, 3);
+  const changeText = c => `${day(c.d) ?? c.d}: ${c.kind === 'limit' ? `سقف از ${million(c.from)} به ${million(c.to)}` : `امتیاز از ${fa(c.from)} به ${fa(c.to)}`}`;
   return h('section', { class: 'cm-card spay-acct', 'aria-label': 'اعتبار اسنپ‌پی' },
-    h('header', { class: 'spay-acct__head' }, h('h3', { text: 'اعتبار اسنپ‌پی' }), Number.isFinite(a.score) ? h('span', { class: 'cm-badge', text: `امتیاز ${fa(a.score)}` }) : null),
+    h('header', { class: 'spay-acct__head' }, h('h3', { text: 'اعتبار اسنپ‌پی' }), Number.isFinite(a.score) && a.score > 0 ? h('span', { class: 'cm-badge', text: `امتیاز ${fa(a.score)}` }) : null),
     h('p', { class: 'spay-acct__total' }, h('span', { text: 'اعتبار قابل استفاده' }), h('b', { text: toman(a.balanceToman) }), Number.isFinite(a.totalCreditToman) ? h('small', { text: `از ${toman(a.totalCreditToman)}` }) : null),
+    used !== null ? h('meter', { class: 'spay-acct__bar', min: '0', max: '100', value: String(Math.round(used * 100)), 'aria-label': `${fa(Math.round(used * 100))} درصد اعتبار استفاده شده است` }) : null,
+    h('p', { class: 'fd-note', text: 'یک اعتبار مشترک: هر خرید را می‌شود چهار قسطه یا یکجا در آخر ماه پرداخت کرد. در هر دو حالت کل مبلغ خرید از همین اعتبار کم می‌شود؛ پس خریدی جا می‌شود که از اعتبار قابل استفاده بیشتر نباشد.' }),
     h('ul', { class: 'spay-acct__list' },
-      row('چهار قسط', a.installmentToman, 'قسط اول خرید آنلاین در درگاه همان فروشگاه پرداخت می‌شود؛ خرید حضوری پیش‌پرداخت ندارد.'),
-      row('پرداخت آخر ماه (یکجا)', a.postpaidToman),
-      Number.isFinite(a.snappOnlyToman) ? row('فقط در خدمات اسنپ', a.snappOnlyToman) : null,
-      Number.isFinite(a.debtToman) && a.debtToman > 0 ? row('بدهی فعلی', a.debtToman) : null),
+      row('چهار قسط', a.balanceToman, 'قسط اول هنگام خرید، سه قسط بعدی ماه‌های بعد. خرید حضوری پیش‌پرداخت ندارد.'),
+      row('پرداخت آخر ماه (یکجا)', a.balanceToman, 'از همان اعتبار.'),
+      Number.isFinite(a.snappOnlyToman) ? row('خدمات اسنپ (فقط آخر ماه)', a.snappOnlyToman, Number.isFinite(a.snappOnlyUsedToman) && a.snappOnlyUsedToman > 0 ? `${toman(a.snappOnlyUsedToman)} از آن استفاده شده.` : 'سقف جداگانه در دل همین اعتبار؛ قسطی نمی‌شود.') : null,
+      Number.isFinite(a.debtToman) && a.debtToman > 0 ? row('بدهی فعلی', a.debtToman, 'با پرداخت بدهی، اعتبار دوباره آزاد می‌شود.') : null),
+    h('p', { class: 'fd-note', text: 'خرید حضوری برای همه فعال است: بارکد را به صندوقدار نشان دهید و پس از اسکن، پرداخت را در بسراه تأیید کنید.' }),
     settle || contract ? h('p', { class: ['fd-note', (a.settlePassed || a.badDebt) && 'spay-acct__warn'], text: [settle ? `مهلت تسویه: ${settle}${a.settlePassed ? ' (گذشته است)' : ''}` : null, contract ? `پایان قرارداد: ${contract}${a.contractPassed ? ' (گذشته است)' : ''}` : null].filter(Boolean).join(' · ') }) : null,
+    h('details', { class: 'spay-acct__history' },
+      h('summary', { text: 'تغییرات سقف و امتیاز' }),
+      changes.length ? h('ul', null, changes.map(c => h('li', { text: changeText(c) })))
+        : h('p', { class: 'fd-note', text: history.length > 1 ? `در ${fa(history.length)} روز ثبت‌شده، سقف و امتیاز تغییری نکرده است.` : 'از امروز، هر روزی که اعتبار را ببینید سقف، بدهی و امتیاز روی همین گوشی ثبت می‌شود تا معلوم شود افزایش اعتبار با کدام پرداخت‌ها هم‌زمان بوده است.' })),
     h('p', { class: 'fd-note', text: 'از اسنپ‌پی، همین لحظه. مبلغ‌ها به تومان‌اند.' }));
 }
 
@@ -149,11 +167,72 @@ export function createSnappPayBarcode({ snappPay }) {
   const el = h('section', { class: 'spay-barcode', 'aria-label': 'بارکد خرید حضوری' });
   let pending = null, ticker = null;
 
+  let channel = null, purchase = null;
   function clear() {
     pending?.abort();
     pending = null;
     clearInterval(ticker);
     ticker = null;
+    channel?.close(); channel = null; purchase = null;
+  }
+
+  // ── After the scan: Snapp Pay's own confirm step, on this phone ──
+  async function listen() {
+    if (typeof snappPay.eventChannel !== 'function' || channel) return;
+    let ch = null;
+    try { ch = await snappPay.eventChannel(); } catch { ch = null; }
+    if (!ch || channel || !ticker) return;
+    channel = listenInStore({ ...ch, onEvent, onState: st => { listening.textContent = st === 'listening' ? 'بسراه منتظر اسکن صندوقدار است؛ پس از اسکن، پرداخت را همین‌جا تأیید می‌کنید.' : st === 'refused' || st === 'unavailable' ? 'تأیید پس از اسکن در بسراه در دسترس نیست؛ اگر صندوقدار تأیید خواست، آن را در اپ اسنپ‌پی انجام دهید.' : ''; } });
+  }
+  const listening = h('p', { class: 'fd-note spay-barcode__listen', role: 'status' });
+  function onEvent(ev) {
+    if (ev.type === EVENTS.OPTIONS) {
+      const o = parseOptions(ev.data);
+      if (!o) return;
+      clearInterval(ticker); ticker = null;
+      const fits = w => !Number.isFinite(w.balanceToman) || !Number.isFinite(o.totalToman) || o.totalToman <= w.balanceToman;
+      purchase = { ...o, way: (o.ways.find(w => w.type === 'INSTALLMENT' && fits(w)) ?? o.ways.find(fits) ?? o.ways[0])?.type ?? null, busy: false, message: '' };
+      drawConfirm();
+    } else if (EVENTS.DONE.includes(ev.type)) {
+      const total = purchase?.totalToman;
+      channel?.close(); channel = null; purchase = null;
+      el.replaceChildren(h('div', { class: 'spay-confirm spay-confirm--done', role: 'status' },
+        h('h3', { text: 'خرید انجام شد' }),
+        h('p', { text: Number.isFinite(total) ? `${toman(total)} از اعتبار اسنپ‌پی شما کم شد.` : 'پرداخت با اسنپ‌پی ثبت شد.' }),
+        h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { clear(); draw(); } }, 'بستن')));
+    } else if (EVENTS.FAILED.includes(ev.type)) {
+      const code = ev.data?.errorData?.errorCode ?? ev.data?.errorCode;
+      if (purchase) { purchase.busy = false; purchase.message = PAY_ERRORS[code] ?? 'پرداخت انجام نشد. از صندوقدار بخواهید دوباره اسکن کند.'; drawConfirm(); }
+    }
+  }
+  function drawConfirm() {
+    const o = purchase; if (!o) return;
+    const way = o.ways.find(w => w.type === o.way);
+    const split = o.way === 'INSTALLMENT' ? installmentSplit(o.totalToman) : null;
+    el.replaceChildren(h('div', { class: 'spay-confirm', role: 'dialog', 'aria-label': 'تأیید پرداخت حضوری' },
+      h('p', { class: 'spay-confirm__shop', text: o.shop }),
+      h('p', { class: 'spay-confirm__amount' }, h('span', { text: 'مبلغ خرید' }), h('b', { text: toman(o.totalToman) })),
+      o.ways.length ? h('div', { class: 'fd-row', role: 'radiogroup', 'aria-label': 'روش پرداخت' }, o.ways.map(w => h('button', { type: 'button', role: 'radio', class: ['cm-chip', 'fd-chip'], 'aria-checked': String(w.type === o.way), 'aria-pressed': String(w.type === o.way), disabled: o.busy ? 'true' : null,
+        onClick: () => { o.way = w.type; o.message = ''; drawConfirm(); } }, Number.isFinite(w.balanceToman) ? `${w.label} · تا ${toman(w.balanceToman)}` : w.label))) : h('p', { class: 'spay-acct__warn', text: 'اسنپ‌پی روشی برای این خرید پیشنهاد نکرد.' }),
+      split ? h('p', { class: 'fd-note', text: `قسط اول ${toman(split.first)}، سپس ۳ قسط ${toman(split.rest)}؛ کل ${toman(o.totalToman)} از اعتبار کم می‌شود.` }) : o.way === 'POSTPAID' ? h('p', { class: 'fd-note', text: 'کل مبلغ یکجا در سررسید آخر ماه پرداخت می‌شود.' }) : null,
+      way && Number.isFinite(way.balanceToman) && Number.isFinite(o.totalToman) && o.totalToman > way.balanceToman ? h('p', { class: 'fd-note spay-acct__warn', text: 'مبلغ از اعتبار این روش بیشتر است.' }) : null,
+      o.message ? h('p', { class: 'fd-note spay-acct__warn', role: 'alert', text: o.message }) : null,
+      h('div', { class: 'fd-actions' },
+        h('button', { type: 'button', class: 'cm-btn', disabled: o.busy || !o.way ? 'true' : null, onClick: confirmPurchase }, o.busy ? 'در حال تأیید…' : 'تأیید پرداخت'),
+        h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], disabled: o.busy ? 'true' : null, onClick: () => { clear(); draw('پرداخت تأیید نشد؛ صندوقدار می‌تواند دوباره اسکن کند.'); } }, 'انصراف'))));
+  }
+  async function confirmPurchase() {
+    const o = purchase; if (!o || o.busy || !o.way) return;
+    o.busy = true; o.message = ''; drawConfirm();
+    try {
+      const r = await snappPay.confirmInStore(o.paymentToken, o.way);
+      if (purchase !== o) return;
+      if (r.ipgUrl) { o.message = 'پرداخت قسط اول در درگاه بانک انجام می‌شود…'; drawConfirm(); const tg = globalThis.window?.Telegram?.WebApp; if (tg?.openLink) tg.openLink(r.ipgUrl); else globalThis.window?.open?.(r.ipgUrl, '_blank', 'noopener'); return; }
+      o.message = 'تأیید شد؛ منتظر نتیجه از اسنپ‌پی…'; drawConfirm();
+    } catch (e) {
+      if (purchase !== o) return;
+      o.busy = false; o.message = PAY_ERRORS[e?.code] ?? (e?.kind === 'unauthenticated' ? 'اتصال اسنپ‌پی منقضی شد؛ دوباره وارد شوید.' : 'تأیید انجام نشد؛ دوباره بزنید.'); drawConfirm();
+    }
   }
 
   function draw(message = '', { busy = false, expired = false } = {}) {
@@ -186,7 +265,7 @@ export function createSnappPayBarcode({ snappPay }) {
     el.replaceChildren(
       h('img', { src: barcode.image, alt: 'بارکد پرداخت اسنپ‌پی', class: 'spay-barcode__image' }),
       h('bdi', { dir: 'ltr', class: 'spay-barcode__number', text: barcode.number }),
-      remaining);
+      remaining, listening);
 
     function tick() {
       const left = Math.ceil((expiresAt - Date.now()) / 1000);
@@ -202,6 +281,7 @@ export function createSnappPayBarcode({ snappPay }) {
     ticker = setInterval(tick, 250);
     ticker.unref?.();
     tick();
+    listen();
   }
 
   draw();

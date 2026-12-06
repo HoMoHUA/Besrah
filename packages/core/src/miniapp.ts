@@ -105,6 +105,7 @@ export const MINIAPP_ASSETS: ReadonlyArray<readonly [route: string, file: string
   ['/app/open/open.js', 'open/open.js'],
   ['/app/open/open.css', 'open/open.css'],
   ['/app/ui/app-link.js', 'ui/app-link.js'],
+  ['/app/snapppay-instore.js', 'snapppay-instore.js'],
   ['/app/ui/places.js', 'ui/places.js'],
   ['/app/ui/routine.js', 'ui/routine.js'],
   ['/app/views/places.js', 'views/places.js'],
@@ -130,9 +131,9 @@ export const MINIAPP_ASSETS: ReadonlyArray<readonly [route: string, file: string
 // time (canvas.toDataURL -> CSS mask-image: url(data:...)), e.g. when a toast dissolves. Nothing else is relaxed:
 // scripts and styles stay 'self' only (no 'unsafe-inline', no 'unsafe-eval').
 // F6 (Snapp Pay): the person's device asks Snapp Pay itself with their own session (account, search, in-store map), so
-// connect-src names exactly app.snapppay.ir; product pictures and shop logos come from Snapp Pay's two image hosts,
+// connect-src names exactly app.snapppay.ir and mqtt.snapppay.ir (the in-store confirm channel and its acknowledgment); product pictures and shop logos come from Snapp Pay's two image hosts,
 // and Besfood's item pictures and vendor logos from Snappfood's and Tapsi Food's own image hosts (2026-11 rescan).
-export const MINIAPP_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://image.searchwise.ir https://web-cdn.snapp.ir https://cdn.snappfood.ir https://cdn.tapsi.food; connect-src 'self' https://app.snapppay.ir; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org https://*.telegram.org";
+export const MINIAPP_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://image.searchwise.ir https://web-cdn.snapp.ir https://cdn.snappfood.ir https://cdn.tapsi.food; connect-src 'self' https://app.snapppay.ir https://mqtt.snapppay.ir wss://mqtt.snapppay.ir; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org https://*.telegram.org";
 
 // The «open in app» page loads only its own script, style, font and the logo; it navigates to intent:/https links itself.
 export const OPEN_PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

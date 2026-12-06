@@ -1,3 +1,4 @@
+import { eventConfig } from './snapppay-instore.js';
 // Snapp Pay from the person's own device (F6). With the session from «حساب اسنپ‌پی» (Profile), this device itself asks
 // Snapp Pay for the account summary, product search (searchwise) and in-store shops near a point: those APIs answer any
 // site, so the requests go over the person's own connection and Besrah's server never sees them. Only the token refresh
@@ -13,7 +14,7 @@ const httpsUrl = v => (typeof v === 'string' && /^https:\/\/[\w.-]+\//.test(v) ?
 const pct = v => { const m = /(\d{1,3})/.exec(String(v ?? '')); return m ? Number(m[1]) : null; };
 export const PAY_WAYS = { INSTALLMENT_PAYMENT_METHOD_TYPE: 'چهار قسط', POSTPAID_PAYMENT_METHOD_TYPE: 'پرداخت آخر ماه', FINANCING_PAYMENT_METHOD_TYPE: 'اعتبار بانکی', PAY_NOW_PAYMENT_METHOD_TYPE: 'پرداخت نقدی' };
 
-export class SnappPayError extends Error { constructor(kind, status = 0) { super(kind); this.kind = kind; this.status = status; } }
+export class SnappPayError extends Error { constructor(kind, status = 0, code = null) { super(kind); this.kind = kind; this.status = status; this.code = code; } }
 
 /** The account summary: credit, the three balances, score and the dates the person must know. */
 export function parseAccount(r) {
@@ -27,6 +28,39 @@ export function parseAccount(r) {
     settlePassed: r.settleDateHasPassed === true, contractPassed: r.contractDateHasPassed === true,
     badDebt: r.badDebtUser === true, status: str(r.walletStatus, 30) || null, inStore: r.inStoreFeatureEnabled !== false,
   };
+}
+
+/**
+ * Snapp Pay credit, as the owner explained it (2026-12-06): ONE pool. Any purchase can be paid in four installments or at
+ * month-end; either way the whole price is taken from that pool at purchase (the first installment plus the three later
+ * ones), so a purchase fits when its price is not more than the current balance. The «Snapp services only» part is a
+ * month-end-only sub-limit inside the same pool.
+ */
+export function installmentSplit(priceToman) {
+  if (!Number.isInteger(priceToman) || priceToman <= 0) return null;
+  const part = Math.floor(priceToman / 4);
+  return { first: priceToman - part * 3, rest: part, count: 4 };
+}
+export function affordable(priceToman, account) {
+  if (!Number.isInteger(priceToman) || !Number.isFinite(account?.balanceToman)) return null;
+  return priceToman <= account.balanceToman;
+}
+/** One credit snapshot a day, kept on the device, so changes of the limit and the score can be lined up with time. */
+export function creditSnapshot(a, now = new Date()) {
+  if (!a || !Number.isFinite(a.totalCreditToman)) return null;
+  const d = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return { d, total: a.totalCreditToman, balance: a.balanceToman ?? null, debt: a.debtToman ?? null, score: Number.isFinite(a.score) ? a.score : null,
+    settlePassed: a.settlePassed === true, contractEnd: a.contractEnd ?? null };
+}
+/** The days on which the limit or the score changed, newest first. */
+export function creditChanges(history) {
+  const out = [];
+  for (let i = 1; i < (history?.length ?? 0); i++) {
+    const a = history[i - 1], b = history[i];
+    if (a.total !== b.total) out.push({ d: b.d, kind: 'limit', from: a.total, to: b.total });
+    if (a.score !== null && b.score !== null && a.score !== b.score) out.push({ d: b.d, kind: 'score', from: a.score, to: b.score });
+  }
+  return out.reverse();
 }
 
 function storeOf(x) {
@@ -83,7 +117,7 @@ export function parseBranch(r) {
 }
 
 export function createSnappPay({ api, store, fetchImpl = globalThis.fetch?.bind(globalThis), now = () => Date.now() }) {
-  let ids = null;                                     // analyticsId / universalAnalyticsId from the account summary, memory only
+  let ids = null, events = null;                      // events: the person's in-store event channel, memory only                                     // analyticsId / universalAnalyticsId from the account summary, memory only
   let refreshing = null;
   async function refresh() {
     const s = store.snappPaySession(); if (!s) throw new SnappPayError('unauthenticated', 401);
@@ -111,13 +145,14 @@ export function createSnappPay({ api, store, fetchImpl = globalThis.fetch?.bind(
       let j = null; try { j = await r.json(); } catch { j = null; }
       if (r.status === 401) { store.setSnappPaySession(null); throw new SnappPayError('unauthenticated', 401); }
       if (r.status === 429) throw new SnappPayError('rate_limited', 429);
-      if (!r.ok || j?.successful === false) throw new SnappPayError('unavailable', r.status);
+      if (!r.ok || j?.successful === false) throw new SnappPayError('unavailable', r.status, typeof j?.errorData?.errorCode === 'string' ? j.errorData.errorCode.slice(0, 60) : null);
       return j?.response ?? null;
     }
     throw new SnappPayError('unauthenticated', 401);
   }
   async function account(signal) {
     const r = await call('GET', '/api/credit/api/v1/web/wallet/credit/homepage', null, signal);
+    events = eventConfig(r) ?? events;
     if (typeof r?.analyticsId === 'string') ids = { user: r.analyticsId, universal: typeof r.universalAnalyticsId === 'string' ? r.universalAnalyticsId : undefined };
     return parseAccount(r);
   }
@@ -125,6 +160,20 @@ export function createSnappPay({ api, store, fetchImpl = globalThis.fetch?.bind(
   return {
     linked: () => Boolean(store.snappPaySession()),
     account,
+    /** The in-store event channel and a fresh token for it (read from the account summary when not known yet). */
+    async eventChannel(signal) {
+      if (!events) await account(signal);
+      let s = store.snappPaySession();
+      if (s?.expAt && s.expAt - now() < 120_000) s = await refresh();
+      return events && s ? { config: events, accessToken: s.access } : null;
+    },
+    /** Confirms the purchase the cashier scanned, with the way the person chose (INSTALLMENT or POSTPAID). */
+    async confirmInStore(paymentToken, method, signal) {
+      if (!['INSTALLMENT', 'POSTPAID'].includes(method) || typeof paymentToken !== 'string' || !paymentToken) throw new SnappPayError('invalid');
+      const r = await call('POST', '/api/credit/api/v1/web/payment/instore/withdraw/confirm', { paymentToken, paymentMethodTypeDto: method }, signal);
+      const ipg = typeof r?.ipgUrl === 'string' && /^https:\/\/[a-z0-9.-]+\//i.test(r.ipgUrl) ? r.ipgUrl : null;
+      return { ipgUrl: ipg };
+    },
     async barcode(signal) {
       let session = store.snappPaySession();
       if (!session) throw new SnappPayError('unauthenticated', 401);

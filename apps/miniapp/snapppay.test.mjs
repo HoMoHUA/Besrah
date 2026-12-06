@@ -174,7 +174,8 @@ test('account block: the three balances, score and the dates; a passed settlemen
   const out = text(snappPayAccountBlock(a));
   assert.match(out, /امتیاز ۳٬?۵۴۰/);
   assert.match(out, /۷٬۹۴۲٬۷۵۵ تومان/);
-  assert.match(out, /چهار قسط/); assert.match(out, /پرداخت آخر ماه/); assert.match(out, /فقط در خدمات اسنپ/); assert.match(out, /۲٬۷۷۶٬۹۰۰ تومان/);
+  assert.match(out, /چهار قسط/); assert.match(out, /پرداخت آخر ماه/); assert.match(out, /خدمات اسنپ \(فقط آخر ماه\)/); assert.match(out, /۲٬۷۷۶٬۹۰۰ تومان/);
+  assert.match(out, /یک اعتبار مشترک/); assert.match(out, /خرید حضوری برای همه فعال است/);
   assert.match(out, /مهلت تسویه: .+\(گذشته است\)/);
 });
 
@@ -226,7 +227,7 @@ test('the shop issues a barcode through Besrah, shows only scan data, and remove
   assert.deepEqual(calls, []);
   await button(barcode, 'دریافت بارکد پرداخت').dispatch('click');
   assert.deepEqual(calls, [SESSION.access]);
-  assert.equal(barcode.children.length, 3);
+  assert.equal(barcode.children.length, 4);   // picture, number, time left, and the after-scan status line
   assert.equal(findAll(barcode, n => n.tagName === 'img')[0].getAttribute('src'), image);
   assert.match(text(barcode), /00123456.*۲/);
   t.mock.timers.tick(1000);
@@ -307,4 +308,29 @@ test('بسپی online search: sort, the answer’s own categories and sellers, a
   assert.equal(searches().at(-1).body.filters.categories, undefined, 'tapping again clears it');
   await button(view.el, 'هاکان شاپ').dispatch('click'); await flushView(); await flushView();
   assert.deepEqual(searches().at(-1).body.filters.merchants, ['m-hakan']);
+});
+
+test('credit: one pool; a purchase fits when its price is not more than the balance; four installments split the full price', async () => {
+  const { installmentSplit, affordable, creditSnapshot, creditChanges } = await import('./snapppay.js');
+  assert.deepEqual(installmentSplit(1000003), { first: 250003, rest: 250000, count: 4 });
+  assert.equal(installmentSplit(0), null);
+  const a = { balanceToman: 7942755, totalCreditToman: 20000000, debtToman: 12057245, score: 3540 };
+  assert.equal(affordable(7942755, a), true); assert.equal(affordable(7942756, a), false); assert.equal(affordable(null, a), null);
+  const s1 = creditSnapshot(a, new Date(2026, 10, 20)), s2 = creditSnapshot({ ...a, totalCreditToman: 25000000, score: 3600 }, new Date(2026, 11, 6));
+  assert.equal(s1.d, '2026-11-20');
+  assert.deepEqual(creditChanges([s1, s2]).map(c => [c.kind, c.from, c.to]), [['score', 3540, 3600], ['limit', 20000000, 25000000]]);
+});
+
+test('credit history stays on the device, one snapshot a day, and the card lists the changes', async t => {
+  installFoodDom(t);
+  const { createStore } = await import('./store.js');
+  const m = new Map(), st = { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) };
+  const store = createStore(st);
+  store.recordCredit({ d: '2026-11-20', total: 20000000, balance: 1, debt: 2, score: 3540 });
+  store.recordCredit({ d: '2026-11-20', total: 20000000, balance: 5, debt: 2, score: 3540 });
+  store.recordCredit({ d: '2026-12-06', total: 25000000, balance: 5, debt: 2, score: 3540 });
+  const h2 = createStore(st).creditHistory();
+  assert.equal(h2.length, 2); assert.equal(h2[0].balance, 5);
+  const out = text(snappPayAccountBlock(parseAccount(HOME.response), { history: h2 }));
+  assert.match(out, /سقف از ۲۰ میلیون به ۲۵ میلیون/);
 });
