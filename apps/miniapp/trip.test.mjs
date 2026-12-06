@@ -369,3 +369,21 @@ test('full-screen map: only the map and header block touch gestures, so the bott
   assert.match(css, /\.view--trip \.tp-stage[^{]*\{[^}]*touch-action: none/);
   assert.match(css, /\.view--trip \.tp-sheet__body[^{]*\{[^}]*touch-action: pan-y/);
 });
+
+const busOption = waitS => ({ id: 'b:1:0', kind: 'bus', title: 'اتوبوس خط 38', leaveAt: waitS === null ? null : '16:50', leaveEpoch: waitS === null ? null : 1, arriveAt: waitS === null ? null : '17:30', arriveEpoch: waitS === null ? null : 2, totalS: waitS === null ? null : 2400,
+  legs: [{ type: 'walk', from: 'مبدأ', to: 'ایستگاه الف', durationS: 300, distanceM: 380, basis: 'routed', straightLineM: 300 },
+    { type: 'bus', line: '38', toward: 'پایانه زکریا', from: 'الف', to: 'ب', stops: 9, waitS, durationS: 1500, basis: 'assumption', path: '_p~iF~ps|U_ulLnnqC' },
+    { type: 'walk', from: 'ایستگاه ب', to: 'مقصد', durationS: 240, distanceM: 300, basis: 'routed', straightLineM: 250 }],
+  ifMissed: null, notes: ['زمان سواری با سرعت فرضی ۱۵ کیلومتر بر ساعت برآورد شده، نه اندازه گیری.'], ...{} });
+
+for (const [name, waitS, expectWait] of [['a reported wait', 420, /انتظار: ۷ دقیقه \(سامانهٔ شهرداری\)/], ['no reported wait', null, /انتظار: نامشخص/]]) {
+  test(`a bus option with ${name} shows the line, the stops and the wait; an unknown wait is «نامشخص», never "no bus"`, async t => {
+    const { view } = setup(t, undefined, async url => url === 'api/trip' ? new Response(JSON.stringify(reply({ options: [busOption(waitS)] }))) : null);
+    await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');
+    await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
+    const out = text(view);
+    assert.match(out, /اتوبوس خط ۳۸ به سمت پایانه زکریا/); assert.match(out, /۹ ایستگاه/); assert.match(out, /برآورد با سرعت فرضی/);
+    assert.match(out, expectWait); assert.doesNotMatch(out, /اتوبوسی در راه نیست/);
+    if (waitS === null) assert.match(out, /زمان رسیدن|نامشخص/);
+  });
+}

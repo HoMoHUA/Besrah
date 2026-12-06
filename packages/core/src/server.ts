@@ -7,8 +7,9 @@ import { registerFood, type FoodRoutesOptions } from './food/routes.js';
 import { openAccountStore } from './account/store.js';
 import { registerAccount, type AccountRoutesOptions } from './account/routes.js';
 import { registerHomeRecommendations } from './home/recommendations.js';
-import { loadOfficialStops, registerBusEta, type BusEta, type OfficialStop } from './bus/eta.js';
-import { loadStopPoints, STOP_POINTS_URL, type StopPoint } from './bus/stop-match.js';
+import { createBusEta, loadOfficialStops, registerBusEta, type BusEta, type OfficialStop } from './bus/eta.js';
+import { createBusPlanner, joinVariants, loadGuideVariants, type BusVariant } from './bus/plan.js';
+import { createStopMatcher, loadStopPoints, STOP_POINTS_URL, type StopPoint } from './bus/stop-match.js';
 import { registerAsk, type AskResult } from './ask/index.js';
 import { registerSnapp, type SnappClient, createServiceSession } from './providers/snapp.js';
 import { registerSnappPay, type SnappPayClient } from './providers/snapppay.js';
@@ -88,7 +89,8 @@ export function buildServer(opts: { now?: () => number; foodStatusFetch?: typeof
   registerSnappPay(app, { ...opts.snappPay, ...(opts.limiterClock ? { limiterClock: opts.limiterClock } : {}), now });
   // Live bus arrivals from the municipal geoportal; needs an Iranian egress in production (see docs/transit).
   const busStopsFile = process.env.BESRAH_BUS_STOPS_FILE?.trim();
-  registerBusEta(app, { ...(opts.busEta ? { eta: opts.busEta } : {}), ...(opts.limiterClock ? { limiterClock: opts.limiterClock } : {}),
+  const busEta = opts.busEta ?? createBusEta();
+  registerBusEta(app, { eta: busEta, ...(opts.limiterClock ? { limiterClock: opts.limiterClock } : {}),
     ...(opts.busStops ? { stops: opts.busStops } : busStopsFile ? { stops: () => loadOfficialStops(busStopsFile) } : {}),
     points: opts.busPoints ?? (() => loadStopPoints(process.env.BESRAH_BUS_POINTS_FILE?.trim() || STOP_POINTS_URL)) });
 
@@ -129,7 +131,14 @@ export function buildServer(opts: { now?: () => number; foodStatusFetch?: typeof
   const journey = registerJourneyBeta(app, { now, config: opts.journeyBeta, source: opts.journeySource, limiterClock: opts.limiterClock, timetable });
   registerWebPush(app, { now, metro: journey });
   // Door-to-door planning: routing via a server-side key (absent key = honest 'unavailable'), metro legs via the beta engine.
-  registerTrip(app, { now, limiterClock: opts.limiterClock, router: createNeshan(neshanOptionsFromEnv()), metro: journey, ...opts.trip });
+  // Bus options in the same plan: the guide's lines + stop positions, the checked municipal station of the boarding stop and its live wait.
+  let variants: BusVariant[] | null = null, matcher: ReturnType<typeof createStopMatcher> | null = null;
+  const pointsOf = opts.busPoints ?? (() => loadStopPoints(process.env.BESRAH_BUS_POINTS_FILE?.trim() || STOP_POINTS_URL));
+  const stopsOf = opts.busStops ?? (busStopsFile ? () => loadOfficialStops(busStopsFile) : null);
+  const bus = createBusPlanner({ eta: busEta,
+    variants: () => { try { return variants ??= joinVariants(loadGuideVariants(), new Map(pointsOf() ?? [])) as BusVariant[]; } catch { return []; } },
+    stations: (id, pts) => { try { const list = stopsOf?.(); if (!list) return null; matcher ??= createStopMatcher(list); return matcher.matchVariant(pts); } catch { return null; } } });
+  registerTrip(app, { now, limiterClock: opts.limiterClock, router: createNeshan(neshanOptionsFromEnv()), metro: journey, bus, ...opts.trip });
 
   registerMiniapp(app);
   return app;

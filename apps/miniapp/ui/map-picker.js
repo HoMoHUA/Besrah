@@ -1,4 +1,4 @@
-import { h, icon } from './dom.js';
+import { h, icon, reducedMotion } from './dom.js';
 import { fa } from '../format.js';
 
 const TILE = 256;
@@ -35,7 +35,7 @@ function trace(ctx, points) {
  * covered by its parent (zooming in) or its children (zooming out), so the map never flashes blank; zoom buttons, wheel and
  * double-tap animate, and pinch/wheel zoom around the fingers or the cursor.
  */
-export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5 }) {
+export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, routes = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5 }) {
   // `focusY`: where the pin sits, as a share of the map's height (a card over the lower part moves it up). The picked point
   // is always the one under the pin.
   const canvas = h('canvas', { tabindex: 0, 'aria-label': 'نقشه. با کلیدهای جهت حرکت کنید و با مثبت و منفی بزرگ‌نمایی را تغییر دهید.' });
@@ -57,6 +57,9 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   let center = projectMapPoint(start);
   let zoom = clamp(startZoom, MIN_ZOOM, MAX_ZOOM), target = zoom, anchor = null;
   let frame = 0, active = false, idleTimer = 0, interacting = false, lastTap = null;
+  // The route line's glowing head runs origin to destination for a few laps whenever the route changes, then rests.
+  let routeStart = 0, routeUntil = 0;
+  const LAP_MS = 2600, LAPS = 3;
   const pointers = new Map();
   const coords = () => {
     const { lat, lon } = mapPointAt(center);
@@ -301,6 +304,8 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       seen.add(name); occupied.push([x, y, w]);
       context.strokeText(name, x, y); context.fillText(name, x, y);
     }
+    const lines = routes?.() ?? [];
+    if (lines.length) drawRoute(context, lines, world, x0, y0, color);
     const dots = [...(other ? [{ ...other, kind: 'previous' }] : []), ...(markers?.() ?? [])];
     for (const dot of dots) {
       if (!Number.isFinite(dot?.lat) || !Number.isFinite(dot?.lon)) continue;
@@ -318,6 +323,71 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     if (status.textContent !== message) status.textContent = message;
     status.hidden = !message;
     retry.hidden = loading || !unavailable;
+  }
+
+  /** Route lines: a white casing, the coloured line (walking is dashed), and a glowing head that runs along the whole trip. */
+  function drawRoute(ctx, lines, world, x0, y0, color) {
+    const accent = color('--accent') || '#0e8a86';
+    const screen = lines.map(l => ({ kind: l.kind, pts: l.points.map(p => { const q = projectMapPoint(p); return [q.x * world - x0, q.y * world - y0]; }) })).filter(l => l.pts.length > 1);
+    if (!screen.length) return;
+    const stroke = (pts, width, style, dash = []) => {
+      ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.setLineDash(dash); ctx.lineWidth = width; ctx.strokeStyle = style; ctx.stroke();
+    };
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const l of screen) stroke(l.pts, l.kind === 'walk' ? 7 : 10, '#ffffffd9');
+    for (const l of screen) stroke(l.pts, l.kind === 'walk' ? 4 : 6, l.kind === 'car' ? '#2b6cb0' : l.kind === 'bus' ? '#d97706' : accent, l.kind === 'walk' ? [1, 8] : []);
+    // The glow: the last stretch of the path up to the head, lit and blurred, looping a few times.
+    const now = performance.now();
+    const running = routeUntil > now && !reducedMotion();
+    if (running) {
+      const pts = screen.flatMap(l => l.pts), seg = [];
+      let total = 0;
+      for (let i = 1; i < pts.length; i++) { seg.push(Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); total += seg[i - 1]; }
+      if (total > 4) {
+        const lap = ((now - routeStart) % LAP_MS) / LAP_MS, eased = lap * lap * (3 - 2 * lap);
+        const head = eased * total, tail = Math.max(0, head - Math.max(60, total * 0.22));
+        const part = [];
+        let run = 0;
+        for (let i = 1; i < pts.length; i++) {
+          const a = run, b = run + seg[i - 1];
+          if (b >= tail && a <= head && seg[i - 1] > 0) {
+            const t0 = Math.max(0, (tail - a) / seg[i - 1]), t1 = Math.min(1, (head - a) / seg[i - 1]);
+            if (!part.length) part.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t0, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t0]);
+            part.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t1, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t1]);
+          }
+          run = b;
+        }
+        if (part.length > 1) {
+          ctx.shadowColor = accent; ctx.shadowBlur = 18;
+          stroke(part, 9, `${accent}`); stroke(part, 4, '#ffffff');
+          ctx.shadowBlur = 0;
+        }
+      }
+      schedule();
+    }
+    ctx.restore();
+  }
+
+  /** Re-runs the glow along the current route (a new route, or the person picked another option). */
+  function pulseRoute() {
+    routeStart = performance.now(); routeUntil = routeStart + LAP_MS * LAPS;
+    schedule();
+  }
+
+  /** Zooms and centres so every point is visible above the card (the pin's share of the height, `focusY`, is the visible part). */
+  function fitPoints(points, { pad = 56 } = {}) {
+    const ps = (points ?? []).filter(p => Number.isFinite(p?.lat) && Number.isFinite(p?.lon)).map(projectMapPoint);
+    const w = canvas.clientWidth, hgt = canvas.clientHeight;
+    if (ps.length < 1 || !w || !hgt) return;
+    const x1 = Math.min(...ps.map(p => p.x)), x2 = Math.max(...ps.map(p => p.x)), y1 = Math.min(...ps.map(p => p.y)), y2 = Math.max(...ps.map(p => p.y));
+    const availW = Math.max(80, w - pad * 2), availH = Math.max(80, hgt * focusY * 2 - pad * 2 - 56);
+    const need = Math.max((x2 - x1) * TILE, 1e-9), needH = Math.max((y2 - y1) * TILE, 1e-9);
+    const z = clamp(Math.floor(Math.log2(Math.min(availW / need, availH / needH)) * 4) / 4, MIN_ZOOM, 17);
+    const mid = mapPointAt({ x: (x1 + x2) / 2, y: (y1 + y2) / 2 });
+    center = projectMapPoint(mid); target = z; anchor = null;
+    setConfirm(true);
+    schedule();
   }
 
   function collectLabels(tile, left, top, size, labels) {
@@ -453,6 +523,8 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       schedule();
     },
     redraw: schedule,
+    pulseRoute,
+    fit: fitPoints,
     start() {
       if (!context) { status.textContent = 'نمایش نقشه در این مرورگر در دسترس نیست.'; return; }
       active = true;

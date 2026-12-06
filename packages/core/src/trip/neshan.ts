@@ -1,10 +1,11 @@
 // Neshan REST adapter (server side only). The key comes from the environment, travels only in a request header, and is never
 // logged, echoed or stored. Every call is bounded: timeout, in-flight cap, daily cap, small TTL cache.
+import { cleanPath } from './polyline.js';
 // Honest labels: `provider_traffic` means "the provider's traffic-aware endpoint", not proof that a number is live.
 
 export type RouteMode = 'pedestrian' | 'car';
 export interface LatLon { lat: number; lon: number }
-export interface RouteLeg { mode: RouteMode; durationS: number; distanceM: number; traffic: 'provider_traffic' | 'none'; source: 'neshan'; fetchedAt: number }
+export interface RouteLeg { mode: RouteMode; durationS: number; distanceM: number; traffic: 'provider_traffic' | 'none'; source: 'neshan'; fetchedAt: number; /** The route line as an encoded polyline, when the provider sent a well-formed one. */ path?: string }
 export type RouterFailure = 'unavailable' | 'unauthorized' | 'rate_limited' | 'timeout' | 'bad_response' | 'no_route';
 export class RouterError extends Error { constructor(readonly code: RouterFailure) { super(code); } }
 
@@ -105,7 +106,8 @@ export function createNeshan(options: NeshanOptions = {}): Router {
         if (!finitePositive(l.duration?.value) || !finitePositive(l.distance?.value)) return remember('bad_response');
         durationS += l.duration.value; distanceM += l.distance.value;
       }
-      const out: RouteLeg = { mode, durationS: Math.round(durationS), distanceM: Math.round(distanceM), traffic: mode === 'car' ? 'provider_traffic' : 'none', source: 'neshan', fetchedAt: now() };
+      const path = cleanPath((body as { routes: Array<{ overview_polyline?: { points?: unknown } }> }).routes[0]?.overview_polyline?.points);
+      const out: RouteLeg = { mode, durationS: Math.round(durationS), distanceM: Math.round(distanceM), traffic: mode === 'car' ? 'provider_traffic' : 'none', source: 'neshan', fetchedAt: now(), ...(path ? { path } : {}) };
       if (cache.size >= 200) cache.delete(cache.keys().next().value as string);
       cache.set(id, { at: now(), leg: out });
       return out;

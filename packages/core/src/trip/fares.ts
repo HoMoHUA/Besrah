@@ -16,7 +16,7 @@ export function metroRides(legs: readonly Leg[]): number {
   let rides = 0, inMetro = false;
   for (const leg of legs) {
     if (leg.type === 'metro') { if (!inMetro) rides++; inMetro = true; }
-    else if (leg.type === 'walk' || leg.type === 'car') inMetro = false;
+    else if (leg.type === 'walk' || leg.type === 'car' || leg.type === 'bus') inMetro = false;
   }
   return rides;
 }
@@ -24,9 +24,9 @@ export function metroRides(legs: readonly Leg[]): number {
 export function optionFare(legs: readonly Leg[]): Fare {
   if (legs.length === 0) return { state: 'unknown', reason: 'leg_cost_unknown' };
   if (legs.some(l => l.type === 'car')) return { state: 'unknown', reason: 'car_cost_unknown' };
-  const priced = new Set(['walk', 'metro', 'station_access', 'station_egress']);
+  const priced = new Set(['walk', 'metro', 'bus', 'station_access', 'station_egress']);
   if (legs.some(l => !priced.has(l.type))) return { state: 'unknown', reason: 'leg_cost_unknown' };
-  const rides = metroRides(legs);
-  if (rides === 0) return { state: 'known', toman: 0, basis: 'walking', rides: 0, quality: 'not_applicable', source: null, statedAt: null };
-  return { state: 'known', toman: rides * FLAT_FARE_TOMAN.metro, basis: 'flat_fare', rides, quality: FARE_SOURCE.quality, source: FARE_SOURCE.id, statedAt: FARE_SOURCE.statedAt };
+  const rides = metroRides(legs), buses = legs.filter(l => l.type === 'bus').length;
+  if (rides + buses === 0) return { state: 'known', toman: 0, basis: 'walking', rides: 0, quality: 'not_applicable', source: null, statedAt: null };
+  return { state: 'known', toman: rides * FLAT_FARE_TOMAN.metro + buses * FLAT_FARE_TOMAN.bus, basis: 'flat_fare', rides: rides + buses, quality: FARE_SOURCE.quality, source: FARE_SOURCE.id, statedAt: FARE_SOURCE.statedAt };
 }

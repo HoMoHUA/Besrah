@@ -15,7 +15,7 @@ const ETA = { schemaVersion: 1, status: 'ok', station: 4804, source: 'mashhad_ge
 test('arrival text: minutes only when live; "arriving" for 0; honest words for everything else', () => {
   assert.equal(arrivalText(ETA.arrivals[0]), 'خط ۳۷ به پايانه غدير: در حال رسیدن');
   assert.equal(arrivalText(ETA.arrivals[1]), 'خط ۳۸ به پايانه زكريا: ۲۰ دقیقه');
-  assert.equal(arrivalText(ETA.arrivals[2]), 'خط ۲ به پایانه انقلاب: اتوبوسی در راه نیست');
+  assert.equal(arrivalText(ETA.arrivals[2]), 'خط ۲ به پایانه انقلاب: نامشخص (زمان رسیدن گزارش نشده)');
   assert.equal(arrivalText(ETA.arrivals[3]), 'خط ۵: زمان نامعلوم (موقعیت اتوبوس قدیمی است)');
   assert.equal(arrivalText({ line: '9', state: 'unknown', etaMin: 7 }), 'خط ۹: زمان نامعلوم');
   assert.equal(arrivalText({ line: '9', state: 'live', etaMin: null }), 'خط ۹: زمان نامعلوم');
@@ -47,7 +47,7 @@ test('search by name, pick an official stop, see live arrivals with source and a
   assert.deepEqual(calls[1], ['eta', 4804]);
   const text = view.el.textContent;
   assert.match(text, /خط ۳۸ به پايانه زكريا: ۲۰ دقیقه/);
-  assert.match(text, /اتوبوسی در راه نیست/);
+  assert.match(text, /نامشخص \(گزارش نشده\)|نامشخص \(زمان رسیدن گزارش نشده\)/);
   assert.match(text, /منبع: سامانهٔ شهرداری مشهد/);
   assert.match(text, /موقعیت چند ثانیه پیش/);
 });
