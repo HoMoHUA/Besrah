@@ -14,7 +14,7 @@ const SHELL = ['./', 'offline.html', 'offline.css', 'manifest.webmanifest', 'the
   'vendor/hm7/components/bundle.js',
   'app.js', 'navigation.js', 'service-store.js', 'state.js', 'tg.js', 'logic.js', 'search.js', 'ask.js', 'store.js', 'async.js',
   'api.js', 'format.js', 'route.js', 'hero.js', 'services.js', 'journey.js', 'bus-data.js', 'bus-paths.js', 'bus-sources.js',
-  'ui/dom.js', 'ui/hm7.js', 'ui/toast.js', 'ui/libs.js', 'vendor/libs/anime.js', 'vendor/libs/auto-animate.js', 'vendor/libs/bottom-sheet.js', 'ui/searchbox.js', 'ui/sheet.js', 'ui/board.js', 'ui/planner.js', 'ui/station.js',
+  'ui/dom.js', 'ui/hm7.js', 'ui/toast.js', 'ui/libs.js', 'ui/polyline.js', 'vendor/libs/anime.js', 'vendor/libs/auto-animate.js', 'vendor/libs/bottom-sheet.js', 'ui/searchbox.js', 'ui/sheet.js', 'ui/board.js', 'ui/planner.js', 'ui/station.js',
   'ui/carousel.js', 'ui/service-search.js', 'ui/segmented.js', 'ui/service-card.js', 'ui/ride-tabs.js', 'ui/tracker.js',
   'ui/rotating-placeholder.js', 'ui/map-picker.js', 'ui/snapp-link.js', 'snapp-search.js', 'snapp-device.js', 'snapppay.js', 'ui/snapppay-link.js', 'ui/otp.js', 'ui/snapppay-cards.js',
   'views/home.js', 'views/stations.js', 'views/services.js', 'views/favourites.js', 'views/about.js', 'views/metro.js',

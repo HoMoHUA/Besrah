@@ -84,7 +84,7 @@ test('a linked stop pushes its page: this line first with minutes, other lines a
   const rows = findAll(page, n => hasClass(n, 'bus-eta-row'));
   assert.equal(rows.length, 3);
   assert.ok(hasClass(rows[0], 'is-current') && /۵ دقیقه/.test(text(rows[0])), 'this line comes first');
-  assert.ok(hasClass(rows[1], 'is-current') && /اتوبوسی در راه نیست/.test(text(rows[1])));
+  assert.ok(hasClass(rows[1], 'is-current') && /نامشخص/.test(text(rows[1])));
   assert.ok(!hasClass(rows[2], 'is-current') && /۲ دقیقه/.test(text(rows[2])));
   assert.match(body, /خط‌های دیگر در این ایستگاه/);
   assert.match(body, /منبع: سامانهٔ شهرداری مشهد/);

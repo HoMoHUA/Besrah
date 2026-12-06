@@ -33,7 +33,8 @@ function nearestStation(p: LatLon, stations: readonly StationGeo[]): { name: str
 export const MASHHAD = { latMin: 35.9, latMax: 36.7, lonMin: 59.0, lonMax: 60.2 };
 /** Car, walk and Snapp work anywhere in Iran; metro and bus only in Mashhad. */
 export const IRAN = { latMin: 24.0, latMax: 40.5, lonMin: 43.5, lonMax: 64.0 };
-export interface TripRoutesOptions { router?: Router; stations?: readonly StationGeo[]; metro?: JourneyBetaHandle | MetroPlanner | null; now?: () => number; limiterClock?: () => number }
+import type { BusPlanner } from '../bus/plan.js';
+export interface TripRoutesOptions { bus?: BusPlanner | null; router?: Router; stations?: readonly StationGeo[]; metro?: JourneyBetaHandle | MetroPlanner | null; now?: () => number; limiterClock?: () => number }
 
 export function loadStationGeo(path: URL | string = new URL('../../../../data/network.json', import.meta.url)): StationGeo[] {
   const raw = JSON.parse(readFileSync(path, 'utf8')) as { stations?: Array<{ id: string; name: string; lat: number; lon: number; lines: number[] }> };
@@ -93,7 +94,7 @@ export function registerTrip(app: FastifyInstance, opts: TripRoutesOptions = {})
     if (!gate.tryEnter()) return head(reply).code(429).header('Retry-After', '2').send({ error: 'busy' });
     try {
       const maxWalkS = typeof maxWalkMin === 'number' ? maxWalkMin * 60 : null;
-      const planned = await planTrip(origin, destination, Math.max(readyEpoch, nowSec), { stations: transit ? geo() : [], router, metro: transit ? metro : null, nowSec, ...(maxWalkS ? { maxWalkS } : {}) });
+      const planned = await planTrip(origin, destination, Math.max(readyEpoch, nowSec), { stations: transit ? geo() : [], router, metro: transit ? metro : null, bus: transit ? opts.bus ?? null : null, nowSec, ...(maxWalkS ? { maxWalkS } : {}) });
       const result = transit ? planned : { ...planned, coverage: 'car_only' as const, disclaimers: NOTE_FIRST(planned.disclaimers) };
       // The Intelligence Core compares the options the planner produced; the user's stated priority is the only preference it sees.
       const decision = decideTrip(result, { priority: (priority as TripPriority | undefined) ?? null, maxWalkS, nowSec, requestId: `trip-${nowSec}` });

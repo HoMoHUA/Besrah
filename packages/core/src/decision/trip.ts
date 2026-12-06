@@ -35,12 +35,12 @@ export function walkingSeconds(legs: readonly Leg[]): number | null {
 
 export function tripCandidate(option: TripOption, readyEpoch: number, nowSec: number, taskId: string): Candidate {
   const ev = (src: string, kind: 'provider' | 'derived') => [evidence(option, nowSec, kind, src)];
-  const usesModel = option.legs.some(l => l.type === 'metro');
+  const usesModel = option.legs.some(l => l.type === 'metro' || l.type === 'bus');
   const sourceKind = usesModel ? 'derived' : 'provider';
   const duration: NumericMetric = option.arriveEpoch === null
     ? { state: 'unknown', unit: 'seconds', reason: 'arrival_time_unknown' }
     : { state: 'estimated', unit: 'seconds', value: Math.max(0, option.arriveEpoch - readyEpoch), evidence: ev(usesModel ? 'timetable_model_and_router' : 'router', sourceKind),
-        assumptions: usesModel ? ['train times are a timetable model, not live positions', 'station entry and exit are fixed assumptions'] : ['road time comes from the routing provider, not a guarantee'] };
+        assumptions: usesModel ? [...(option.legs.some(l => l.type === 'metro') ? ['train times are a timetable model, not live positions', 'station entry and exit are fixed assumptions'] : []), ...(option.legs.some(l => l.type === 'bus') ? ['the bus wait is the municipal system\'s estimate; the ride time uses an assumed average speed'] : [])] : ['road time comes from the routing provider, not a guarantee'] };
   const walk = walkingSeconds(option.legs);
   const walking: NumericMetric = option.kind === 'car'
     ? { state: 'estimated', unit: 'seconds', value: 0, evidence: ev('router', 'provider'), assumptions: ['walking to and from parking or pickup is not included'] }

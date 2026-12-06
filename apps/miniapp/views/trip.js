@@ -7,6 +7,7 @@ import { h, backButton, icon } from '../ui/dom.js';
 import { canOpenLocationSettings, locationAdvice, openLocationSettings, resolveUserCoords } from '../logic.js';
 import { fa } from '../format.js';
 import { createMapPicker } from '../ui/map-picker.js';
+import { decodePolyline } from '../ui/polyline.js';
 import { snappPriceBlock, createSnappRequest } from '../ui/snapp-link.js';
 import { cheapestSnapp } from '../snapp-search.js';
 import { animateList, registerBottomSheet } from '../ui/libs.js';
@@ -15,9 +16,10 @@ const DEBOUNCE_MS = 400;
 // The pin's height on the full-screen map (matches `.view--trip .tp-map__pin { top: 42% }`), above the card.
 const PIN_Y = 0.42;
 const BASIS = { routed: 'اندازه گیری مسیریاب', model: 'مدل برنامهٔ قطار', assumption: 'فرض', unknown: 'نامعلوم' };
-const KIND = { metro: 'مترو', car: 'خودرو', walk: 'پیاده' };
+const KIND = { metro: 'مترو', bus: 'اتوبوس', car: 'خودرو', walk: 'پیاده' };
 const REASONS = {
   router_not_configured: 'سرویس مسیریابی پیاده و خودرو فعال نیست؛ فقط ایستگاه ها و ساعت حرکت قطار نمایش داده می شود و زمان رسیدن به مقصد نامعلوم است.',
+  bus_arrival_unknown: 'اتوبوس مناسب پیدا شد، ولی سامانهٔ شهرداری زمان رسیدنش را گزارش نکرده است؛ زمان رسیدن نامشخص است.',
   walk_legs_unavailable: 'مدت پیاده روی تا ایستگاه اندازه گیری نشد؛ زمان رسیدن به مقصد نامعلوم است.',
   metro_unavailable_for_this_trip: 'برای این سفر قطار مناسبی در مدل پیدا نشد؛ فقط گزینهٔ بدون مترو نمایش داده می شود.',
   no_supported_option: 'برای این دو نقطه گزینهٔ قابل اتکایی نداریم.', no_candidate: 'برای این دو نقطه گزینهٔ قابل اتکایی نداریم.',
@@ -63,11 +65,13 @@ const nodes = (...items) => items.flat(Infinity).filter(Boolean);
 
 // One line per option: what you actually do, in order. Station entry/exit stay inside the metro step; their minutes are
 // listed in the legs with the «فرض» label.
+const faLine = v => String(v).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 export function chain(legs) {
   const parts = [];
   for (const leg of legs) {
     if (leg.type === 'walk') parts.push(leg.durationS == null ? 'پیاده (مدت نامعلوم)' : `پیاده ${durationLabel(leg.durationS)}`);
     else if (leg.type === 'metro') parts.push(`مترو خط ${fa(leg.line)} ${durationLabel(leg.durationS)}`);
+    else if (leg.type === 'bus') parts.push(`اتوبوس ${faLine(leg.line)} ${durationLabel(leg.durationS)}`);
     else if (leg.type === 'car') parts.push(`خودرو ${durationLabel(leg.durationS)}`);
   }
   return parts.join(' ← ');
@@ -95,6 +99,8 @@ function legRow(leg) {
     case 'station_egress': return row('خروج از سکو تا بیرون ایستگاه', durationLabel(leg.durationS), 'assumption');
     case 'metro':
       return row(`مترو خط ${fa(leg.line)}${leg.service ? `، سرویس ${leg.service}` : ''} به سمت ${leg.toward}`, `${leg.from} ${clock(leg.departAt)} ← ${leg.to} ${clock(leg.arriveAt)}، ${durationLabel(leg.durationS)}`, 'model');
+    case 'bus':
+      return row(`اتوبوس خط ${faLine(leg.line)} به سمت ${leg.toward}`, `${leg.from} ← ${leg.to}، ${fa(leg.stops)} ایستگاه، ${durationLabel(leg.durationS)} (برآورد با سرعت فرضی). انتظار: ${leg.waitS === null ? 'نامشخص' : leg.waitS < 60 ? 'در حال رسیدن' : `${durationLabel(leg.waitS)} (سامانهٔ شهرداری)`}`, leg.waitS === null ? 'unknown' : 'assumption');
     case 'car': return row('با خودرو', `${durationLabel(leg.durationS)}، ${meters(leg.distanceM)}، با داده ترافیک مسیریاب`, 'routed');
     default: return null;
   }
@@ -303,8 +309,8 @@ export function createTripView(ctx) {
       const payload = { from: { lat: S.from.lat, lon: S.from.lon }, to: { lat: S.to.lat, lon: S.to.lon }, ...(S.time ? { time: S.time } : {}), ...(store?.prefs?.().transitMaxWalkMin ? { maxWalkMin: store.prefs().transitMaxWalkMin } : {}), ...(store?.prefs?.().transitPriority ? { priority: store.prefs().transitPriority } : {}) };
       const result = await api.trip(payload, mine.signal);
       if (mine !== tripController) return;
-      S.result = result; S.status = 'ok';
-      openSheet(true);
+      S.result = result; S.status = 'ok'; S.sel = 0;
+      openSheet(false); showRoute();
       queueMicrotask?.(() => out.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
       snappPrice(payload.from, payload.to);
     } catch (error) {
@@ -337,7 +343,8 @@ export function createTripView(ctx) {
     const verdict = decision?.byOption?.[o.id];
     const first = all[0], later = i > 0 && known && Number.isFinite(first?.arriveEpoch) && Number.isFinite(o.arriveEpoch) ? o.arriveEpoch - first.arriveEpoch : null;
     const sure = certainty(o);
-    return h('article', { class: ['tp-card', 'cm-card', `tp-card--${o.kind}`], dataset: { kind: o.kind } },
+    return h('article', { class: ['tp-card', 'cm-card', `tp-card--${o.kind}`, (S.sel ?? 0) === i && all.length > 1 && 'is-selected'], dataset: { kind: o.kind },
+      onClick: event => { if ((S.sel ?? 0) === i || event?.target?.closest?.('button, a, input, summary')) return; S.sel = i; drawOut(); showRoute(); } },
       h('header', { class: 'tp-card__head' }, h('div', { class: 'tp-card__title' }, o.choice ? h('small', { class: 'tp-choice', text: CHOICE[o.choice] }) : null, h('h3', { text: o.title })), h('span', { class: 'cm-badge', text: KIND[o.kind] })),
       verdict?.labels?.length ? h('p', { class: 'tp-labels' }, verdict.labels.map(l => h('span', { class: 'tp-label', text: l }))) : null,
       h('p', { class: 'tp-chain', text: chain(o.legs) }),
@@ -368,6 +375,7 @@ export function createTripView(ctx) {
       h('p', { class: 'fd-note', text: 'پاسخ شما فقط روی همین دستگاه ذخیره می شود و در پروفایل قابل تغییر است.' }));
   }
   function drawOut() {
+    queueMicrotask(() => map?.redraw?.());
     if (S.status === 'loading') { out.replaceChildren(h('div', { class: 'fd-skeleton', 'aria-busy': 'true', 'aria-label': 'در حال محاسبه' }, [0, 1].map(() => h('div', { class: 'cm-skel fd-skeleton__card' })))); return; }
     if (S.status === 'needorigin') { out.replaceChildren(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'موقعیت شما در دسترس نبود. مبدأ را جست وجو کنید یا ایستگاه را از فهرست بالا انتخاب کنید.' }))); return; }
     if (S.status === 'outside') { out.replaceChildren(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'مسیریابی فقط برای محدودهٔ مشهد است.' }))); return; }
@@ -408,9 +416,22 @@ export function createTripView(ctx) {
     if (!c || (c.lat >= 35.9 && c.lat <= 36.7 && c.lon >= 59.0 && c.lon <= 60.2)) return undefined;
     return { lat: Math.round(c.lat * 1e4) / 1e4, lon: Math.round(c.lon * 1e4) / 1e4 };
   }
+  // The chosen option's legs as lines on the map: the planner's own route lines, never a guess between two points.
+  function routeLines() {
+    const o = S.result?.options?.[S.sel ?? 0];
+    if (!o) return [];
+    return o.legs.filter(l => typeof l.path === 'string').map(l => ({ kind: l.type === 'walk' ? 'walk' : l.type === 'car' ? 'car' : l.type === 'bus' ? 'bus' : 'metro', points: decodePolyline(l.path) })).filter(l => l.points.length > 1);
+  }
+  function showRoute() {
+    const pts = routeLines().flatMap(l => l.points);
+    if (S.from) pts.push(S.from); if (S.to) pts.push(S.to);
+    if (pts.length > 1) map.fit(pts);
+    map.pulseRoute();
+  }
   const map = createMapPicker({
     inline: true, label: 'نقطه', zoom: 13, focusY: PIN_Y, onLocate: () => locateOnMap(),
     markers: () => [S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }].filter(Boolean),
+    routes: () => routeLines(),
     overlay: pinTag,
     choices: [
       { text: 'تأیید مبدأ', name: 'مبدأ روی نقشه', onPick: point => { S.gps = false; choose('from', point, { auto: true }); } },

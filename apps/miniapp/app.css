@@ -1352,3 +1352,7 @@ bottom-sheet.tp-bsheet:not(:defined) { position: absolute; display: flex; flex-d
 .spay-optionbox { display: grid; gap: 6px; }
 .spay-options, .spay-words { padding-block: 2px; }
 .spay-words { margin-top: 6px; }
+
+/* The option whose route is drawn on the map (only shown when there are two). */
+.tp-card.is-selected { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tp-card:not(.is-selected) { cursor: pointer; }

@@ -18,7 +18,8 @@ const faText = v => String(v).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 export function arrivalText(a) {
   const to = a.destination ? ` به ${a.destination}` : '', line = faId(a.line);
   if (a.state === 'live' && Number.isInteger(a.etaMin)) return `خط ${line}${to}: ${a.etaMin <= 0 ? 'در حال رسیدن' : `${fa(a.etaMin)} دقیقه`}`;
-  if (a.state === 'no_bus') return `خط ${line}${to}: اتوبوسی در راه نیست`;
+  // The municipal system answers «-» when it reports no estimate; that is not proof that no bus is coming, so it reads as unknown.
+  if (a.state === 'no_bus') return `خط ${line}${to}: نامشخص (زمان رسیدن گزارش نشده)`;
   if (a.state === 'stale') return `خط ${line}${to}: زمان نامعلوم (موقعیت اتوبوس قدیمی است)`;
   return `خط ${line}${to}: زمان نامعلوم`;
 }
@@ -244,7 +245,7 @@ export function createBusView(ctx) {
     const note = text => h('p', { class: 'bus-note', text });
     const etaRow = (a, current) => {
       const live = a.state === 'live' && Number.isInteger(a.etaMin);
-      const time = live ? (a.etaMin <= 0 ? 'در حال رسیدن' : `${fa(a.etaMin)} دقیقه`) : a.state === 'no_bus' ? 'اتوبوسی در راه نیست' : a.state === 'stale' ? 'نامعلوم (موقعیت قدیمی)' : 'نامعلوم';
+      const time = live ? (a.etaMin <= 0 ? 'در حال رسیدن' : `${fa(a.etaMin)} دقیقه`) : a.state === 'no_bus' ? 'نامشخص (گزارش نشده)' : a.state === 'stale' ? 'نامعلوم (موقعیت قدیمی)' : 'نامعلوم';
       // Minutes get their own column; any other state is a quiet second line, so the destination keeps its width.
       return h('div', { class: ['bus-eta-row', current && 'is-current', live && 'is-live'] },
         h('bdi', { class: 'bus-eta-row__line', dir: 'ltr', text: current ? faText(line.label || line.ref) : faId(a.line) }),
