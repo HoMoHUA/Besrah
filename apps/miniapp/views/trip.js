@@ -427,24 +427,29 @@ export function createTripView(ctx) {
   const allPoints = () => routeLines().flatMap(l => l.points);
   function drawFollow() {
     followBar.replaceChildren();
-    followBar.hidden = !F.on && !F.error;
+    const arrived = F.state?.status === 'arrived';
+    followBar.hidden = !F.on && !F.error && !arrived;
     followBar.dataset.state = F.error ? 'error' : F.state?.status ?? 'waiting';
-    if (F.error) { followBar.append(h('span', { text: F.error }), h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm'], onClick: stopFollow }, 'بستن')); return; }
-    if (!F.on) return;
+    if (F.error) { followBar.append(h('span', { text: F.error }), h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm'], onClick: () => stopFollow() }, 'بستن')); return; }
+    if (!F.on && !arrived) return;
     const st = F.state;
-    const msg = !st || st.status === 'waiting' ? 'در انتظار موقعیت شما…'
+    const msg = F.on && F.weak && (!st || st.status === 'waiting') ? 'سیگنال موقعیت ضعیف است؛ در انتظار موقعیت…'
+      : !st || st.status === 'waiting' ? 'در انتظار موقعیت شما…'
       : st.status === 'arrived' ? 'به مقصد رسیدید.'
       : st.status === 'off_route' ? 'از مسیر خارج شدید.'
       : `${fixText(st.snap.remainingM)} تا مقصد`;
-    followBar.append(h('b', { text: msg }),
+    followBar.append(...[h('b', { text: msg }),
       st?.status === 'off_route' ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm'], onClick: reroute }, 'مسیر جدید') : null,
-      h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: stopFollow }, st?.status === 'arrived' ? 'بستن' : 'توقف'));
+      h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => stopFollow() }, st?.status === 'arrived' ? 'بستن' : 'توقف')].filter(Boolean));
   }
   function onFix(c) {
     if (!F.on || !Number.isFinite(c?.latitude) || !Number.isFinite(c?.longitude)) return;
-    F.error = '';
+    F.error = ''; F.weak = false;
     F.fixes.push({ lat: c.latitude, lon: c.longitude, accuracy: Number.isFinite(c.accuracy) ? c.accuracy : 0 }); F.fixes = F.fixes.slice(-5);
     F.state = followState(allPoints(), F.fixes);
+    // The camera follows the person, unless they moved the map in the last 12 seconds (then they are looking around).
+    const fix = F.fixes.at(-1);
+    if (Date.now() - (map.touchedAt?.() ?? 0) > 12_000) map.recenter(fix, F.fixes.length === 1 ? 16 : undefined, { animate: true });
     drawFollow(); map.redraw();
     if (F.state.status === 'arrived') stopFollow({ keep: true });
   }
@@ -453,16 +458,18 @@ export function createTripView(ctx) {
     const geo = typeof navigator !== 'undefined' ? navigator.geolocation : null;
     if (!geo?.watchPosition) { F.error = 'این دستگاه دنبال کردن موقعیت را پشتیبانی نمی کند.'; drawFollow(); return; }
     F.on = true; F.fixes = []; F.state = null; F.error = ''; map.stopPulse?.();
+    // Only a refusal ends following. «No fix» and timeouts are normal in tunnels and indoors: the watch keeps running,
+    // the bar says the signal is weak, and the next fix clears it.
     F.watch = geo.watchPosition(p => onFix(p.coords), e => {
-      F.on = false; F.watch = null;
-      F.error = e?.code === 1 ? 'دسترسی به موقعیت داده نشد؛ در تنظیمات اجازه بدهید.' : 'موقعیت شما در دسترس نیست.';
-      drawFollow(); map.redraw();
+      if (e?.code === 1) { stopFollow(); F.error = 'دسترسی به موقعیت داده نشد؛ در تنظیمات اجازه بدهید.'; drawFollow(); return; }
+      if (!F.on) return;
+      F.weak = true; drawFollow();
     }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
     drawFollow(); drawOut();
   }
   function stopFollow(opts = {}) {
     if (F.watch !== null) navigator.geolocation?.clearWatch?.(F.watch);
-    F.watch = null; F.on = false; F.error = '';
+    F.watch = null; F.on = false; F.error = ''; F.weak = false;
     if (!opts.keep) { F.fixes = []; F.state = null; }
     drawFollow(); map.redraw(); drawOut();
   }

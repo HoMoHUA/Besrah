@@ -1364,3 +1364,4 @@ bottom-sheet.tp-bsheet:not(:defined) { position: absolute; display: flex; flex-d
 .tp-follow[data-state="off_route"] { border-color: #d97706; }
 .tp-follow[data-state="arrived"] { border-color: var(--accent); }
 .tp-follow[data-state="error"] { border-color: #c0392b; }
+.view--trip .tp-follow { top: calc(8px + var(--safe-top, 0px) + var(--header-h, 64px) + 10px); inset-inline-end: 76px; }

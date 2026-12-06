@@ -307,7 +307,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     }
     const lines = routes?.() ?? [];
     if (lines.length) drawRoute(context, lines, world, x0, y0, color);
-    if (lines.length && live?.()) drawLive(context, lines, live(), world, x0, y0);
+    if (lines.length && live?.()) drawLive(context, lines, live(), world, x0, y0, color);
     const dots = [...(other ? [{ ...other, kind: 'previous' }] : []), ...(markers?.() ?? [])];
     for (const dot of dots) {
       if (!Number.isFinite(dot?.lat) || !Number.isFinite(dot?.lon)) continue;
@@ -375,7 +375,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
    * Following a trip: the part already travelled is greyed, a glow rests just ahead of the person and breathes while they
    * move, and their own position is a blue dot with its accuracy ring. Position comes from the device only.
    */
-  function drawLive(ctx, lines, fix, world, x0, y0) {
+  function drawLive(ctx, lines, fix, world, x0, y0, color) {
     if (!Number.isFinite(fix?.lat) || !Number.isFinite(fix?.lon)) return;
     const geo = lines.flatMap(l => l.points);
     const snap = snapToRoute(geo, fix);
@@ -477,9 +477,11 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     const r = canvas.getBoundingClientRect?.();
     return r ? { x: event.clientX - r.left - r.width / 2, y: event.clientY - r.top - r.height * focusY } : null;
   };
+  let touchedAt = 0;
   canvas.addEventListener('pointerdown', event => {
     if (pointers.size >= 2 || (event.button ?? 0) !== 0) return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, t: Date.now(), x0: event.clientX, y0: event.clientY });
+    touchedAt = Date.now();
     canvas.setPointerCapture?.(event.pointerId);
     target = zoom; anchor = null;   // a finger stops any zoom animation where it is
   });
@@ -565,6 +567,8 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       schedule();
     },
     redraw: schedule,
+    /** When a finger last touched the map (a follow camera waits a little after that, as in other map apps). */
+    touchedAt: () => touchedAt,
     stopPulse: () => { routeUntil = 0; },
     pulseRoute,
     fit: fitPoints,
