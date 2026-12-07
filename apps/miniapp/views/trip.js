@@ -1033,12 +1033,13 @@ export function createTripView(ctx) {
     if (pts.length > 1) map.fit(pts, F.on ? undefined : { pad: 64, reserve: 96 });
     map.pulseRoute();
   }
+  // The point being chosen is the pin itself: its earlier choice is not drawn as a second marker beside it.
   const map = createMapPicker({
     inline: true, label: 'نقطه', zoom: TRIP_ZOOM.open, focusY: PIN_Y, onLocate: () => locateOnMap(),
     // Metro stations (M) and every bus stop, tappable: the station's board or the stop's live arrivals open over the map.
     transit: { busStops: true, stations: () => ctx.state?.get?.().stations ?? [], onStation: st => (actions?.stationSheet ?? actions?.openStation)?.(st.name), onBusStop: openBusStop },
     // while navigating only the destination is marked; the person's own dot is the start (as in other map apps)
-    markers: () => [S.rideSearch && { ...S.rideSearch, kind: 'radar' }, !F.on && S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }, ...(S.snappDriver ? [] : (S.snappNearby?.cars ?? []).map(c => ({ ...c, kind: 'car', brand: 'snapp' }))), ...(S.snappDriver ? [] : (S.tapsiNearby?.cars ?? []).slice(0, 25).map(c => ({ ...c, kind: 'car', brand: 'tapsi' }))), ...bestMarks()].flat().filter(Boolean),
+    markers: () => [S.rideSearch && { ...S.rideSearch, kind: 'radar' }, !F.on && S.step !== 'from' && S.from && { ...S.from, kind: 'from' }, S.step !== 'to' && S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }, ...(S.snappDriver ? [] : (S.snappNearby?.cars ?? []).map(c => ({ ...c, kind: 'car', brand: 'snapp' }))), ...(S.snappDriver ? [] : (S.tapsiNearby?.cars ?? []).slice(0, 25).map(c => ({ ...c, kind: 'car', brand: 'tapsi' }))), ...bestMarks()].flat().filter(Boolean),
     routes: () => routeLines(),
     live: () => (F.on || F.state?.status === 'arrived' ? (F.fixes.length ? { ...F.fixes.at(-1), heading: headingOf(F.fixes) } : null) : null),
     onInteract: () => { S.touched = true; if (F.on) queueMicrotask(drawNav); },

@@ -639,3 +639,9 @@ test('re-entering the page that kept its step marks the new history entry with i
   assert.equal(h.stack.at(-1), null);
   h.view.onHide?.();
 });
+
+test('a long address wraps inside the summary card (two lines at most) and the card keeps to the screen width', async () => {
+  const css = (await import('node:fs')).readFileSync(new URL('./app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.view--trip \.tp-summary \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(css, /\.view--trip \.tp-summary__row \.tp-chosen \{[^}]*-webkit-line-clamp: 2/);
+});
