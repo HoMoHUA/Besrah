@@ -1876,3 +1876,10 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .tp-live span { flex: 1; min-width: 0; }
 .tp-live b { font: 800 13px/1 var(--font-sans); padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, .22); }
 .tp-live__dot { width: 10px; height: 10px; border-radius: 50%; background: #fff; animation: rst-beat 1.2s ease-in-out infinite; }
+
+/* A long address wraps (two lines at most) inside the summary card instead of pushing the card wider than the screen. */
+.view--trip .tp-summary { grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; box-sizing: border-box; }
+.view--trip .tp-summary__row { min-width: 0; flex-wrap: wrap; }
+.view--trip .tp-summary__row .tp-chosen { flex: 1 1 140px; min-width: 0; white-space: normal; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; line-height: 1.6; }
+.view--trip .tp-summary__row .tp-chosen > span { white-space: normal; }
+.view--trip .tp-summary__row .cm-btn { flex: none; }
