@@ -1867,3 +1867,4 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .rst-plate__main { display: flex; align-items: center; gap: 6px; direction: ltr; unicode-bidi: isolate; }
 /* Both ends chosen: no pin over the map, only the route seen from afar with its two end dots (as in Tapsi). */
 .view--trip .tp-map[data-step="done"] .tp-map__pin, .view--trip .tp-map[data-step="done"] .tp-map__shadow { display: none; }
+.view--trip .tp-submit.is-done { display: none; }
