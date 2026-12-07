@@ -261,12 +261,17 @@ test('cards say why each option is shown, the order of steps, how much is assume
   await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
   const out = text(view);
   assert.match(out, /زودترین رسیدن/); assert.match(out, /گزینهٔ دیگر: روش دیگر/);
-  assert.match(out, /پیاده ۳۲ دقیقه ← مترو خط ۱ ۱۰ دقیقه ← پیاده ۱ دقیقه/);
+  // one chip per main movement, in order (the arrows are drawn between chips; the whole chain is the strip's label)
+  assert.match(out, /پیاده ۳۲ دقیقهمترو خط ۱ ۱۰ دقیقهپیاده ۱ دقیقه/);
+  assert.equal(findAll(view.el, n => n.className?.includes?.('tp-chain') && n.getAttribute?.('aria-label') === 'پیاده ۳۲ دقیقه ← مترو خط ۱ ۱۰ دقیقه ← پیاده ۱ دقیقه').length, 1);
+  // every step on its own line with its start time: leave 16:54, the walk, the station entry, then the train's own times
+  assert.match(out, /پیاده از مبدأ تا ایستگاه شریعتی۳۲ دقیقه · ۲٫۴ کیلومتر۱۶:۵۴/);
+  assert.match(out, /سوار شدن: شریعتی، ساعت ۱۷:۳۰پیاده شدن: غدیر، ساعت ۱۷:۴۰/);
   assert.match(out, /منشأ زمان کل: .*اندازه گیری مسیریاب، .*مدل برنامهٔ قطار، ۵ دقیقه فرض/);
   assert.match(out, /۹ دقیقه دیرتر از گزینهٔ اول می رسد/);
 });
 
-test('every metro option offers its boarding station board; a car option says it is not a taxi time or fare', async t => {
+test('every metro option offers its boarding station board; a car option is the private car: no fare, its own mark', async t => {
   const opened = [];
   installFoodDom(t, {});
   const car = { id: 'car', kind: 'car', title: 'با خودرو', choice: 'other_mode', leaveAt: '16:54', leaveEpoch: 1, arriveAt: '17:50', arriveEpoch: 542, totalS: 3360,
@@ -278,7 +283,8 @@ test('every metro option offers its boarding station board; a car option says it
   await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
   await button(view.el, 'تابلوی حرکت ایستگاه شریعتی').dispatch('click');
   assert.deepEqual(opened, ['شریعتی']);
-  assert.match(text(view), /زمان رسیدن تاکسی اینترنتی و کرایه نامعلوم است/);
+  assert.match(text(view), /کرایه ندارد \(خودروی شخصی/); assert.match(text(view), /با خودروی شخصی/);
+  assert.ok(findAll(view.el, n => n.className?.includes?.('ride-mark--car')).length >= 1);
   assert.equal(findAll(view.el, n => n.tagName === 'button' && /تابلوی حرکت/.test(n.textContent)).length, 1);
 });
 

@@ -46,7 +46,10 @@ test('price block: Tapsi cars and motorbike with prices, the verdict, the open b
   assert.match(text, /ارزان‌ترین ماشین الان:.*تپسی باهمسفر ۶۲٬۰۰۰ تومان/);
   // Snapp's own service name already says «اسنپ»: it is not doubled
   assert.match(tapsiPriceBlock({ services: [T('STANDARD', 'تپسی عادی', 99000)] }, { snapp }).textContent, /ارزان‌ترین ماشین الان: اسنپ ۷۵٬۰۰۰ تومان/);
-  assert.match(text, /در «پیشنهاد قیمت» تپسی تا ۱۱۶٬۰۰۰ تومان/);
+  assert.match(text, /تپسی عادی۸۹٬۰۰۰ تومانپایان سفر: ۱۵:۵۹پیشنهاد قیمت: تا ۱۱۶٬۰۰۰ تومان/);
+  // a service without a price range in the preview: Tapsi gives its offer only once the request is live
+  assert.match(text, /باهمسفر۶۲٬۰۰۰ تومانتا ۱۵ دقیقه صبر کنیدپیشنهاد قیمت: بعد از ثبت درخواست، در خود تپسی/);
+  assert.match(text, /فقط وقتی درخواست فعال است/);
   assert.match(text, /دریافت ۱۶:۰۰/);
   assert.doesNotMatch(text, /حساب اسنپ را در پروفایل وصل کنید/);
   const open = findAll(block, n => n.tagName === 'button' && /باز کردن در تپسی/.test(n.textContent))[0];

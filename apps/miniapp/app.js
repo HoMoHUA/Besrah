@@ -112,6 +112,13 @@ function openStation(name) {
   if (state.get().view !== 'metro' && state.get().view !== 'favourites') go('metro');
   stationSheet.show(name);
 }
+// A station tapped on the trip page's map: its board opens over the map, without leaving the page.
+function stationSheetHere(name) {
+  const station = state.get().stations.find(s => s.name === name);
+  if (!station) return;
+  if (!isSupported(station)) return unsupported(station);
+  stationSheet.show(name);
+}
 function openRoadmap() {
   const content = h('div', { class: 'station roadmap' },
     h('div', { class: 'station__head' },
@@ -258,7 +265,7 @@ const reload = () => loadStations();
 const combinedOrder = () => { const { order, order2 } = state.get(); return [...order, ...order2.filter(n => !order.includes(n))]; };
 
 const actions = {
-  go, swap, back: onBack, openStation, locate, openRoadmap, reload, unsupported, setTheme,
+  go, swap, back: onBack, openStation, stationSheet: stationSheetHere, locate, openRoadmap, reload, unsupported, setTheme,
   locateStation: locate,
   async metroModeChanged(active) {
     // Unified quick actions need station identity, not two extra summary boards.

@@ -3,6 +3,7 @@
 // Telegram they pass through this app's server to Snapp and are not stored or logged there. The session comes back and
 // stays on this device (store.setSnappSession) and is used only to ask Snapp for ride prices. «قطع اتصال» removes it.
 import { h } from './dom.js';
+import { brandMark, openRideApp } from './ride-brand.js';
 import { fa } from '../format.js';
 import { keepFocus, otpDigits, otpField, phoneDigits } from './otp.js';
 import { RIDE_DONE, cancelStep } from '../snapp-device.js';
@@ -117,8 +118,8 @@ export function snappPriceBlock(data, { faTime, onFind, search, onRequest, onSho
   const items = (data?.services ?? []).filter(s => s.enabled && Number.isInteger(s.priceToman)).slice(0, 4);
   if (!items.length) return null;
   const when = faTime ? faTime(data.retrievedAt) : '';
-  return h('section', { class: 'cm-card snapp-price', 'aria-label': 'قیمت لحظه‌ای اسنپ' },
-    h('h3', { class: 'snapp-price__title', text: 'قیمت لحظه‌ای اسنپ' }),
+  return h('section', { class: ['cm-card', 'snapp-price', 'ride-card', 'ride-card--snapp'], 'aria-label': 'قیمت لحظه‌ای اسنپ' },
+    h('header', { class: 'ride-head' }, brandMark('snapp'), h('h3', { class: 'snapp-price__title', text: 'قیمت لحظه‌ای اسنپ' })),
     h('ul', { class: 'snapp-price__list' }, items.map(s => h('li', null,
       h('span', { class: 'snapp-price__name', text: s.name }),
       h('b', { class: 'snapp-price__toman', text: `${s.priceToman.toLocaleString('fa-IR')} تومان` }),
@@ -189,7 +190,6 @@ export function snappSearchPart(search, { onFind, onRequest, onShow, onMore } = 
     moreBtn(r, ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm', 'snapp-best__more']));
 }
 
-const SNAPP_WEB = 'https://app.snapp.taxi/';
 
 /** What the ride's state means to the person, in Snapp's order. */
 export const RIDE_LABEL = {
@@ -312,7 +312,7 @@ export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Dat
   return { el, start() { stopped = false; if (timer === null) tick(); }, stop, get last() { return last; } };
 }
 
-export function createSnappRequest({ api, store, service, from, to, fromName, toName, onClose, onDriverLocation = null }) {
+export function createSnappRequest({ api, store, service, from, to, fromName, toName, onClose, onDriverLocation = null, together = false }) {
   const message = h('p', { class: 'tp-status', role: 'status' });
   // Snapp's price slider: fewer or more toman than the suggested price; the chosen step goes with the request.
   const flexiBox = h('div', { class: 'snapp-flexi', hidden: true });
@@ -397,10 +397,11 @@ export function createSnappRequest({ api, store, service, from, to, fromName, to
     h('header', { class: 'tp-map__head' },
       h('h2', { id: 'snapp-request-title', text: `درخواست ${service.name}` }),
       h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', onClick: onClose }, 'بستن')),
+    together ? h('p', { class: 'ride-together', role: 'note', text: 'تپسی هم با همین مبدأ و مقصد باز شد؛ آنجا هم «درخواست» را بزنید. هر کدام زودتر راننده پیدا کرد، دیگری را لغو کنید: تپسی را در خود تپسی، اسنپ را همین‌جا با «لغو سفر».' }) : null,
     h('p', { text: `مبدأ: ${fromName || 'نقطهٔ انتخابی'} (${pointLabel(from)})` }),
     h('p', { text: `مقصد: ${toName || 'نقطهٔ انتخابی'} (${pointLabel(to)})` }),
     flexiBox, message, trackerSlot, h('div', { class: 'fd-actions' }, confirm,
-      h('a', { class: 'cm-btn cm-btn--ghost', href: SNAPP_WEB, target: '_blank', rel: 'noopener noreferrer' }, 'ادامه در اسنپ')));
+      h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => openRideApp('snapp', { from, to, label: toName || '' }) }, 'ادامه در اسنپ')));
   return { el, quote, close() { closed = true; controller.abort(); tracker?.stop(); } };
 }
 

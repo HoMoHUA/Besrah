@@ -31,7 +31,28 @@ final class NativeBridge {
     }
 
     @JavascriptInterface
-    public int version() { return 7; }   // 4: ride status and cancel; 5: Snapp map search, saved places, cancel heads-up, driver rating and live position; 6: cars around the pickup; 7: account summary, ride history, super-app search
+    public int version() { return 8; }   // 8: open Snapp or Tapsi with a destination (geo intent, as Telegram's «باز کردن با…»); 4: ride status and cancel; 5: Snapp map search, saved places, cancel heads-up, driver rating and live position; 6: cars around the pickup; 7: account summary, ride history, super-app search
+
+    /**
+     * Opens the Snapp (provider "snapp") or Tapsi ("tapsi") app on a point, with the same geo: intent Telegram sends for a shared
+     * location: the app takes the point as the trip's destination. Tries the store builds in order; false when none is installed.
+     */
+    @JavascriptInterface
+    public boolean openRideApp(String provider, double lat, double lon, String label) {
+        if (!fromOurPage() || !(lat >= 24 && lat <= 40.5 && lon >= 43 && lon <= 64)) return false;
+        String[] packages = "snapp".equals(provider) ? new String[] { "cab.snapp.passenger", "cab.snapp.passenger.play" }
+            : "tapsi".equals(provider) ? new String[] { "taxi.tap30.passenger" } : new String[0];
+        String point = String.format(java.util.Locale.US, "%.6f,%.6f", lat, lon);
+        String name = label == null ? "" : label.replaceAll("[()\\n\\r]", " ").trim();
+        if (name.length() > 60) name = name.substring(0, 60);
+        Uri geo = Uri.parse("geo:" + point + "?q=" + Uri.encode(point + (name.isEmpty() ? "" : "(" + name + ")")));
+        for (String pkg : packages) {
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW, geo).setPackage(pkg)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { activity.startActivity(intent); return true; } catch (android.content.ActivityNotFoundException ignored) { }
+        }
+        return false;
+    }
 
     @JavascriptInterface
     public boolean liveNotifications() { return TripNotifier.liveCapsuleEnabled(activity); }

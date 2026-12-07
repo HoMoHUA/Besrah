@@ -23,7 +23,7 @@ export type Leg =
   | { type: 'walk'; from: string; to: string; durationS: number | null; distanceM: number | null; /** `estimate`: a short change between stops, straight line × 1.3 at 4.5 km/h, not routed. */ basis: 'routed' | 'unknown' | 'estimate'; straightLineM: number; path?: string; steps?: RouteStep[] }
   | { type: 'station_access' | 'station_egress'; durationS: number; basis: 'assumption' }
   | { type: 'metro'; line: 1 | 2; service: 'A' | 'B' | null; toward: string; from: string; to: string; departAt: string; arriveAt: string; durationS: number; basis: 'model'; confidence: string; eventId: string | null; /** Boarding and alighting stations, as an encoded line (not the track). */ path?: string }
-  | { type: 'bus'; line: string; toward: string; from: string; to: string; stops: number; /** Live wait at the boarding stop from the municipal system, or null when it reported none. */ waitS: number | null; durationS: number; basis: 'assumption'; path?: string;
+  | { type: 'bus'; line: string; toward: string; from: string; to: string; stops: number; /** Additive (2026-12-07): the municipal number of the boarding stop (its live arrivals), when known. */ station?: number | null; /** Live wait at the boarding stop from the municipal system, or null when it reported none. */ waitS: number | null; durationS: number; basis: 'assumption'; path?: string;
       /** Additive (2026-12-06): the wait once you are at the stop, and where it comes from: the live report, the bus after a missed one
        *  (live + typical headway), or the city-average estimate when nothing is reported. */ waitAtStopS?: number; waitBasis?: 'live' | 'next_estimate' | 'estimate' }
   | { type: 'car'; durationS: number; distanceM: number; basis: 'routed'; traffic: 'provider_traffic'; path?: string; steps?: RouteStep[] };
@@ -349,7 +349,7 @@ export function busWait(liveS: number | null, reachS: number): { atStopS: number
   return { atStopS: Math.max(60, liveS + BUS_HEADWAY_ESTIMATE_S - reachS), basis: 'next_estimate' };
 }
 function busLeg(b: Omit<BusProposal, 'waitState'>, rideS: number, w: ReturnType<typeof busWait>): Leg {
-  return { type: 'bus', line: b.ref, toward: b.toward, from: b.board.name, to: b.alight.name, stops: b.stops, waitS: b.waitS, durationS: rideS, basis: 'assumption', waitAtStopS: w.atStopS, waitBasis: w.basis, ...(b.path ? { path: b.path } : {}) };
+  return { type: 'bus', line: b.ref, toward: b.toward, from: b.board.name, to: b.alight.name, stops: b.stops, station: b.board.station ?? null, waitS: b.waitS, durationS: rideS, basis: 'assumption', waitAtStopS: w.atStopS, waitBasis: w.basis, ...(b.path ? { path: b.path } : {}) };
 }
 function busNotes(basis: 'live' | 'next_estimate' | 'estimate', peak: number): string[] {
   const notes = ['زمان سواری اتوبوس تخمینی است: مسافت خط با سرعت حرکت شهری به اضافهٔ حدود ۲۷ ثانیه توقف در هر ایستگاه.'];

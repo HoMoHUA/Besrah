@@ -102,4 +102,24 @@ describe('official stops (private file, POST search)', () => {
     expect((await bare.inject({ method: 'POST', url: '/app/api/bus/stops', payload: '{"q":"شهدا"}', headers: { 'content-type': 'application/json' } })).statusCode).toBe(503);
     await bare.close();
   });
+  it('GET /app/api/bus/stops/tile/13/x/y gives the stops inside that map tile (number, name, point), cacheable', async () => {
+    const { stopsInTile } = await import('../../src/bus/eta.js');
+    // z13 tile of Shohada square (36.299, 59.6055): x = floor((59.6055+180)/360*8192), y from the mercator formula
+    const x = Math.floor(((59.6055 + 180) / 360) * 8192), lat = 36.299 * Math.PI / 180;
+    const y = Math.floor((1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2 * 8192);
+    const stops = [{ number: 1001, name: 'میدان شهدا', lat: 36.299, lon: 59.6055 }, { number: 17, name: 'وکیل‌آباد', lat: 36.346, lon: 59.442 }];
+    expect(stopsInTile(stops, x, y).map(s => s.number)).toEqual([1001]);
+    const app = buildServer({ busStops: () => stops });
+    const ok = await app.inject({ method: 'GET', url: `/app/api/bus/stops/tile/13/${x}/${y}` });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.headers['cache-control']).toBe('public, max-age=3600');
+    expect(ok.json()).toEqual({ schemaVersion: 1, source: 'mashhad_geoportal', s: [[1001, 'میدان شهدا', 36.299, 59.6055]] });
+    expect((await app.inject({ method: 'GET', url: `/app/api/bus/stops/tile/13/${x}/${y + 50}` })).json().s).toEqual([]);
+    expect((await app.inject({ method: 'GET', url: '/app/api/bus/stops/tile/13/99999/1' })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: '/app/api/bus/stops/tile/13/a/1' })).statusCode).toBe(400);
+    await app.close();
+    const bare = buildServer({ busStops: () => null });
+    expect((await bare.inject({ method: 'GET', url: `/app/api/bus/stops/tile/13/${x}/${y}` })).statusCode).toBe(503);
+    await bare.close();
+  });
 });

@@ -130,6 +130,16 @@ export function searchOfficialStops(stops: readonly OfficialStop[], q: string, l
   return [...starts, ...contains].slice(0, limit);
 }
 
+/** Official stops inside the z13 web-mercator tile x/y. */
+export function stopsInTile(stops: readonly OfficialStop[], x: number, y: number, z = 13): OfficialStop[] {
+  const n = 2 ** z;
+  const lon0 = (x / n) * 360 - 180, lon1 = ((x + 1) / n) * 360 - 180;
+  const lat = (t: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * t) / n))) * 180) / Math.PI;
+  const lat1 = lat(y), lat0 = lat(y + 1);
+  // «ایستگاه مجازی» entries are the operator's virtual timing points, not places a bus stops for riders.
+  return stops.filter(s => s.lon >= lon0 && s.lon < lon1 && s.lat > lat0 && s.lat <= lat1 && !/مجازی/.test(s.name));
+}
+
 export function registerBusEta(app: FastifyInstance, opts: { eta?: BusEta; limiterClock?: () => number; stops?: () => readonly OfficialStop[] | null; points?: () => ReadonlyMap<number, readonly StopPoint[]> | null } = {}) {
   const eta = opts.eta ?? createBusEta();
   const limiter = createWindowLimiter(30, 60_000, opts.limiterClock ?? Date.now);
@@ -150,6 +160,27 @@ export function registerBusEta(app: FastifyInstance, opts: { eta?: BusEta; limit
     const list = stopList();
     if (!list) return reply.code(503).send({ error: 'stops_unavailable' });
     return { schemaVersion: 1, source: BUS_ETA_SOURCE, stops: searchOfficialStops(list, b.q).map(s => ({ number: s.number, name: s.name })) };
+  });
+
+  // Every official stop inside one z13 map tile, so the map can draw the stops and open a stop's live arrivals on a tap.
+  // Static per deployment (the list is loaded once): cacheable for an hour. Stop numbers and names are public data.
+  const tileLimiter = createWindowLimiter(600, 60_000, opts.limiterClock ?? Date.now);
+  const tiles = new Map<string, unknown>();
+  app.get<{ Params: { x: string; y: string } }>('/app/api/bus/stops/tile/13/:x/:y', async (req, reply) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    if (!tileLimiter.allow(clientKey(req))) return reply.code(429).header('Retry-After', '10').send({ error: 'rate_limited' });
+    const x = Number(req.params.x), y = Number(req.params.y);
+    if (!/^\d{1,4}$/.test(req.params.x) || !/^\d{1,4}$/.test(req.params.y) || x >= 8192 || y >= 8192) return reply.code(400).send({ error: 'bad_tile' });
+    const list = stopList();
+    if (!list) return reply.code(503).header('Cache-Control', 'no-store').send({ error: 'stops_unavailable' });
+    const key = `${x}/${y}`;
+    let body = tiles.get(key);
+    if (!body) {
+      body = { schemaVersion: 1, source: BUS_ETA_SOURCE, s: stopsInTile(list, x, y).map(s => [s.number, s.name, s.lat, s.lon]) };
+      tiles.set(key, body); if (tiles.size > 2000) tiles.delete(tiles.keys().next().value!);
+    }
+    reply.header('Cache-Control', 'public, max-age=3600');
+    return body;
   });
 
   // The official station behind every stop of one guide variant (stop-match.ts), so a stop opened from a line can show
