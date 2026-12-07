@@ -138,7 +138,7 @@ test('trip: the same trip asks Snapp too; a rotated session replaces the stored 
   assert.match(text(view.el), /با حساب اسنپ شما/);
   assert.deepEqual(store.snappSession(), rotated);
   mode = 'expired';
-  await search.dispatch('click'); await flushView(); await flushView();
+  await selects[1].dispatch('change', '1:شریعتی'); await flushView(); await flushView();   // choosing again asks again
   assert.equal(store.snappSession(), null);
   assert.match(text(view.el), /اتصال حساب اسنپ منقضی شد/);
 });
