@@ -490,17 +490,22 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     if (lines.length && live?.()) drawLive(context, lines, live(), world, x0, y0, color);
     drawTransit(context, tileZoom === 13 ? [...visible].filter(k => k.startsWith('13/')) : [], world, x0, y0, width, height, occupied, style, color);
     const dots = [...(other ? [{ ...other, kind: 'previous' }] : []), ...(markers?.() ?? [])];
+    // A radar (a ride being sought) is drawn first, under the pins, and keeps the map animating while it is there.
+    dots.sort((a, b) => (b?.kind === 'radar') - (a?.kind === 'radar'));
+    let radarOn = false;
     const scanDots = [];
     for (const dot of dots) {
       if (!Number.isFinite(dot?.lat) || !Number.isFinite(dot?.lon)) continue;
       const point = projectMapPoint(dot);
       if (dot.kind === 'car') { drawCar(context, point.x * world - x0, point.y * world - y0, dot, color); continue; }
+      if (dot.kind === 'radar') { drawRadar(context, point.x * world - x0, point.y * world - y0, dot, color); radarOn = true; continue; }
       if (dot.kind === 'scan') { scanDots.push([dot, point.x * world - x0, point.y * world - y0]); continue; }
       if (dot.kind === 'driver') { drawDriver(context, point.x * world - x0, point.y * world - y0, dot.bearing, color); continue; }
       const fill = color(dot.kind === 'from' ? '--map-from' : dot.kind === 'to' ? '--map-to' : dot.kind === 'alt' ? '--map-alt' : '--map-previous');
       if (dot.kind === 'from' || dot.kind === 'to') drawEnd(context, point.x * world - x0, point.y * world - y0, dot.kind, fill, color('--surface') || '#fff', style.fontFamily);
       else { context.beginPath(); context.arc(point.x * world - x0, point.y * world - y0, 7, 0, Math.PI * 2); context.fillStyle = fill; context.fill(); context.stroke(); }
     }
+    if (radarOn && active) requestAnimationFrame(schedule);
     // The points «کمترین قیمت ممکن» prices, over everything else: the best last so it is never covered.
     scanDots.sort((a, b) => (a[0].tone === 'best') - (b[0].tone === 'best'));
     for (const [dot, x, y] of scanDots) drawScan(context, x, y, dot, color, style.fontFamily);
@@ -569,6 +574,19 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   }
 
   /** A free car around the pickup: a small dot with a short pointer for its heading (the person's own driver is drawn larger). */
+  /** Rings spreading from the pickup in the provider's colour while a driver is sought (as ride apps do). */
+  function drawRadar(ctx, x, y, { brand }, color) {
+    const fill = brand === 'tapsi' ? color('--brand-tapsi') || '#f05623' : brand === 'snapp' ? color('--brand-snapp') || '#06c167' : color('--accent') || '#0e8a86';
+    const t = (performance.now() % 2400) / 2400;
+    ctx.save();
+    for (let k = 0; k < 3; k++) {
+      const f = (t + k / 3) % 1, r = 14 + f * 110;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.globalAlpha = (1 - f) * 0.28; ctx.fillStyle = fill; ctx.fill();
+      ctx.globalAlpha = (1 - f) * 0.7; ctx.lineWidth = 1.5; ctx.strokeStyle = fill; ctx.stroke();
+    }
+    ctx.restore();
+  }
   /** A free car (or motorbike) seen from above, turned to its heading, in its provider's colour (Snapp green, Tapsi orange). */
   function drawCar(ctx, x, y, { bearing, brand, vehicle }, color) {
     const fill = (brand === 'tapsi' ? color('--brand-tapsi') || '#f05623' : brand === 'snapp' ? color('--brand-snapp') || '#06c167' : '') || color('--map-car') || '#7a8a8a';

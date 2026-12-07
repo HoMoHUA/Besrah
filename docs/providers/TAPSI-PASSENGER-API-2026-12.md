@@ -209,3 +209,10 @@ START sends no PKCE challenge, so the code exchange is sent without a verifier:
 `POST arapi…/v2.1/user/sso/token` form `grant_type=authorization_code, code, redirect_uri=https://app.tapsi.cab,
 client_id=tapsi.cab.passenger, device_info` → the two tokens as `Set-Cookie`, as at refresh. The first real sign-in in
 Besrah will confirm it; if Tapsi refuses the exchange the card says «تپسی الان پاسخ نداد» and nothing is stored.
+
+## Map pin address and nearby cars — in use since 2026-12-08
+
+- `POST /app/api/tapsi/address {at:{lat,lon}, kind?: 'origin'|'destination'}` → `{address}`: Tapsi's `v2/location/origin|destination` read with the shared (owner's) session, `shortAddress` only, at most 140 characters. Cached a day per ~11 m cell (`toFixed(4)`); 60/min per client, 240/min over all; `503 no_shared_session` when the shared session is missing. Answers in about 280 ms nationwide. The trip map shows it under the pin («کجا هستید؟» / «به کجا می‌روید؟») instead of coordinates.
+- `POST /app/api/tapsi/nearby {at, session?}` → `{cars:[{lat,lon,bearing,vehicle:'car'|'moto'}], count, nearestM}`: `v2/location/drivers`, free vehicles only, no driver ids, nearest 40. A person's own session when linked (rotated session returned), else the shared one with a 20 s cache per ~110 m cell; 30/min per client. Drawn on the map in Tapsi's orange next to Snapp's green cars.
+- A ride's driver now also carries `plateParts {first, letter, second, province, moto}` (drawn as an Iranian plate) and `photo` (`profile.pictureUrl`, only from a `tapsi` host).
+- nginx: `location = /api/tapsi/nearby` and `/api/tapsi/address`, POST only, `besrah_api` zone, no logs (deploy/nginx-besrah-snapp.conf).

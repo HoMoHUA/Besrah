@@ -3,7 +3,9 @@
 // While Tapsi is still looking for a driver the request is withdrawn for free; after a driver took it Tapsi's own reasons
 // are asked first and its warning (a fee may apply) is shown before the second tap. Sessions stay on this device only.
 import { h } from './dom.js';
-import { brandMark, openRideApp } from './ride-brand.js';
+import { priceSteps } from './price-steps.js';
+import { brandMark, openRideApp, routeLine } from './ride-brand.js';
+import { searchingView, driverCard } from './ride-status.js';
 import { fa } from '../format.js';
 import { keepFocus, otpDigits, otpField, phoneDigits } from './otp.js';
 
@@ -111,35 +113,33 @@ const POLL_MAX_MS = 20 * 60 * 1000;
  */
 export function tapsiTracker({ api, store, ride, pollMs = TAPSI_POLL_MS, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, onPhase = null, onDriverLocation = null }) {
   const title = h('p', { class: 'snapp-ride__state', role: 'status', 'aria-live': 'polite' }, TAPSI_LABEL.searching);
-  const elapsed = h('small', { class: 'snapp-ride__time' });
+  const visual = h('div', { class: 'rst-slot' });
   const info = h('p', { class: 'fd-note' });
-  const driver = h('div', { class: 'tapsi-ride__driver', hidden: true });
+  let searching = null;
   const warn = h('p', { class: 'snapp-ride__warn', role: 'alert', hidden: true });
   const reasons = h('div', { class: 'tapsi-ride__reasons', hidden: true });
   const keep = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], hidden: true }, 'سفر بماند');
   const cancel = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'] }, 'لغو درخواست');
-  const el = h('section', { class: ['snapp-ride', 'tapsi-ride', 'cm-card'], 'aria-label': 'وضعیت سفر تپسی' }, title, elapsed, info, driver, warn, reasons, h('div', { class: 'fd-actions' }, cancel, keep));
+  const el = h('section', { class: ['snapp-ride', 'tapsi-ride'], 'aria-label': 'وضعیت سفر تپسی' }, title, visual, info, warn, reasons, h('div', { class: ['fd-actions', 'rst-actions'] }, cancel, keep));
   const started = now();
   let last = { rideId: ride.rideId, batchId: ride.batchId ?? null, phase: ride.phase ?? 'searching', statusText: ride.statusText ?? null, priceToman: ride.priceToman ?? null, driver: null };
   let timer = null, stopped = false, busy = false, confirming = false, chosen = null;
-  const mmss = ms => { const t = Math.max(0, Math.round(ms / 1000)); return fa(`${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`); };
   const session = () => store?.tapsiSession?.();
   const keepSession = r => { if (r?.session) store.setTapsiSession(r.session); };
 
   function draw() {
     const p = last.phase;
     title.textContent = TAPSI_LABEL[p] ?? TAPSI_LABEL.unknown;
-    elapsed.textContent = p === 'searching' ? `زمان جست‌وجو: ${mmss(now() - started)}` : '';
-    info.textContent = [last.statusText && p !== 'searching' ? last.statusText : null, Number.isInteger(last.priceToman) ? `مبلغ سفر: ${toman(last.priceToman)} (نقدی)` : null].filter(Boolean).join(' · ');
-    const d = last.driver;
-    driver.hidden = !d;
-    if (d) {
-      driver.replaceChildren(
-        h('b', { text: d.name ? `راننده: ${d.name}` : 'راننده' }),
-        d.vehicle ? h('span', { text: `خودرو: ${d.vehicle}` }) : null,
-        d.plate ? h('bdi', { class: 'tapsi-ride__plate', text: `پلاک: ${d.plate}` }) : null,
-        Number.isInteger(last.driverEtaMin) && p === 'accepted' ? h('span', { text: `رسیدن راننده حدود ${fa(last.driverEtaMin)} دقیقهٔ دیگر` }) : null,
-        d.phone ? h('a', { class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], href: `tel:${d.phone}` }, 'تماس با راننده') : null);
+    title.classList.toggle('rst-sr', p === 'searching' || p === 'accepted' || p === 'arrived');
+    if (p === 'searching') {
+      if (!searching) { searching = searchingView({ brand: 'tapsi', started, now }); visual.replaceChildren(searching.el); }
+      info.textContent = '';
+    } else {
+      searching?.stop(); searching = null;
+      const d = last.driver;
+      visual.replaceChildren(...(d && (p === 'accepted' || p === 'arrived' || p === 'boarded')
+        ? [driverCard({ brand: 'tapsi', driver: d, etaMin: p === 'accepted' ? last.driverEtaMin : null, priceToman: last.priceToman, status: last.statusText, arrived: p === 'arrived' })] : []));
+      info.textContent = d ? '' : [last.statusText, Number.isInteger(last.priceToman) ? `مبلغ سفر: ${toman(last.priceToman)} (نقدی)` : null].filter(Boolean).join(' · ');
     }
     const canCancel = p === 'searching' || p === 'accepted' || p === 'arrived';
     cancel.hidden = !canCancel;
@@ -207,7 +207,7 @@ export function tapsiTracker({ api, store, ride, pollMs = TAPSI_POLL_MS, now = (
     }
     await doCancel(chosen);
   });
-  function stop() { stopped = true; if (timer !== null) clearTimer(timer); timer = null; onDriverLocation?.(null); }
+  function stop() { stopped = true; searching?.stop(); searching = null; if (timer !== null) clearTimer(timer); timer = null; onDriverLocation?.(null); }
   draw();
   return {
     el, start() { stopped = false; if (timer === null) tick(); }, stop,
@@ -222,13 +222,13 @@ export function tapsiTracker({ api, store, ride, pollMs = TAPSI_POLL_MS, now = (
  * driver found sooner), then the request after an explicit confirm, and the tracker. `embedded` drops the sheet header and
  * the own confirm button (the «both at once» sheet sends both with one button).
  */
-export function createTapsiRequest({ api, store, service, from, to, fromName, toName, onClose = () => {}, onPhase = null, onDriverLocation = null, embedded = false }) {
+export function createTapsiRequest({ api, store, service, from, to, fromName, toName, onClose = () => {}, onPhase = null, onDriverLocation = null, embedded = false, step: firstStep = null, autoSend = false }) {
   const message = h('p', { class: 'tp-status', role: 'status' });
   const stepBox = h('div', { class: 'snapp-flexi', hidden: true });
   const trackerSlot = h('div', { class: 'snapp-ride-slot' });
-  let step = 0, quoted = null, quoteExpires = 0, closed = false, tracker = null, sending = false;
+  let step = Number.isInteger(firstStep) ? firstStep : 0, quoted = null, quoteExpires = 0, closed = false, tracker = null, sending = false;
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
-  const confirm = h('button', { type: 'button', class: ['cm-btn', 'ride-btn--tapsi'], disabled: true, onClick: () => send() }, 'تأیید و ارسال درخواست تپسی');
+  const confirm = h('button', { type: 'button', class: ['rpk__cta', 'rpk__cta--tapsi'], disabled: true, onClick: () => send() }, `درخواست ${service.name}`);
 
   async function quote() {
     confirm.disabled = true;
@@ -256,31 +256,12 @@ export function createTapsiRequest({ api, store, service, from, to, fromName, to
   }
   function drawSteps() {
     const prices = quoted?.stepPrices?.length ? quoted.stepPrices : [quoted.priceToman];
-    if (prices.length < 2) {
-      step = 0; stepBox.hidden = true; stepBox.replaceChildren();
-      message.textContent = `قیمت تپسی: ${toman(prices[0])}. «پیشنهاد قیمت» این سرویس در خود تپسی و هنگام جست‌وجوی راننده می‌آید.`;
-      return;
-    }
-    if (step >= prices.length) step = quoted.defaultStep ?? 0;
-    const price = h('b', { class: 'snapp-flexi__price' });
-    const hint = h('small', { class: 'snapp-flexi__hint' });
-    const range = h('input', { type: 'range', min: '0', max: String(prices.length - 1), step: '1', value: String(step), class: 'snapp-flexi__range', 'aria-label': 'پیشنهاد قیمت تپسی' });
-    const minus = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], 'aria-label': 'قیمت کمتر', onClick: () => move(step - 1) }, '−');
-    const plus = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], 'aria-label': 'قیمت بیشتر', onClick: () => move(step + 1) }, '+');
-    const show = () => {
-      range.value = String(step);
-      price.textContent = toman(prices[step]);
-      range.setAttribute('aria-valuetext', toman(prices[step]));
-      const d = prices[step] - prices[0];
-      hint.textContent = d > 0 ? `${toman(d)} بیشتر از قیمت پایه؛ تپسی زودتر راننده پیدا می‌کند.` : 'قیمت پایهٔ تپسی';
-      minus.disabled = step === 0; plus.disabled = step === prices.length - 1;
-    };
-    const move = n => { step = Math.min(prices.length - 1, Math.max(0, n)); show(); };
-    range.addEventListener('input', () => move(Number(range.value)));
-    stepBox.replaceChildren(h('div', { class: 'snapp-flexi__row' }, plus, price, minus), range, hint);
+    if (step >= prices.length || step < 0) step = quoted.defaultStep ?? 0;
+    if (prices.length < 2) { step = 0; stepBox.hidden = true; stepBox.replaceChildren(); message.textContent = `قیمت: ${toman(prices[0])}`; return; }
+    const sl = priceSteps({ prices, index: step, base: Math.min(prices.length - 1, quoted.defaultStep ?? 0), onChange: i => { step = i; message.textContent = `قیمت: ${toman(prices[i])}`; } });
+    stepBox.replaceChildren(sl.el);
     stepBox.hidden = false;
-    message.textContent = 'پیشنهاد قیمت تپسی: با نوار، مبلغ را بالا ببرید تا راننده زودتر پیدا شود؛ تپسی همین مبلغ را ثبت می‌کند.';
-    show();
+    message.textContent = `قیمت: ${toman(prices[step])}`;
   }
   /** Sends the request (after a fresh quote when the old one expired). Resolves true when Tapsi accepted the request. */
   async function send() {
@@ -294,7 +275,7 @@ export function createTapsiRequest({ api, store, service, from, to, fromName, to
       const r = await api.tapsiRequest(session, from, to, service.key, step);
       if (r.session) store.setTapsiSession(r.session);
       message.textContent = `درخواست در تپسی ثبت شد${r.code ? ` (کد سفر ${r.code})` : ''}.`;
-      stepBox.hidden = true; confirm.hidden = true;
+      stepBox.hidden = true; confirm.hidden = true; later.hidden = true;
       tracker = tapsiTracker({ api, store, ride: r, onPhase, onDriverLocation });
       trackerSlot.replaceChildren(tracker.el);
       tracker.start();
@@ -307,17 +288,16 @@ export function createTapsiRequest({ api, store, service, from, to, fromName, to
       return false;
     } finally { sending = false; }
   }
-  const pointLabel = ({ lat, lon }) => fa(`${lat.toFixed(5)}، ${lon.toFixed(5)}`);
+  const later = h('button', { type: 'button', class: 'tp-link rpk__later', onClick: () => openRideApp('tapsi', { from, to }) }, 'ادامه در اپ تپسی');
   const el = h('div', { class: embedded ? 'tapsi-request tapsi-request--embedded' : 'tp-map tapsi-request' },
     embedded ? h('header', { class: 'ride-head' }, brandMark('tapsi'), h('h3', { class: 'snapp-price__title', text: service.name }))
       : h('header', { class: 'tp-map__head' },
         h('h2', { id: 'tapsi-request-title', text: `درخواست ${service.name}` }),
         h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: onClose }, 'بستن')),
-    embedded ? null : h('p', { text: `مبدأ: ${fromName || 'نقطهٔ انتخابی'} (${pointLabel(from)})` }),
-    embedded ? null : h('p', { text: `مقصد: ${toName || 'نقطهٔ انتخابی'} (${pointLabel(to)})` }),
+    embedded ? null : routeLine(fromName, toName),
     stepBox, message, trackerSlot,
-    embedded ? null : h('div', { class: 'fd-actions' }, confirm,
-      h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => openRideApp('tapsi', { from, to }) }, 'ادامه در تپسی')));
+    embedded ? null : h('div', { class: 'rpk__bar rpk__bar--sheet' }, confirm), embedded ? null : later);
+  if (autoSend) queueMicrotask(async () => { if (await quote()) send(); });
   return {
     el, quote, send,
     get tracker() { return tracker; },
