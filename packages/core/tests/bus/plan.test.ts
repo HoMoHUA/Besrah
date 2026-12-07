@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createBusPlanner, proposeBus, sameLine, type BusVariant } from '../../src/bus/plan.js';
+import { BUS_WAIT_ESTIMATE_S, createBusPlanner, proposeBus, sameLine, type BusVariant } from '../../src/bus/plan.js';
 import { planTrip } from '../../src/trip/plan.js';
 import { decodePolyline } from '../../src/trip/polyline.js';
 import { optionFare } from '../../src/trip/fares.js';
@@ -23,10 +23,10 @@ describe('proposeBus', () => {
     // a destination a few hundred metres away is a walk, not a bus
     expect(proposeBus(ORIGIN, { lat: 36.3004, lon: 59.5 + 0.0067 * 1.2 }, [line('38')])).toEqual([]);
   });
-  it('keeps the best variant per line and at most three lines', () => {
+  it('keeps the best variant per line and at most five lines (several lines are offered as alternatives)', () => {
     const many = [line('38', 0), line('38', 1), line('2', 2), line('3', 3), line('4', 4)];
     const out = proposeBus(ORIGIN, DEST, many);
-    expect(new Set(out.map(p => p.ref)).size).toBe(out.length); expect(out.length).toBeLessThanOrEqual(3);
+    expect(new Set(out.map(p => p.ref)).size).toBe(out.length); expect(out.length).toBeLessThanOrEqual(5);
   });
   it('compares line numbers the way the municipal system writes them', () => { expect(sameLine('38/1', '38.1')).toBe(true); expect(sameLine('۳۸', '38')).toBe(true); expect(sameLine('38', '38.1')).toBe(false); expect(sameLine('', '')).toBe(false); });
 });
@@ -58,10 +58,17 @@ describe('planTrip with a bus', () => {
     expect(bus.arriveEpoch! - 1_800_000_000).toBeGreaterThanOrEqual(600 + (ride as { durationS: number }).durationS);
     expect(optionFare(bus.legs)).toMatchObject({ state: 'known', toman: 3000 });
   });
-  it('no reported wait: the bus is still offered but its arrival stays unknown, with a note that says so', async () => {
+  it('no reported wait: the bus gets an estimated wait (city average), labelled as an estimate, and an approximate arrival', async () => {
     const r = await run(null);
     const bus = r.options.find(o => o.kind === 'bus')!;
-    expect(bus).toBeTruthy(); expect(bus.arriveAt).toBeNull(); expect(bus.totalS).toBeNull();
-    expect(bus.notes.join(' ')).toMatch(/نامشخص/);
+    expect(bus).toBeTruthy(); expect(bus.arriveEpoch).not.toBeNull();
+    const ride = bus.legs.find(l => l.type === 'bus')!;
+    expect(ride).toMatchObject({ waitS: null, waitAtStopS: BUS_WAIT_ESTIMATE_S, waitBasis: 'estimate' });
+    expect(bus.notes.join(' ')).toMatch(/تخمین/);
+  });
+  it('a bus that passes before you reach the stop: the next one is estimated one headway later', async () => {
+    const r = await run(30);
+    const ride = r.options.find(o => o.kind === 'bus')!.legs.find(l => l.type === 'bus')!;
+    expect(ride).toMatchObject({ waitBasis: 'next_estimate' });
   });
 });

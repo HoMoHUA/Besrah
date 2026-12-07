@@ -801,6 +801,10 @@ a, button { text-decoration: none !important; }
 .tp-list { display: grid; gap: 6px; }
 .tp-place { display: grid; gap: 2px; text-align: start; min-height: 48px; padding: 8px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 700 14px var(--font-sans); }
 .tp-place span { font: 600 12px var(--font-sans); color: var(--muted); }
+.tp-place-wrap { display: grid; gap: 4px; }
+.tp-gates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-inline-start: 12px; }
+.tp-gates small { color: var(--muted); font: 600 12px var(--font-sans); }
+.tp-gate { min-height: 36px; padding: 4px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 600 12px var(--font-sans); }
 .tp-swap { justify-self: center; }
 .tp-when { display: grid; gap: 6px; font: 600 13px var(--font-sans); color: var(--ink); }
 .tp-time { max-width: 180px; }
@@ -1141,7 +1145,7 @@ a, button { text-decoration: none !important; }
 .spay-barcode__time { margin: 0; color: var(--muted); font-size: .9rem; }
 
 /* Besrah map-first page: the map is the stage; metro and bus sit in a corner card that opens over it. */
-.tp-map { --map-from: #0A5556; --map-to: #d66a34; }
+.tp-map { --map-from: #0A5556; --map-to: #d66a34; --map-driver: #0891b2; }
 .tp-stage { position: relative; display: grid; gap: 8px; margin-block-end: 12px; }
 .tp-map--inline .tp-map__viewport canvas { height: min(52vh, 440px); }
 .tp-corner { position: absolute; inset-block-start: 8px; inset-inline-start: 8px; z-index: 2; max-width: calc(100% - 16px); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 6px #0002; }
@@ -1494,3 +1498,20 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .spay-confirm__amount b { font-size: 22px; }
 .spay-confirm .fd-actions .cm-btn { min-height: 48px; flex: 1 1 auto; }
 .spay-barcode__listen:empty { display: none; }
+
+/* More whole trips under the two cards (other bus lines, bus + metro, a change between buses). */
+.tp-more { padding: 10px 14px; border-radius: 18px; }
+.tp-more > summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
+.tp-more__list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.tp-more__pick { display: grid; gap: 2px; width: 100%; text-align: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); font: inherit; }
+.tp-more__pick span { font-size: 0.85em; color: var(--muted, var(--ink)); }
+
+/* The requested Snapp ride: state, Snapp's own texts, the driver, cancel. */
+.snapp-ride { display: grid; gap: 6px; padding: 12px 14px; border-radius: 18px; margin-top: 8px; }
+.snapp-ride__state { font-weight: 700; margin: 0; }
+.snapp-ride__time { color: var(--muted, var(--ink)); }
+.snapp-ride__notes { margin: 0; padding-inline-start: 18px; display: grid; gap: 2px; }
+.snapp-ride__driver { margin: 0; }
+.snapp-ride__driver-more { color: var(--muted, var(--ink)); }
+.snapp-ride__eta { margin: 0; font-weight: 700; }
+.snapp-ride__warn { margin: 0; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); font: 600 13px var(--font-sans); line-height: 1.7; }

@@ -4,7 +4,7 @@
 import { optionFare, type Fare } from './fares.js';
 import { epochToTehranHms, tehranDay } from '../time.js';
 import { encodePolyline, type RouteStep } from './polyline.js';
-import { BUS_RIDE_KMH, MAX_PROPOSALS, type BusPlanner, type BusProposal } from '../bus/plan.js';
+import { BUS_HEADWAY_ESTIMATE_S, BUS_WAIT_ESTIMATE_S, MAX_PROPOSALS, type BusPlanner, type BusProposal } from '../bus/plan.js';
 import { RouterError, type LatLon, type RouteLeg, type Router } from './neshan.js';
 
 export const ACCESS_S = 180;   // station entrance to platform, assumption
@@ -20,10 +20,12 @@ export interface MetroAnswer { status: string; message: string; options: readonl
 export type MetroPlanner = (line: 1 | 2, originId: string, destinationId: string, readyEpoch: number) => Promise<MetroAnswer>;
 
 export type Leg =
-  | { type: 'walk'; from: string; to: string; durationS: number | null; distanceM: number | null; basis: 'routed' | 'unknown'; straightLineM: number; path?: string; steps?: RouteStep[] }
+  | { type: 'walk'; from: string; to: string; durationS: number | null; distanceM: number | null; /** `estimate`: a short change between stops, straight line × 1.3 at 4.5 km/h, not routed. */ basis: 'routed' | 'unknown' | 'estimate'; straightLineM: number; path?: string; steps?: RouteStep[] }
   | { type: 'station_access' | 'station_egress'; durationS: number; basis: 'assumption' }
   | { type: 'metro'; line: 1 | 2; service: 'A' | 'B' | null; toward: string; from: string; to: string; departAt: string; arriveAt: string; durationS: number; basis: 'model'; confidence: string; eventId: string | null; /** Boarding and alighting stations, as an encoded line (not the track). */ path?: string }
-  | { type: 'bus'; line: string; toward: string; from: string; to: string; stops: number; /** Live wait at the boarding stop from the municipal system, or null when it reported none. */ waitS: number | null; durationS: number; basis: 'assumption'; path?: string }
+  | { type: 'bus'; line: string; toward: string; from: string; to: string; stops: number; /** Live wait at the boarding stop from the municipal system, or null when it reported none. */ waitS: number | null; durationS: number; basis: 'assumption'; path?: string;
+      /** Additive (2026-12-06): the wait once you are at the stop, and where it comes from: the live report, the bus after a missed one
+       *  (live + typical headway), or the city-average estimate when nothing is reported. */ waitAtStopS?: number; waitBasis?: 'live' | 'next_estimate' | 'estimate' }
   | { type: 'car'; durationS: number; distanceM: number; basis: 'routed'; traffic: 'provider_traffic'; path?: string; steps?: RouteStep[] };
 
 export interface TripOption {
@@ -37,10 +39,14 @@ export interface TripOption {
   platformDepartures?: Array<{ departAt: string; arriveAtStation: string }>;
   /** Additive (2026-11-19): what the trip costs, or why that is unknown. See `fares.ts`. */
   fare?: Fare;
+  /** Additive (2026-12-06): which modes the trip combines, e.g. ['bus', 'metro']. */
+  modes?: Array<'walk' | 'bus' | 'metro' | 'car'>;
 }
 export interface TripResult {
   schemaVersion: 1; status: 'ok' | 'partial' | 'unavailable'; reason: string; readyAt: string; readyEpoch: number;
   origin: LatLon; destination: LatLon; options: TripOption[];
+  /** Additive (2026-12-06): more whole-trip choices (other bus lines, bus + metro, one change between buses), best first; shown folded. */
+  alternatives?: TripOption[];
   assumptions: { stationAccessS: number; stationEgressS: number; note: string };
   routing: { provider: 'neshan' | null; walk: 'routed' | 'unavailable'; car: 'routed' | 'unavailable'; trafficLabel: string };
   disclaimers: string[];
@@ -92,7 +98,10 @@ export async function planTrip(origin: LatLon, destination: LatLon, readyEpoch: 
     if (!walkTo.has(p.o.id)) walkTo.set(p.o.id, router.configured ? leg(router, 'pedestrian', origin, p.o) : Promise.resolve(null));
     if (!walkFrom.has(p.d.id)) walkFrom.set(p.d.id, router.configured ? leg(router, 'pedestrian', p.d, destination) : Promise.resolve(null));
   }
-  const busP: Promise<BusProposal[]> = deps.bus && direct > 900 ? deps.bus(origin, destination).catch(() => []) : Promise.resolve([]);
+  // A live bus report describes the next few minutes; for a trip planned for later it does not apply and the wait is estimated.
+  const liveValid = readyEpoch - deps.nowSec <= 600;
+  const forNow = (list: BusProposal[]) => (liveValid ? list : list.map(b => ({ ...b, waitS: null })));
+  const busP: Promise<BusProposal[]> = deps.bus && direct > 900 ? deps.bus(origin, destination).then(forNow).catch(() => []) : Promise.resolve([]);
   const carP = router.configured && direct > 700 ? leg(router, 'car', origin, destination) : Promise.resolve(null);
   const walkDirectP = router.configured && direct <= WALK_DIRECT_MAX_M ? leg(router, 'pedestrian', origin, destination) : Promise.resolve(null);
 
@@ -135,27 +144,142 @@ export async function planTrip(origin: LatLon, destination: LatLon, readyEpoch: 
       ifMissed: later ? { departAt: hhmm(later.departEpoch), arriveAt: hhmm(later.arriveEpoch + EGRESS_S + walkB) } : null, notes } });
   }));
 
-  // Bus options: walk to the stop, the live wait the municipal system reports, the ride (assumed speed), walk to the door.
+  // Bus options: walk to the stop, the wait (live from the municipal system, else estimated), the ride (time model in
+  // bus/plan.ts), walk to the door. Each line is its own candidate, so several lines can be offered for the same trip.
   const busUnknown: TripOption[] = [];
+  const peak = peakFactor(readyEpoch), night = busNight(readyEpoch);
+  let nightSkipped = 0;
+  const walkLeg = (from: string, to: string, w: RouteLeg | null, straight: number): Leg => ({ type: 'walk', from, to, durationS: w?.durationS ?? null, distanceM: w?.distanceM ?? null, basis: w ? 'routed' : 'unknown', straightLineM: Math.round(straight), ...geom(w) });
   await Promise.all((await busP).slice(0, MAX_PROPOSALS + 1).map(async b => {
     const wa = router.configured ? await leg(router, 'pedestrian', origin, b.board) : null, wb = router.configured ? await leg(router, 'pedestrian', b.alight, destination) : null;
     const walkA = wa?.durationS ?? null, walkB = wb?.durationS ?? null;
     if (deps.maxWalkS && ((walkA ?? 0) > deps.maxWalkS || (walkB ?? 0) > deps.maxWalkS)) return;
-    const walkLeg = (from: string, to: string, w: RouteLeg | null, straight: number): Leg => ({ type: 'walk', from, to, durationS: w?.durationS ?? null, distanceM: w?.distanceM ?? null, basis: w ? 'routed' : 'unknown', straightLineM: Math.round(straight), ...geom(w) });
-    const missed = b.waitS !== null && walkA !== null && walkA > b.waitS;
-    const known = walkA !== null && walkB !== null && b.waitS !== null && !missed;
-    const legs: Leg[] = [walkLeg('مبدأ', `ایستگاه ${b.board.name}`, wa, haversineM(origin, b.board)),
-      { type: 'bus', line: b.ref, toward: b.toward, from: b.board.name, to: b.alight.name, stops: b.stops, waitS: b.waitS, durationS: b.rideS, basis: 'assumption', path: b.path },
-      walkLeg(`ایستگاه ${b.alight.name}`, 'مقصد', wb, haversineM(b.alight, destination))];
-    const notes = [`زمان سواری با سرعت فرضی ${BUS_RIDE_KMH} کیلومتر بر ساعت برآورد شده، نه اندازه گیری.`];
-    if (b.waitS === null) notes.push('سامانهٔ شهرداری زمان رسیدن این خط را به ایستگاه گزارش نکرده است؛ زمان رسیدن نامشخص است.');
-    if (missed) notes.push('تا رسیدن شما به ایستگاه، اتوبوس گزارش شده از آن گذشته است؛ زمان اتوبوس بعدی نامشخص است.');
-    const base = { id: `b:${b.variantId}:${b.boardIndex}`, kind: 'bus' as const, title: `اتوبوس خط ${b.ref}`, ifMissed: null, notes, legs };
+    const rideS = Math.round(b.rideS * peak);
+    const known = walkA !== null && walkB !== null;
+    const wait = busWait(b.waitS, walkA ?? 0);
+    if (night && wait.basis !== 'live') { nightSkipped++; return; }
+    const legs: Leg[] = [walkLeg('مبدأ', stopName(b.board.name), wa, haversineM(origin, b.board)), busLeg(b, rideS, wait), walkLeg(stopName(b.alight.name), 'مقصد', wb, haversineM(b.alight, destination))];
+    const notes = busNotes(wait.basis, peak);
+    const base = { id: `b:${b.variantId}:${b.boardIndex}`, kind: 'bus' as const, title: `اتوبوس خط ${b.ref}`, ifMissed: null, notes, legs, modes: ['walk', 'bus'] as TripOption['modes'] };
     if (known) {
-      const leaveEpoch = readyEpoch + Math.max(0, b.waitS! - walkA!), arrive = readyEpoch + Math.max(b.waitS!, walkA!) + b.rideS + walkB!;
-      candidates.push({ pairKey: `bus:${b.ref}`, arrive, option: { ...base, leaveAt: hhmm(leaveEpoch), leaveEpoch, arriveAt: hhmm(arrive), arriveEpoch: arrive, totalS: arrive - leaveEpoch } });
-    } else busUnknown.push({ ...base, leaveAt: null, leaveEpoch: null, arriveAt: null, arriveEpoch: null, totalS: null });
+      const leaveEpoch = readyEpoch + (wait.basis === 'live' ? Math.max(0, b.waitS! - walkA!) : 0);
+      const arrive = readyEpoch + walkA! + wait.atStopS + rideS + walkB!;
+      candidates.push({ pairKey: `bus:${b.ref}`, arrive: arrive + (wait.basis === 'live' ? 0 : ESTIMATE_PENALTY_S), option: { ...base, leaveAt: hhmm(leaveEpoch), leaveEpoch, arriveAt: hhmm(arrive), arriveEpoch: arrive, totalS: arrive - leaveEpoch } });
+    } else {
+      notes.push('مسیر پیاده تا ایستگاه اندازه گیری نشد؛ زمان رسیدن به مقصد نامعلوم است.');
+      busUnknown.push({ ...base, leaveAt: null, leaveEpoch: null, arriveAt: null, arriveEpoch: null, totalS: null });
+    }
   }));
+
+  // Combined trips. (1) Two buses with one change, when the planner offers them. (2) Bus to a metro station and the metro on,
+  // when the walk to the station is long. (3) Metro, then a bus from the exit station to the door, when that walk is long.
+  // Walks between two stops are short estimates; the walks at both ends are routed.
+  const combos: Candidate[] = [];
+  if (deps.bus && direct > 1500 && !night) {
+    const transfers = (deps.bus.transfers ? await deps.bus.transfers(origin, destination).catch(() => []) : []).map(t => (liveValid ? t : { ...t, first: { ...t.first, waitS: null }, second: { ...t.second, waitS: null } }));
+    await Promise.all(transfers.slice(0, 3).map(async t => {
+      const wa = router.configured ? await leg(router, 'pedestrian', origin, t.first.board) : null, wb = router.configured ? await leg(router, 'pedestrian', t.second.alight, destination) : null;
+      if (!wa || !wb || (deps.maxWalkS && (wa.durationS > deps.maxWalkS || wb.durationS > deps.maxWalkS))) return;
+      const r1 = Math.round(t.first.rideS * peak), r2 = Math.round(t.second.rideS * peak);
+      const w1 = busWait(t.first.waitS, wa.durationS);
+      const change = shortWalkS(t.transferM);
+      const atSecond = wa.durationS + w1.atStopS + r1 + change;
+      const w2 = busWait(t.second.waitS, atSecond);
+      const leaveEpoch = readyEpoch + (w1.basis === 'live' ? Math.max(0, t.first.waitS! - wa.durationS) : 0);
+      const arrive = readyEpoch + atSecond + w2.atStopS + r2 + wb.durationS;
+      combos.push({ pairKey: `bus2:${t.first.ref}>${t.second.ref}`, arrive: arrive + ESTIMATE_PENALTY_S, option: {
+        id: `bb:${t.first.variantId}:${t.first.boardIndex}:${t.second.variantId}:${t.second.boardIndex}`, kind: 'bus', title: `اتوبوس ${t.first.ref} و سپس ${t.second.ref}`,
+        leaveAt: hhmm(leaveEpoch), leaveEpoch, arriveAt: hhmm(arrive), arriveEpoch: arrive, totalS: arrive - leaveEpoch, ifMissed: null, modes: ['walk', 'bus'],
+        legs: [walkLeg('مبدأ', stopName(t.first.board.name), wa, haversineM(origin, t.first.board)), busLeg(t.first, r1, w1),
+          ...(t.transferM >= 30 ? [{ type: 'walk' as const, from: stopName(t.first.alight.name), to: stopName(t.second.board.name), durationS: change, distanceM: Math.round(t.transferM * 1.3), basis: 'estimate' as const, straightLineM: t.transferM }] : []),
+          busLeg(t.second, r2, w2), walkLeg(stopName(t.second.alight.name), 'مقصد', wb, haversineM(t.second.alight, destination))],
+        notes: [...busNotes(w1.basis === 'live' && w2.basis === 'live' ? 'live' : 'estimate', peak), t.transferM >= 30 ? 'یک بار تعویض اتوبوس؛ پیاده روی بین دو ایستگاه تخمینی است.' : `تعویض اتوبوس در همان ایستگاه (${t.first.alight.name}).`] } });
+    }));
+    if (deps.metro) {
+      // Stations a bus can reach (up to 5 km) on both sides, sharing a line; at least one side too far to walk comfortably.
+      const reach = (p: LatLon) => stations.map(st => ({ st, m: haversineM(p, st) })).filter(x => x.m <= 5000).sort((a, b) => a.m - b.m).slice(0, 4);
+      // A change of metro line happens at a station that serves both (Shariati); the planner above covers one line only.
+      const wide: Array<Pair & { via?: StationGeo; line2?: 1 | 2 }> = [];
+      for (const o of reach(origin)) for (const d of reach(destination)) {
+        if (o.st.id === d.st.id) continue;
+        const walkable = o.m <= WALK_SIDE_M && d.m <= WALK_SIDE_M;
+        for (const line of o.st.lines) {
+          if (d.st.lines.includes(line)) { if (!walkable) wide.push({ o: o.st, d: d.st, line, straight: o.m + d.m }); continue; }
+          for (const line2 of d.st.lines) {
+            const via = stations.find(x => x.lines.includes(line) && x.lines.includes(line2) && x.id !== o.st.id && x.id !== d.st.id);
+            if (via) wide.push({ o: o.st, d: d.st, line, line2, via, straight: o.m + d.m + 400 });
+          }
+        }
+      }
+      const chosenPairs = wide.sort((a, b) => a.straight - b.straight).slice(0, 3);
+      await Promise.all(chosenPairs.map(async p => {
+        const viaBusA = haversineM(origin, p.o) > WALK_SIDE_M, viaBusB = haversineM(p.d, destination) > WALK_SIDE_M;
+        const legsA: Leg[] = [], legsB: Leg[] = [], titleParts: string[] = [], modes: NonNullable<TripOption['modes']> = ['walk'];
+        let tA = 0, leaveDelay = 0, anyEstimate = false;
+        // Side A: to the station.
+        if (viaBusA) {
+          const b = forNow(await deps.bus!(origin, p.o).catch(() => [] as BusProposal[])).find(x => haversineM(x.alight, p.o) <= 500);
+          if (!b) return;
+          const wa = router.configured ? await leg(router, 'pedestrian', origin, b.board) : null;
+          if (!wa) return;
+          const r = Math.round(b.rideS * peak), w = busWait(b.waitS, wa.durationS), egress = shortWalkS(haversineM(b.alight, p.o));
+          if (w.basis !== 'live') anyEstimate = true;
+          if (w.basis === 'live') leaveDelay = Math.max(0, b.waitS! - wa.durationS);
+          tA = wa.durationS + w.atStopS + r + egress;
+          legsA.push(walkLeg('مبدأ', stopName(b.board.name), wa, haversineM(origin, b.board)), busLeg(b, r, w),
+            { type: 'walk', from: stopName(b.alight.name), to: `ایستگاه مترو ${p.o.name}`, durationS: egress, distanceM: Math.round(haversineM(b.alight, p.o) * 1.3), basis: 'estimate', straightLineM: Math.round(haversineM(b.alight, p.o)) });
+          titleParts.push(`اتوبوس ${b.ref}`); modes.push('bus');
+        } else {
+          const wa = await (walkTo.get(p.o.id) ?? (router.configured ? leg(router, 'pedestrian', origin, p.o) : Promise.resolve(null)));
+          if (!wa) return;
+          tA = wa.durationS;
+          legsA.push(walkLeg('مبدأ', `ایستگاه مترو ${p.o.name}`, wa, haversineM(origin, p.o)));
+        }
+        const atPlatform = readyEpoch + leaveDelay + tA + ACCESS_S;
+        const ride = async (line: 1 | 2, a: StationGeo, b: StationGeo, at: number) => {
+          try { return [...(await deps.metro!(line, a.id, b.id, at)).options].filter(o => o.departEpoch >= at).sort((x, y) => x.arriveEpoch - y.arriveEpoch)[0] ?? null; } catch { return null; }
+        };
+        const metroLeg = (line: 1 | 2, a: StationGeo, b: StationGeo, x: MetroOption): Leg => ({ type: 'metro', line, service: x.service, toward: x.toward, from: a.name, to: b.name, departAt: hhmm(x.departEpoch), arriveAt: hhmm(x.arriveEpoch), durationS: Math.round(x.arriveEpoch - x.departEpoch), basis: 'model', path: encodePolyline([[a.lat, a.lon], [b.lat, b.lon]]), confidence: x.confidence, eventId: x.eventId });
+        const m1 = await ride(p.line, p.o, p.via ?? p.d, atPlatform);
+        if (!m1) return;
+        const m2 = p.via ? await ride(p.line2!, p.via, p.d, m1.arriveEpoch + LINE_CHANGE_S) : null;
+        if (p.via && !m2) return;
+        const m = { ...(m2 ?? m1), departEpoch: m1.departEpoch, eventId: m1.eventId };
+        const metroLegs: Leg[] = p.via && m2
+          ? [metroLeg(p.line, p.o, p.via, m1), { type: 'walk', from: `سکوی خط ${p.line} ${p.via.name}`, to: `سکوی خط ${p.line2} ${p.via.name}`, durationS: LINE_CHANGE_S, distanceM: null, basis: 'estimate', straightLineM: 0 }, metroLeg(p.line2!, p.via, p.d, m2)]
+          : [metroLeg(p.line, p.o, p.d, m1)];
+        titleParts.push(p.via ? `مترو ${p.o.name} تا ${p.d.name} (تعویض خط در ${p.via.name})` : `مترو ${p.o.name} تا ${p.d.name}`); modes.push('metro');
+        // Side B: from the station to the door. A live bus report is for now, not for when the train arrives: estimated.
+        let tB = 0;
+        if (viaBusB) {
+          const b = (await deps.bus!(p.d, destination).catch(() => [] as BusProposal[])).find(x => haversineM(x.board, p.d) <= 500);
+          if (!b) return;
+          const wb = router.configured ? await leg(router, 'pedestrian', b.alight, destination) : null;
+          if (!wb) return;
+          const access = shortWalkS(haversineM(p.d, b.board)), w = busWait(null, 0), r = Math.round(b.rideS * peak);
+          anyEstimate = true;
+          tB = access + w.atStopS + r + wb.durationS;
+          legsB.push({ type: 'walk', from: `ایستگاه مترو ${p.d.name}`, to: stopName(b.board.name), durationS: access, distanceM: Math.round(haversineM(p.d, b.board) * 1.3), basis: 'estimate', straightLineM: Math.round(haversineM(p.d, b.board)) },
+            busLeg(b, r, w), walkLeg(stopName(b.alight.name), 'مقصد', wb, haversineM(b.alight, destination)));
+          titleParts.push(`اتوبوس ${b.ref}`); if (!modes.includes('bus')) modes.push('bus');
+        } else {
+          const wb = await (walkFrom.get(p.d.id) ?? (router.configured ? leg(router, 'pedestrian', p.d, destination) : Promise.resolve(null)));
+          if (!wb) return;
+          tB = wb.durationS;
+          legsB.push(walkLeg(`ایستگاه مترو ${p.d.name}`, 'مقصد', wb, haversineM(p.d, destination)));
+        }
+        const leaveEpoch = viaBusA ? readyEpoch + leaveDelay : Math.max(readyEpoch, m.departEpoch - ACCESS_S - tA);
+        const arrive = m.arriveEpoch + EGRESS_S + tB;
+        if (deps.maxWalkS && [...legsA, ...legsB].some(l => l.type === 'walk' && (l.durationS ?? 0) > deps.maxWalkS!)) return;
+        combos.push({ pairKey: `combo:${p.o.id}>${p.via?.id ?? ''}>${p.d.id}:${viaBusA}:${viaBusB}`, arrive: arrive + (anyEstimate ? ESTIMATE_PENALTY_S : 0), option: {
+          id: `c:${p.o.id}:${p.d.id}:${m.eventId ?? m.departEpoch}:${viaBusA ? 'b' : 'w'}${viaBusB ? 'b' : 'w'}`, kind: 'metro', title: titleParts.join('، سپس '),
+          leaveAt: hhmm(leaveEpoch), leaveEpoch, arriveAt: hhmm(arrive), arriveEpoch: arrive, totalS: arrive - leaveEpoch, ifMissed: null, modes,
+          legs: [...legsA, { type: 'station_access', durationS: ACCESS_S, basis: 'assumption' }, ...metroLegs,
+            { type: 'station_egress', durationS: EGRESS_S, basis: 'assumption' }, ...legsB],
+          notes: [...busNotes(anyEstimate ? 'estimate' : 'live', peak), 'زمان مترو از مدل برنامهٔ قطار است؛ اگر اتوبوس دیر برسد، قطار بعدی را در نظر بگیرید.'] } });
+      }));
+    }
+  }
 
   const car = await carP, walkDirect = await walkDirectP;
   const others: Candidate[] = [];
@@ -165,7 +289,8 @@ export async function planTrip(origin: LatLon, destination: LatLon, readyEpoch: 
   if (walkDirect && walkDirect.durationS <= 40 * 60) others.push({ pairKey: 'walk', arrive: readyEpoch + walkDirect.durationS, option: { id: 'walk', kind: 'walk', title: 'پیاده', leaveAt: hhmm(readyEpoch), leaveEpoch: readyEpoch, arriveAt: hhmm(readyEpoch + walkDirect.durationS), arriveEpoch: readyEpoch + walkDirect.durationS, totalS: walkDirect.durationS,
     legs: [{ type: 'walk', from: 'مبدأ', to: 'مقصد', durationS: walkDirect.durationS, distanceM: walkDirect.distanceM, basis: 'routed', straightLineM: Math.round(direct), ...geom(walkDirect) }], ifMissed: null, notes: [] } });
 
-  const options = pickDistinct([...candidates, ...others]);
+  const pool = [...candidates, ...combos, ...others];
+  const options = pickDistinct(pool);
   const metroOptions = options.filter(o => o.kind === 'metro').length;
   let chosen = options;
   let status: TripResult['status'] = 'ok', reason = 'ok';
@@ -183,11 +308,66 @@ export async function planTrip(origin: LatLon, destination: LatLon, readyEpoch: 
     if (status === 'unavailable') { status = 'partial'; reason = 'bus_arrival_unknown'; }
   }
   if (!router.configured && status === 'ok') status = 'partial';
+  if (nightSkipped && !chosen.some(o => o.kind === 'bus')) chosen = chosen.map((o, i) => (i === 0 ? { ...o, notes: [...o.notes, 'اتوبوس‌های شهری معمولاً از حدود ۲۳:۳۰ تا ۵:۳۰ کار نمی‌کنند و سامانهٔ شهرداری اتوبوسی گزارش نکرد؛ برای همین گزینهٔ اتوبوس نیامده است.'] } : o));
 
+  const alternatives = pickAlternatives(pool, chosen, busUnknown);
   return { schemaVersion: 1, status, reason, readyAt: `${tehranDay(readyEpoch)} ${hhmm(readyEpoch)}`, readyEpoch, origin, destination, options: chosen.map(o => ({ ...o, fare: optionFare(o.legs) })),
+    ...(alternatives.length ? { alternatives: alternatives.map(o => ({ ...o, fare: optionFare(o.legs) })) } : {}),
     assumptions: { stationAccessS: ACCESS_S, stationEgressS: EGRESS_S, note: 'ورود به سکو و خروج از ایستگاه فرض ثابت اند، اندازه گیری نشده اند.' },
     routing: { provider: router.configured ? 'neshan' : null, walk: router.configured ? 'routed' : 'unavailable', car: car ? 'routed' : 'unavailable', trafficLabel: 'ترافیک را مسیریاب برای خودرو لحاظ می کند؛ برای مترو و پیاده بی اثر است.' },
     disclaimers: DISCLAIMERS };
+}
+
+// An estimated wait is less certain than a live one or a timetable: when arrivals are close, the surer option ranks first.
+const ESTIMATE_PENALTY_S = 120;
+/** Up to this straight distance a station is walked to; farther, a bus is looked for (combined trips). */
+const WALK_SIDE_M = 1100;
+/** Changing metro lines inside an interchange station (stairs between platforms): an assumption, not measured. */
+const LINE_CHANGE_S = 180;
+/** Traffic slows buses at rush hours (Tehran time 07–09, 13–14, 17–20; Friday none): the ride is multiplied by this. */
+export function peakFactor(epoch: number): number {
+  const [h, m] = epochToTehranHms(epoch).split(':').map(Number) as [number, number];
+  const day = new Date((epoch + 12_600) * 1000).getUTCDay();   // Tehran weekday (5 = Friday)
+  if (day === 5) return 1;
+  const t = h + m / 60;
+  return (t >= 7 && t < 9) || (t >= 13 && t < 14) || (t >= 17 && t < 20) ? 1.25 : 1;
+}
+/** City buses do not run late at night (about 23:30–05:30 Tehran time); then only a live report counts. */
+export function busNight(epoch: number): boolean {
+  const [h, m] = epochToTehranHms(epoch).split(':').map(Number) as [number, number];
+  const t = h + m / 60;
+  return t >= 23.5 || t < 5.5;
+}
+/** A stop's name for a leg, without saying «ایستگاه» twice when the name already starts with it. */
+export const stopName = (name: string): string => (/^\s*ایستگاه/.test(name) ? name.trim() : `ایستگاه ${name}`);
+/** A short walk between two stops: straight line × 1.3 for the street pattern, at 4.5 km/h. */
+export const shortWalkS = (straightM: number): number => Math.round(straightM * 1.3 / 1.25);
+/** The wait once at the stop. `liveS` is the live report counted from now, `reachS` when you get to the stop. */
+export function busWait(liveS: number | null, reachS: number): { atStopS: number; basis: 'live' | 'next_estimate' | 'estimate' } {
+  if (liveS === null) return { atStopS: BUS_WAIT_ESTIMATE_S, basis: 'estimate' };
+  if (liveS >= reachS) return { atStopS: liveS - reachS, basis: 'live' };
+  return { atStopS: Math.max(60, liveS + BUS_HEADWAY_ESTIMATE_S - reachS), basis: 'next_estimate' };
+}
+function busLeg(b: Omit<BusProposal, 'waitState'>, rideS: number, w: ReturnType<typeof busWait>): Leg {
+  return { type: 'bus', line: b.ref, toward: b.toward, from: b.board.name, to: b.alight.name, stops: b.stops, waitS: b.waitS, durationS: rideS, basis: 'assumption', waitAtStopS: w.atStopS, waitBasis: w.basis, ...(b.path ? { path: b.path } : {}) };
+}
+function busNotes(basis: 'live' | 'next_estimate' | 'estimate', peak: number): string[] {
+  const notes = ['زمان سواری اتوبوس تخمینی است: مسافت خط با سرعت حرکت شهری به اضافهٔ حدود ۲۷ ثانیه توقف در هر ایستگاه.'];
+  if (peak > 1) notes.push('ساعت شلوغی است؛ زمان سواری ۲۵٪ بیشتر در نظر گرفته شده است.');
+  if (basis === 'estimate') notes.push('سامانهٔ شهرداری زمان رسیدن این اتوبوس را گزارش نکرد؛ انتظار با میانگین شهری (حدود ۸ دقیقه) تخمین زده شده است.');
+  if (basis === 'next_estimate') notes.push('اتوبوس گزارش‌شده پیش از رسیدن شما می‌گذرد؛ زمان اتوبوس بعدی تخمینی است.');
+  return notes;
+}
+/** Up to four more choices besides the two cards: other bus lines first, then combined trips, then other metro stations. */
+export function pickAlternatives(pool: readonly Candidate[], chosen: readonly TripOption[], unknown: readonly TripOption[]): TripOption[] {
+  const taken = new Set(chosen.map(o => o.id)), seenKey = new Set(pool.filter(c => taken.has(c.option.id)).map(c => c.pairKey));
+  const out: TripOption[] = [];
+  for (const c of [...pool].sort((a, b) => a.arrive - b.arrive)) {
+    if (taken.has(c.option.id) || seenKey.has(c.pairKey) || c.option.kind === 'car' || c.option.kind === 'walk') continue;
+    seenKey.add(c.pairKey); out.push(c.option);
+  }
+  for (const o of unknown) if (!taken.has(o.id) && !out.some(x => x.title === o.title)) out.push(o);
+  return out.slice(0, 4);
 }
 
 /** At most two options, different as whole trips: the earliest arrival, then the best of a different mode, else a different boarding station. */

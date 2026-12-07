@@ -12,14 +12,14 @@ const PRICE = { status: 200, data: { ttl: 359, services: [
 ] } };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-function fakeSnapp(script: (url: string, body: any, headers: Record<string, string>) => Response) {
+function fakeSnapp(script: (url: string, body: any, headers: Record<string, string>) => Response, cfg: typeof CFG & { mapKey?: string } = CFG) {
   const calls: Array<{ url: string; body: any; auth: string | undefined }> = [];
   const fetch = (async (url: string, init: RequestInit) => {
     const body = init.body ? JSON.parse(String(init.body)) : null, headers = init.headers as Record<string, string>;
     calls.push({ url, body, auth: headers.Authorization });
     return script(url, body, headers);
   }) as typeof globalThis.fetch;
-  return { calls, client: createSnappClient(CFG, { fetch }) };
+  return { calls, client: createSnappClient(cfg, { fetch }) };
 }
 const memoryService = (s: SnappSession | null) => { let v = s; return { get: () => v, set: (n: SnappSession) => { v = n; }, value: () => v }; };
 const post = (app: ReturnType<typeof buildServer>, url: string, payload: unknown) => app.inject({ method: 'POST', url, payload: payload as object });
@@ -218,5 +218,108 @@ describe('price slider (flexi)', () => {
     expect(f.steps[60]).toEqual({ step: 60, priceToman: 160_000 });
     expect(f.defaultStep).toBe(0);
     expect(parseFlexi({ is_upfront_enabled: true, config: { default_step: 99 }, prices })!.defaultStep).toBe(60);
+  });
+});
+
+import { cancelStep, parseRide } from '../../src/providers/snapp.js';
+describe('the requested ride: state, Snapp texts, driver, cancel', () => {
+  // Shape as Snapp's passenger app reads it (ride | started_ride with ride_info.current_state).
+  // Shapes as seen live (2026-12-07): the ride under `started_ride`; the drivers-notified text on the event stream.
+  const searching = { status: 200, data: { ride: null, started_ride: { ride_info: { ride_id: 'SNP-261207-1', current_state: 1, final_price: 750000 }, waitings: [{ key: '0m-5m', text: '۰ تا ۵ دقیقه' }] } } };
+  const events = { status: 200, data: { events: [{ type: 'passenger_waiting_message', evt_id: 'e1', data: { ride_id: 'SNP-261207-1', messages: ['درخواست سفر را به ۴ رانندهٔ نزدیکتان ارسال کرده‌ایم...'] } },
+    { type: 'passenger_waiting_message', data: { ride_id: 'other', messages: ['not this ride'] } }] } };
+  const accepted = { data: { ride: { ride_info: { ride_id: 'abc123', current_state: 2 }, driver: { driver_name: 'علی', vehicle_model: 'پژو ۲۰۶', plate_number_url: 'https://statics.snapp.ir/plate/1.png' } } } };
+  it('reads the state, the drivers-notified text Snapp sends, the driver only after acceptance; no ride is «none»', () => {
+    expect(parseRide(searching, events)).toMatchObject({ phase: 'searching', state: 1, rideId: 'SNP-261207-1', driver: null, messages: ['درخواست سفر را به ۴ رانندهٔ نزدیکتان ارسال کرده‌ایم...'], price: 750000 });
+    expect(parseRide(searching).messages).toEqual([]);   // the waiting-time price options are not messages
+    expect(parseRide(accepted)).toMatchObject({ phase: 'accepted', driver: { name: 'علی', vehicle: 'پژو ۲۰۶', plateImage: 'https://statics.snapp.ir/plate/1.png' } });
+    expect(parseRide({ data: { ride: { ride_info: { ride_id: 1, current_state: 9 } } } }).phase).toBe('no_driver');
+    expect(parseRide({ data: {} }).phase).toBe('none'); expect(parseRide(null).phase).toBe('none');
+    expect(parseRide({ data: { ride: { ride_info: { ride_id: 'x', current_state: 2 }, driver: { plate_number_url: 'https://evil.example/p.png' } } } }).driver?.plateImage).toBeNull();
+    expect([cancelStep(1), cancelStep(2), cancelStep(3), cancelStep(4)]).toEqual(['waiting', 'inride', 'inride', null]);
+  });
+  it('routes: status with the person’s session (GET), cancel with PATCH to the right step; nothing without a session', async () => {
+    const { calls, client } = fakeSnapp(url => (url.endsWith('/v2/passenger/ride') ? json(searching) : url.endsWith('/api-events/v2/passenger/event') ? json(events)
+      : url.includes('/cancel/waiting') ? json({ data: { message: 'سفر با موفقیت لغو شد' }, status: 200 }) : json({}, 404)));
+    const app = buildServer({ snapp: { client, service: memoryService(null) } });
+    const status = (await post(app, '/app/api/snapp/ride/status', { session: SESSION })).json();
+    expect(status).toMatchObject({ schemaVersion: 1, phase: 'searching', rideId: 'SNP-261207-1', messages: ['درخواست سفر را به ۴ رانندهٔ نزدیکتان ارسال کرده‌ایم...'] });
+    expect(calls[0]!.auth).toBe(`Bearer ${SESSION.access}`);
+    expect((await post(app, '/app/api/snapp/ride/cancel', { session: SESSION, rideId: 'SNP-261207-1', state: 1 })).json()).toEqual({ status: 'cancelled' });
+    expect(calls.at(-1)!.url).toMatch(/\/v2\/passenger\/ride\/SNP-261207-1\/cancel\/waiting$/);
+    expect((await post(app, '/app/api/snapp/ride/cancel', { session: SESSION, rideId: 'SNP-261207-1', state: 4 })).statusCode).toBe(400);
+    expect((await post(app, '/app/api/snapp/ride/cancel', { session: SESSION, rideId: '../x', state: 1 })).statusCode).toBe(400);
+    expect((await post(app, '/app/api/snapp/ride/status', {})).statusCode).toBe(401);
+    await app.close();
+  });
+});
+
+import { kindOf, parseDriverInfo, parseHeadsup, parseMapSearch, parseSavedPlaces } from '../../src/providers/snapp-account.js';
+import { DRIVER, HEADSUP, MAP_SEARCH, SAVED_PLACES } from '../fixtures/snapp-account.js';
+
+const MAP_KEY = '0123456789abcdef0123456789abcdef';   // made up; the real one comes from BESRAH_SNAPP_MAP_KEY
+describe('what a linked Snapp account adds (read-only)', () => {
+  it('reads Snapp map search: kind, area, distance and the entrance gates; drops corrections and points outside Iran', () => {
+    const p = parseMapSearch(MAP_SEARCH);
+    expect(p.map(x => x.name)).toEqual(['بیمارستان نمونه', 'ایستگاه نمونه', 'کوچهٔ نمونه']);
+    expect(p[0]).toMatchObject({ category: 'بیمارستان', icon: 'hospital', precision: 'poi', source: 'snapp_map', distanceM: 1675, area: 'مشهد، محله نمونه، نزدیک بولوار الف',
+      gates: [{ name: 'درِ شرقی', lat: 36.29044, lon: 59.59611 }, { name: 'درِ شمالی', lat: 36.29016, lon: 59.5957 }] });
+    expect(p[1]).toMatchObject({ category: 'ایستگاه اتوبوس', area: 'مشهد، خیابان ب', distanceM: 210, gates: [] });
+    expect(p[2].category).toBe('خیابان');
+    expect(kindOf('foo:bar')).toEqual({ category: 'مکان', icon: 'place' });
+  });
+  it('reads saved places, the cancel heads-up and the driver (rating rounded, photo not kept)', () => {
+    expect(parseSavedPlaces(SAVED_PLACES)).toEqual([{ name: 'خونه', lat: 36.31, lon: 59.55, address: 'مشهد، خیابان نمونه' }, { name: 'مترو', lat: 36.3, lon: 59.6, address: 'ورودی شمالی' }]);
+    expect(parseHeadsup(HEADSUP)).toEqual({ title: 'راننده ۷ دقیقهٔ پیش به سمت مبدأ آمده است', content: 'تقریباً ۸ دقیقهٔ دیگر راننده در مبدأ است.', progress: 10 });
+    expect(parseHeadsup({ data: {} })).toBeNull();
+    const d = parseDriverInfo(DRIVER);
+    expect(d).toEqual({ rating: 4.6, rides: 'کمتر از ۱۰۰ سفر', tenure: '۳ سال و ۱۲ ماه', badges: ['ماشین تمیز'] });
+    expect(JSON.stringify(d)).not.toContain('photo');
+  });
+  it('routes pass the session through, need it, and call only Snapp’s fixed addresses', async () => {
+    const { calls, client } = fakeSnapp((url, _b, headers) => url.startsWith('https://api.snappmaps.ir/client-search/v1/v2/place/autocomplete/json?') && headers['X-Smapp-Key'] === MAP_KEY ? json(MAP_SEARCH)
+      : url.endsWith('/api-base/v2/passenger/place') ? json(SAVED_PLACES)
+      : url.endsWith('/api-base/v3/passenger/ride/SNP-1/cancellation-headsup') ? json(HEADSUP)
+      : url.endsWith('/api/v1/passenger/ride/SNP-1/extra-info') ? json(DRIVER) : json({}, 404), { ...CFG, mapKey: MAP_KEY });
+    const app = buildServer({ snapp: { client, service: memoryService(null) } });
+    const s = (await post(app, '/app/api/snapp/places/search', { session: SESSION, q: 'بیمارستان', near: { lat: 36.297, lon: 59.606 } })).json();
+    expect(s.places[0].gates).toHaveLength(2);
+    const u = new URL(calls.at(-1)!.url);
+    expect([u.searchParams.get('input'), u.searchParams.get('gps_location'), calls.at(-1)!.auth]).toEqual(['بیمارستان', '36.29700,59.60600', `Bearer ${SESSION.access}`]);
+    expect((await post(app, '/app/api/snapp/places/saved', { session: SESSION })).json().places).toHaveLength(2);
+    expect((await post(app, '/app/api/snapp/ride/headsup', { session: SESSION, rideId: 'SNP-1' })).json().headsup.progress).toBe(10);
+    expect((await post(app, '/app/api/snapp/ride/driver', { session: SESSION, rideId: 'SNP-1' })).json().driver.rating).toBe(4.6);
+    expect((await post(app, '/app/api/snapp/ride/driver', { session: SESSION, rideId: '../x' })).statusCode).toBe(400);
+    expect((await post(app, '/app/api/snapp/places/search', { session: SESSION, q: 'x' })).statusCode).toBe(400);
+    expect((await post(app, '/app/api/snapp/places/saved', {})).statusCode).toBe(401);
+    // Without the map key in the environment there is no Snapp map search (503), and nothing is sent to Snapp.
+    const bare = fakeSnapp(() => json(MAP_SEARCH));
+    const noKey = buildServer({ snapp: { client: bare.client, service: memoryService(null) } });
+    expect((await post(noKey, '/app/api/snapp/places/search', { session: SESSION, q: 'بیمارستان' })).statusCode).toBe(503);
+    expect(bare.calls).toHaveLength(0);
+  });
+  it('reads the map key from the environment only when it looks like one', async () => {
+    const { configFromEnv } = await import('../../src/providers/snapp.js');
+    const base = { BESRAH_SNAPP_CLIENT_ID: 'a', BESRAH_SNAPP_CLIENT_SECRET: 'b', BESRAH_SNAPP_CAPTCHA_CLIENT: 'c' };
+    expect(configFromEnv({ ...base, BESRAH_SNAPP_MAP_KEY: MAP_KEY })?.mapKey).toBe(MAP_KEY);
+    expect(configFromEnv({ ...base, BESRAH_SNAPP_MAP_KEY: 'x y' })?.mapKey).toBeUndefined();
+  });
+});
+
+describe('the accepted driver’s live position', () => {
+  it('reads Snapp’s driver-location (locations.snapp.site v4) and passes it through; 404 means no position yet', async () => {
+    const { parseDriverLocation } = await import('../../src/providers/snapp-account.js');
+    expect(parseDriverLocation({ data: { location: { lat: 36.29, lng: 59.61, bearing: 271.6, accuracy: 5, timestamp: 1796618700 }, eta: { formatted: '۵ دقیقه' } } }))
+      .toEqual({ lat: 36.29, lon: 59.61, bearing: 272, eta: '۵ دقیقه', timestamp: 1796618700 });
+    expect(parseDriverLocation({ data: { location: { lat: 48.8, lng: 2.3 } } })).toBeNull();
+    let n = 0;
+    const { calls, client } = fakeSnapp((url, _b, headers) => (url === 'https://locations.snapp.site/v4/passenger/ride/SNP-2/driver-location' && headers['X-Fallback'] === 'false'
+      ? (n++ ? json({}, 404) : json({ data: { location: { lat: 36.29, lng: 59.61, bearing: 90 }, eta: { formatted: '۳ دقیقه' } } })) : json({}, 500)));
+    const app = buildServer({ snapp: { client, service: memoryService(null) } });
+    expect((await post(app, '/app/api/snapp/ride/driver-location', { session: SESSION, rideId: 'SNP-2' })).json()).toEqual({ schemaVersion: 1, location: { lat: 36.29, lon: 59.61, bearing: 90, eta: '۳ دقیقه', timestamp: null } });
+    expect(calls[0].auth).toBe(`Bearer ${SESSION.access}`);
+    expect((await post(app, '/app/api/snapp/ride/driver-location', { session: SESSION, rideId: 'SNP-2' })).json()).toEqual({ schemaVersion: 1, location: null });
+    expect((await post(app, '/app/api/snapp/ride/driver-location', { session: SESSION, rideId: 'a/b' })).statusCode).toBe(400);
+    expect((await post(app, '/app/api/snapp/ride/driver-location', { rideId: 'SNP-2' })).statusCode).toBe(401);
   });
 });

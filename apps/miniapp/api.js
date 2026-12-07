@@ -124,7 +124,7 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
     },
     async places(q, signal, near) {
       const data = await post('api/places', near ? { q, near } : { q }, signal);
-      if (data?.schemaVersion !== 1 || !Array.isArray(data.places) || data.places.length > 6 || data.places.some(p => !p || typeof p.name !== 'string' || !Number.isFinite(p.lat) || !Number.isFinite(p.lon))) throw new ApiError('server');
+      if (data?.schemaVersion !== 1 || !Array.isArray(data.places) || data.places.length > 12 || data.places.some(p => !p || typeof p.name !== 'string' || !Number.isFinite(p.lat) || !Number.isFinite(p.lon))) throw new ApiError('server');
       return data;
     },
     async trip(payload, signal) {
@@ -236,6 +236,42 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
     async snappRequest(from, to, serviceId, session, flexiStep) {
       const data = await post('api/snapp/request', { from, to, serviceId, ...(flexiStep !== undefined ? { flexiStep } : {}), session });
       if (data?.status !== 'requested') throw new ApiError('server');
+      return data;
+    },
+    async snappRideStatus(session, signal) {
+      const data = await post('api/snapp/ride/status', { session }, signal);
+      if (data?.schemaVersion !== 1 || typeof data.phase !== 'string' || !Array.isArray(data.messages)) throw new ApiError('server');
+      return data;
+    },
+    async snappRideCancel(session, rideId, state) {
+      const data = await post('api/snapp/ride/cancel', { session, rideId, state });
+      if (data?.status !== 'cancelled') throw new ApiError('server');
+      return data;
+    },
+    // What a linked account adds (session passed through, not kept): Snapp's map search, saved places, cancel heads-up, driver rating.
+    async snappPlaces(session, q, near, signal) {
+      const data = await post('api/snapp/places/search', { session, q, ...(near ? { near } : {}) }, signal);
+      if (data?.schemaVersion !== 1 || !Array.isArray(data.places) || data.places.length > 12 || data.places.some(p => !p || typeof p.name !== 'string' || !Number.isFinite(p.lat) || !Number.isFinite(p.lon))) throw new ApiError('server');
+      return data;
+    },
+    async snappSavedPlaces(session, signal) {
+      const data = await post('api/snapp/places/saved', { session }, signal);
+      if (data?.schemaVersion !== 1 || !Array.isArray(data.places)) throw new ApiError('server');
+      return data;
+    },
+    async snappRideHeadsup(session, rideId, signal) {
+      const data = await post('api/snapp/ride/headsup', { session, rideId }, signal);
+      if (data?.schemaVersion !== 1) throw new ApiError('server');
+      return data;
+    },
+    async snappDriverLocation(session, rideId, signal) {
+      const data = await post('api/snapp/ride/driver-location', { session, rideId }, signal);
+      if (data?.schemaVersion !== 1 || (data.location !== null && (!Number.isFinite(data.location?.lat) || !Number.isFinite(data.location?.lon)))) throw new ApiError('server');
+      return data;
+    },
+    async snappRideDriver(session, rideId, signal) {
+      const data = await post('api/snapp/ride/driver', { session, rideId }, signal);
+      if (data?.schemaVersion !== 1) throw new ApiError('server');
       return data;
     },
     async snappPrice(from, to, session, signal) {

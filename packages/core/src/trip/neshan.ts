@@ -16,7 +16,11 @@ export interface Router {
   /** Same single-result geocode, but says why there is no point: no match, or the service failed / is not enabled. */
   geocodeDetailed?(address: string): Promise<GeocodeOutcome>;
   stats(): { calls: number; day: string; cap: number; lastFailure: RouterFailure | null };
+  /** Neshan's place search (many results, points of interest by name), when the key is entitled to it. */
+  search?(term: string, near: LatLon): Promise<SearchOutcome>;
 }
+export interface SearchItem { title: string; address: string; category: string; lat: number; lon: number }
+export type SearchOutcome = { status: 'ok'; items: SearchItem[] } | { status: 'failed'; code: RouterFailure };
 
 export type GeocodeOutcome = { status: 'ok'; point: LatLon } | { status: 'no_match' } | { status: 'failed'; code: RouterFailure };
 
@@ -88,7 +92,32 @@ export function createNeshan(options: NeshanOptions = {}): Router {
     }
   };
 
+  let searchDeniedUntil = 0;
+  const clean = (v: unknown, n: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n) : '');
+  const search = async (term: string, near: LatLon): Promise<SearchOutcome> => {
+    const key = options.geocodingKey;
+    if (!key) return { status: 'failed', code: 'unavailable' };
+    if (now() < searchDeniedUntil) return { status: 'failed', code: 'unauthorized' };
+    try {
+      const body = await call(`/v1/search?term=${encodeURIComponent(term.slice(0, 80))}&lat=${near.lat.toFixed(5)}&lng=${near.lon.toFixed(5)}`, key) as { items?: unknown[] };
+      const items: SearchItem[] = [];
+      for (const it of Array.isArray(body?.items) ? body.items.slice(0, 15) : []) {
+        const x = it as { title?: unknown; address?: unknown; category?: unknown; type?: unknown; location?: { x?: unknown; y?: unknown } };
+        const lat = Number(x.location?.y), lon = Number(x.location?.x), title = clean(x.title, 80);
+        if (!title || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+        items.push({ title, address: clean(x.address, 140), category: clean(x.category ?? x.type, 40), lat, lon });
+      }
+      return { status: 'ok', items };
+    } catch (error) {
+      const code = error instanceof RouterError ? error.code : 'unavailable';
+      if (code === 'unauthorized') searchDeniedUntil = now() + 3_600_000;
+      lastFailure = code;
+      return { status: 'failed', code };
+    }
+  };
+
   return {
+    search,
     configured: Boolean(options.directionKey),
     async route(mode, from, to) {
       if (!options.directionKey) return remember('unavailable');

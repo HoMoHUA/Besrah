@@ -16,7 +16,8 @@ export function metroRides(legs: readonly Leg[]): number {
   let rides = 0, inMetro = false;
   for (const leg of legs) {
     if (leg.type === 'metro') { if (!inMetro) rides++; inMetro = true; }
-    else if (leg.type === 'walk' || leg.type === 'car' || leg.type === 'bus') inMetro = false;
+    // a change of line inside an interchange station (walk with straightLineM 0 between two metro legs) stays in the paid area
+    else if ((leg.type === 'walk' && !(leg.basis === 'estimate' && leg.straightLineM === 0 && inMetro)) || leg.type === 'car' || leg.type === 'bus') inMetro = false;
   }
   return rides;
 }

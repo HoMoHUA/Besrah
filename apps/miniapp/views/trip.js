@@ -44,7 +44,7 @@ export const COORDINATE_ERRORS = {
   invalid: 'این عددها مختصات معتبری نیستند. مثال درست: ۳۶٫۲۹۴۲۱، ۵۹٫۵۹۶۷۸ (دست کم سه رقم اعشار) یا پیوند اشتراک نقشه.',
   outside_coverage: 'این مختصات بیرون از محدودهٔ مشهد است.',
 };
-const PRECISION = { geocoded: 'نشانی (نقطهٔ تقریبی)', station: 'ایستگاه مترو', coordinates: 'مختصات واردشده (دقیق)' };
+const PRECISION = { geocoded: 'نشانی (نقطهٔ تقریبی؛ روی نقشه بررسی کنید)', station: 'ایستگاه مترو', coordinates: 'مختصات واردشده (دقیق)', poi: 'مکان' };
 // The fare as the server reports it. A missing or unknown fare is said to be unknown, never shown as free.
 export function fareLine(fare) {
   if (!fare || fare.state !== 'known' || !Number.isSafeInteger(fare.toman) || fare.toman < 0) return 'کرایه: نامعلوم';
@@ -60,6 +60,18 @@ export const durationLabel = seconds => {
   const m = Math.max(1, Math.round(seconds / 60));
   return m < 60 ? `${fa(m)} دقیقه` : `${fa(Math.floor(m / 60))} ساعت${m % 60 ? ` و ${fa(m % 60)} دقیقه` : ''}`;
 };
+// Search results with a linked Snapp account: stations and typed coordinates first, then Snapp's map search (the same search
+// as in Snapp's app, with the gates of large places), then our own place index for anything Snapp did not return.
+const haversineM = (a, b) => { const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2; return 12742000 * Math.asin(Math.min(1, Math.sqrt(x))); };
+export function mergePlaces(snapp = [], own = [], limit = 12) {
+  const first = own.filter(p => p.precision === 'station' || p.precision === 'coordinates');
+  const rest = own.filter(p => !first.includes(p) && !snapp.some(q => haversineM(p, q) < 120));
+  return [...first, ...snapp.slice(0, 8), ...rest].slice(0, limit);
+}
+// Street-level camera, as in Snapp and Neshan (owner 2026-12-07: the map opened too far out, at the whole city):
+// opening the map, then the person's own position or a saved address, close enough to read street names and place badges.
+export const TRIP_ZOOM = Object.freeze({ open: 16, here: 17 });
 export const meters = m => (m < 1000 ? `${fa(Math.max(10, Math.round(m / 10) * 10))} متر` : `${fa((m / 1000).toFixed(1).replace('.', '٫'))} کیلومتر`);
 const clock = value => fa(value);
 // replaceChildren stringifies null; keep only real nodes.
@@ -88,6 +100,15 @@ export function certainty(o) {
   return parts.length > 1 ? `منشأ زمان کل: ${parts.join('، ')}.` : '';
 }
 
+/** The wait at the stop: the live municipal report, the bus after a missed one, or the city-average estimate. */
+export function busWaitText(leg) {
+  if (leg.waitBasis === 'live' && Number.isFinite(leg.waitAtStopS)) return `انتظار در ایستگاه: ${leg.waitAtStopS < 60 ? 'کمتر از یک دقیقه' : durationLabel(leg.waitAtStopS)} (زندهٔ سامانهٔ شهرداری)`;
+  if (leg.waitBasis === 'next_estimate' && Number.isFinite(leg.waitAtStopS)) return `انتظار: حدود ${durationLabel(leg.waitAtStopS)} برای اتوبوس بعدی (تخمینی)`;
+  if (leg.waitBasis === 'estimate' && Number.isFinite(leg.waitAtStopS)) return `انتظار: حدود ${durationLabel(leg.waitAtStopS)} (تخمینی، میانگین شهری)`;
+  if (leg.waitS === null || leg.waitS === undefined) return 'انتظار: نامشخص';
+  return `انتظار: ${leg.waitS < 60 ? 'در حال رسیدن' : `${durationLabel(leg.waitS)} (سامانهٔ شهرداری)`}`;
+}
+
 function legRow(leg) {
   const row = (title, detail, basis) => h('li', { class: ['tp-leg', `tp-leg--${basis}`] },
     h('span', { class: 'tp-leg__body' }, h('b', { text: title }), detail ? h('span', { text: detail }) : null),
@@ -96,13 +117,14 @@ function legRow(leg) {
     case 'walk':
       return leg.durationS == null
         ? row(`پیاده از ${leg.from} تا ${leg.to}`, `مدت اندازه گیری نشده، فاصلهٔ هوایی حدود ${meters(leg.straightLineM)} (زمان نیست)`, 'unknown')
+        : leg.basis === 'estimate' ? row(`پیاده از ${leg.from} تا ${leg.to}`, `حدود ${durationLabel(leg.durationS)} (${meters(leg.straightLineM)} فاصلهٔ هوایی، تخمینی)`, 'assumption')
         : row(`پیاده از ${leg.from} تا ${leg.to}`, `${durationLabel(leg.durationS)}، ${meters(leg.distanceM)}`, 'routed');
     case 'station_access': return row('ورود به ایستگاه تا سکو', durationLabel(leg.durationS), 'assumption');
     case 'station_egress': return row('خروج از سکو تا بیرون ایستگاه', durationLabel(leg.durationS), 'assumption');
     case 'metro':
       return row(`مترو خط ${fa(leg.line)}${leg.service ? `، سرویس ${leg.service}` : ''} به سمت ${leg.toward}`, `${leg.from} ${clock(leg.departAt)} ← ${leg.to} ${clock(leg.arriveAt)}، ${durationLabel(leg.durationS)}`, 'model');
     case 'bus':
-      return row(`اتوبوس خط ${faLine(leg.line)} به سمت ${leg.toward}`, `${leg.from} ← ${leg.to}، ${fa(leg.stops)} ایستگاه، ${durationLabel(leg.durationS)} (برآورد با سرعت فرضی). انتظار: ${leg.waitS === null ? 'نامشخص' : leg.waitS < 60 ? 'در حال رسیدن' : `${durationLabel(leg.waitS)} (سامانهٔ شهرداری)`}`, leg.waitS === null ? 'unknown' : 'assumption');
+      return row(`اتوبوس خط ${faLine(leg.line)} به سمت ${leg.toward}`, `${leg.from} ← ${leg.to}، ${fa(leg.stops)} ایستگاه، حدود ${durationLabel(leg.durationS)} سواری (تخمینی). ${busWaitText(leg)}`, 'assumption');
     case 'car': return row('با خودرو', `${durationLabel(leg.durationS)}، ${meters(leg.distanceM)}، با داده ترافیک مسیریاب`, 'routed');
     default: return null;
   }
@@ -121,7 +143,17 @@ export function createTripView(ctx) {
     const mine = controllers[key], pick = S.pick[key], q = pick.q.trim();
     if (q.length < 2) { pick.status = 'idle'; pick.places = []; drawPick(key); return; }
     pick.status = 'loading'; drawPick(key);
-    try { const data = await api.places(q, mine.signal, searchNear()); if (mine !== controllers[key]) return; pick.places = data.places; pick.status = data.places.length ? 'ok' : 'empty'; pick.geocoder = data.geocoder; pick.coordinates = data.coordinates; }
+    const session = store?.snappSession?.(), near = searchNear();
+    // Snapp's search ranks by the point it is given and, with none, answers for the whole country: always send one.
+    const viaSnapp = session && typeof api.snappPlaces === 'function' ? api.snappPlaces(session, q, snappNear(), mine.signal).catch(() => null) : null;
+    try {
+      const [own, snapp] = await Promise.allSettled([api.places(q, mine.signal, near), viaSnapp]);
+      if (mine !== controllers[key]) return;
+      const sp = snapp.status === 'fulfilled' && Array.isArray(snapp.value?.places) ? snapp.value.places : [];
+      if (own.status === 'rejected' && !sp.length) throw own.reason;
+      const data = own.status === 'fulfilled' ? own.value : { places: [] };
+      pick.places = mergePlaces(sp, data.places); pick.status = pick.places.length ? 'ok' : 'empty'; pick.geocoder = data.geocoder; pick.coordinates = data.coordinates;
+    }
     catch (error) { if (mine !== controllers[key] || error?.kind === 'aborted') return; pick.places = []; pick.status = 'error'; }
     drawPick(key);
   }
@@ -154,8 +186,14 @@ export function createTripView(ctx) {
     lists[key].replaceChildren(...nodes(pick.status === 'loading' ? [h('p', { class: 'fd-note', text: 'در حال جست وجو…' })]
       : pick.status === 'error' ? [h('p', { class: 'fd-note', role: 'alert', text: 'جست وجوی مکان انجام نشد.' })]
       : pick.status === 'empty' ? [h('p', { class: 'fd-note', role: 'status', text: COORDINATE_ERRORS[pick.coordinates] ?? GEOCODER_EMPTY[pick.geocoder] ?? GEOCODER_EMPTY.ok })]
-      : [...pick.places.map(place => h('button', { type: 'button', role: 'option', class: 'tp-place', onClick: () => choose(key, place) },
-        h('b', { text: place.name }), h('span', { text: placeDetail(place) }))),
+      : [...pick.places.map(place => {
+        const row = h('button', { type: 'button', role: 'option', class: 'tp-place', onClick: () => choose(key, place) }, h('b', { text: place.name }), h('span', { text: placeDetail(place) }));
+        if (!Array.isArray(place.gates) || !place.gates.length) return row;
+        // A hospital or campus has several doors far apart: the route can start or end at the right one.
+        return h('div', { class: 'tp-place-wrap' }, row, h('div', { class: 'tp-gates', role: 'group', 'aria-label': `درهای ${place.name}` },
+          h('small', { text: 'ورودی‌ها:' }),
+          ...place.gates.map(g => h('button', { type: 'button', class: 'tp-gate', onClick: () => choose(key, { ...place, name: `${place.name}، ${g.name}`, lat: g.lat, lon: g.lon, gates: [] }) }, g.name))));
+      }),
         // A station match alone can hide why no address came back; say it once, under the list.
         pick.geocoder && pick.geocoder !== 'ok' && pick.geocoder !== 'skipped' && !pick.places.some(p => p.kind === 'address') && GEOCODER_EMPTY[pick.geocoder] && pick.geocoder !== 'no_match'
           ? h('p', { class: 'fd-note', text: GEOCODER_EMPTY[pick.geocoder] }) : null]));
@@ -163,6 +201,7 @@ export function createTripView(ctx) {
   function placeDetail(place) {
     if (place.precision === 'coordinates') return place.nearStation ? `${PRECISION.coordinates}؛ نزدیک ترین ایستگاه: ${place.nearStation.name}، فاصلهٔ هوایی ${meters(place.nearStation.distanceM)}` : PRECISION.coordinates;
     if (place.precision === 'station' && Array.isArray(place.lines) && place.lines.length) return `${PRECISION.station}، خط ${place.lines.map(fa).join(' و ')}`;
+    if (place.precision === 'poi') return [place.category || PRECISION.poi, place.area, Number.isFinite(place.distanceM) ? `${meters(place.distanceM)} از مرکز نقشه` : null, place.source === 'snapp_map' ? 'نقشهٔ اسنپ' : null].filter(Boolean).join(' · ');
     return PRECISION[place.precision] ?? '';
   }
   function choose(key, place, { auto = false } = {}) {
@@ -176,6 +215,13 @@ export function createTripView(ctx) {
     S.pick[key] = { q: '', status: 'idle', places: [] }; inputs[key].value = '';
     if (selects[key]) selects[key].value = '';
     drawPick(key); drawChosen(); S.result = null; S.status = 'idle'; drawOut(); drawSubmit();
+    // A point chosen from a list (search, station, saved address) is shown on the map, close up and under the pin, so the
+    // person can see it is the right place (the owner's check: «دانشگاه آزاد» must land on the campus, not a square).
+    // The route view later fits both ends.
+    if (!auto) {
+      try { map.recenter?.(S[key], 16, { animate: true }); map.redraw?.(); }
+      catch { /* the map is not built yet (first draw) */ }
+    }
     advance(auto);
   }
   // Snapp's order: the origin first, then the destination, then the trip. A step that is already settled is skipped.
@@ -210,7 +256,7 @@ export function createTripView(ctx) {
     let ok = false;
     try {
       const c = await resolveUserCoords(globalThis.window?.Telegram?.WebApp);
-      S.from = { lat: Math.round(c.latitude * 1e5) / 1e5, lon: Math.round(c.longitude * 1e5) / 1e5, name: 'موقعیت من', precision: 'gps' }; S.locating = 'ok'; ok = true; map?.recenter(S.from, 15);
+      S.from = { lat: Math.round(c.latitude * 1e5) / 1e5, lon: Math.round(c.longitude * 1e5) / 1e5, name: 'موقعیت من', precision: 'gps' }; S.locating = 'ok'; ok = true; map?.recenter(S.from, TRIP_ZOOM.here);
     } catch (error) { S.locating = ['denied', 'timeout'].includes(error?.kind) ? error.kind : 'unavailable'; if (S.locating === 'denied') S.denials = (S.denials ?? 0) + 1; }
     S.result = null; S.status = 'idle'; drawChosen(); drawLocate(); drawOut(); drawSubmit(); drawOrigin();
     return ok;
@@ -273,8 +319,15 @@ export function createTripView(ctx) {
       fromName: suggestion?.pickup?.street || (suggestion?.pickup ? 'مبدأ پیشنهادی' : S.from?.name),
       toName: suggestion?.dropoff?.street || (suggestion?.dropoff ? 'مقصد پیشنهادی' : S.to?.name),
       onClose: () => sheet.close(),
+      // The accepted driver on Besrah's map: the first position frames the driver and the pickup, later ones only move the car.
+      onDriverLocation: loc => {
+        const first = loc && !S.snappDriver;
+        S.snappDriver = loc;
+        if (first) map.fit([loc, from]);
+        map.redraw();
+      },
     });
-    sheet.open(request.el, { labelledBy: 'snapp-request-title', onClosed: request.close });
+    sheet.open(request.el, { labelledBy: 'snapp-request-title', onClosed: () => { request.close(); S.snappDriver = null; map.redraw(); } });
     request.quote();
   }
 
@@ -381,6 +434,20 @@ export function createTripView(ctx) {
       h('div', { class: 'fd-row' }, q.answers.map(a => h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', onClick: () => { store.setPrefs({ ...store.prefs(), transitPriority: a.priority }); plan(); } }, a.label))),
       h('p', { class: 'fd-note', text: 'پاسخ شما فقط روی همین دستگاه ذخیره می شود و در پروفایل قابل تغییر است.' }));
   }
+  // More whole trips (other bus lines, bus + metro, one change between buses), folded under the two cards. Choosing one
+  // moves it into the cards so the map, the route line and navigation follow it.
+  function alternativesBlock(r) {
+    const more = Array.isArray(r.alternatives) ? r.alternatives : [];
+    if (!more.length) return null;
+    const pick = o => { stopFollow(); r.alternatives = more.filter(x => x !== o); r.options = [...r.options, o]; S.sel = r.options.length - 1; drawOut(); showRoute(); };
+    return h('details', { class: ['tp-more', 'cm-card'] },
+      h('summary', { text: `گزینه‌های دیگر (${fa(more.length)})` }),
+      h('ul', { class: 'tp-more__list' }, more.map(o => h('li', { class: 'tp-more__item' },
+        h('button', { type: 'button', class: 'tp-more__pick', onClick: () => pick(o) },
+          h('b', { text: o.title }),
+          h('span', { text: [chain(o.legs), o.arriveAt ? `رسیدن حدود ${clock(o.arriveAt)}` : 'زمان رسیدن نامعلوم', Number.isFinite(o.totalS) ? durationLabel(o.totalS) : null].filter(Boolean).join(' · ') }))))));
+  }
+
   function drawOut() {
     queueMicrotask(() => map?.redraw?.());
     if (S.status === 'loading') { out.replaceChildren(h('div', { class: 'fd-skeleton', 'aria-busy': 'true', 'aria-label': 'در حال محاسبه' }, [0, 1].map(() => h('div', { class: 'cm-skel fd-skeleton__card' })))); return; }
@@ -393,6 +460,7 @@ export function createTripView(ctx) {
     out.replaceChildren(...nodes(
       r.status !== 'ok' ? h('p', { class: 'tp-status', role: 'status', text: REASONS[r.reason] ?? 'نتیجه ناقص است.' }) : null,
       r.options.length ? r.options.map((o, i, all) => optionCard(o, r.decision, i, all)) : h('div', { class: 'empty-state' }, h('p', { text: REASONS[r.reason] ?? 'گزینه ای پیدا نشد.' })),
+      alternativesBlock(r),
       questionBlock(r.decision),
       S.snapp?.data ? snappPriceBlock(S.snapp.data, { faTime: t => new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }), search: S.snappSearch ?? { status: 'idle' }, onFind: typeof api.snappCandidates === 'function' ? findCheapest : null, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null }) : S.snapp?.note ? h('p', { class: 'fd-note', role: 'status', text: S.snapp.note }) : null,
       r.decision?.notes?.length ? h('ul', { class: 'fd-notes' }, r.decision.notes.map(t => h('li', { text: t }))) : null,
@@ -419,6 +487,10 @@ export function createTripView(ctx) {
   // The summary repeats the chosen names (the picker blocks hold the originals and stay hidden after their step).
   const chosenCopy = { from: h('p', { class: 'tp-chosen' }), to: h('p', { class: 'tp-chosen' }) };
   // Address search follows the map: looking at another city searches there (the server keeps Mashhad as the default).
+  function snappNear() {
+    const c = map?.center?.();
+    return c && Number.isFinite(c.lat) && Number.isFinite(c.lon) ? { lat: Math.round(c.lat * 1e4) / 1e4, lon: Math.round(c.lon * 1e4) / 1e4 } : { lat: 36.297, lon: 59.606 };
+  }
   function searchNear() {
     const c = map?.center?.();
     if (!c || (c.lat >= 35.9 && c.lat <= 36.7 && c.lon >= 59.0 && c.lon <= 60.2)) return undefined;
@@ -559,9 +631,9 @@ export function createTripView(ctx) {
     map.pulseRoute();
   }
   const map = createMapPicker({
-    inline: true, label: 'نقطه', zoom: 13, focusY: PIN_Y, onLocate: () => locateOnMap(),
+    inline: true, label: 'نقطه', zoom: TRIP_ZOOM.open, focusY: PIN_Y, onLocate: () => locateOnMap(),
     // while navigating only the destination is marked; the person's own dot is the start (as in other map apps)
-    markers: () => [!F.on && S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }].filter(Boolean),
+    markers: () => [!F.on && S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }].filter(Boolean),
     routes: () => routeLines(),
     live: () => (F.on || F.state?.status === 'arrived' ? (F.fixes.length ? { ...F.fixes.at(-1), heading: headingOf(F.fixes) } : null) : null),
     onInteract: () => { if (F.on) queueMicrotask(drawNav); },
@@ -580,7 +652,7 @@ export function createTripView(ctx) {
   const pickPlace = (key, p) => {
     if (key === 'from') S.gps = false;
     choose(key, { lat: p.lat, lon: p.lon, name: placeLabel(p), precision: 'coordinates' }, { auto: true });
-    map.recenter(p, 15);
+    map.recenter(p, TRIP_ZOOM.here);
   };
   function drawPlaces() {
     const has = typeof store?.places === 'function' && store.places().length > 0;

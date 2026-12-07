@@ -319,3 +319,145 @@ test('the slider has every step Snapp sends: the lowest price is the lowest of S
   assert.equal(f.defaultStep, 0);
   assert.equal(parseFlexi({ is_upfront_enabled: true, config: { default_step: -500 }, prices }).defaultStep, -100);
 });
+
+test('after a request the ride state is followed: searching with Snapp’s text, the driver, cancel; polling stops at the end', async t => {
+  installFoodDom(t);
+  const { rideTracker } = await import('./ui/snapp-link.js');
+  const { parseRide } = await import('./snapp-device.js');
+  const answers = [
+    { phase: 'none', state: null, rideId: null, driver: null, messages: [] },
+    parseRide({ data: { started_ride: { ride_info: { ride_id: 'r1', current_state: 1 } } } }, { data: { events: [{ type: 'passenger_waiting_message', data: { ride_id: 'r1', messages: ['درخواست سفر را به ۸ رانندهٔ نزدیکتان ارسال کرده‌ایم...'] } }] } }),
+    parseRide({ data: { ride: { ride_info: { ride_id: 'r1', current_state: 2 }, driver: { driver_name: 'رضا', vehicle_model: 'سمند' } } } }),
+  ];
+  const cancels = [];
+  const api = { snappRideStatus: async () => answers.shift() ?? answers.at(-1), snappRideCancel: async (_s, id, state) => { cancels.push([id, state]); return { status: 'cancelled' }; } };
+  const store = { snappSession: () => ({ access: 'a'.repeat(40) }) };
+  const queued = [];
+  let clock = 0;
+  const tr = rideTracker({ api, store, now: () => clock, setTimer: fn => { queued.push(fn); return queued.length; }, clearTimer: () => {} });
+  const text = () => findAll(tr.el, () => true).map(n => n.textContent).join(' ');
+  tr.start(); await flushView();
+  assert.match(text(), /در حال ثبت درخواست/);
+  clock = 65_000; await queued.shift()(); await flushView();
+  assert.match(text(), /در جست‌وجوی راننده/); assert.match(text(), /به ۸ رانندهٔ نزدیکتان ارسال/); assert.match(text(), /زمان جست‌وجو: ۱:۰۵/);
+  const cancel = findAll(tr.el, n => n.tagName === 'button')[0];
+  assert.equal(cancel.hidden, false);
+  await queued.shift()(); await flushView();
+  assert.match(text(), /راننده پیدا شد/); assert.match(text(), /رضا · خودرو: سمند/);
+  await cancel.dispatch('click'); await flushView();
+  assert.deepEqual(cancels, [['r1', 2]]);
+  assert.match(text(), /سفر لغو شد/);
+  assert.equal(tr.last.phase, 'cancelled');
+});
+
+test('parseRide in the app reads Snapp’s ride the same way as the server', async () => {
+  const { parseRide, cancelStep } = await import('./snapp-device.js');
+  assert.deepEqual(parseRide({ data: { started_ride: { ride_info: { ride_id: 7, current_state: 4 } } } }), { phase: 'boarded', state: 4, rideId: '7', driver: null, messages: [], price: null });
+  assert.equal(parseRide({}).phase, 'none');
+  assert.equal(cancelStep(1), 'waiting'); assert.equal(cancelStep(2), 'inride'); assert.equal(cancelStep(5), null);
+});
+
+// ── What a linked account adds (read-only): Snapp map search with gates, saved places, cancel heads-up, driver rating. ──
+const MAP_SEARCH = { predictions: [
+  { name: 'بیمارستان نمونه', structured_formatting: { main_text: 'بیمارستان نمونه', secondary_text: 'مشهد، محله نمونه' }, type: 'amenity:hospital',
+    location: { latitude: '36.2885', longitude: '59.5904' }, distance: 1675, gateways: [{ location: { latitude: 36.29044, longitude: 59.59611 }, name: 'درِ شرقی' }] },
+  { name: 'غلط‌یاب', type: 'smapp:autocorrection', location: { latitude: '36.3', longitude: '59.6' } },
+] };
+
+test('Snapp account parsers in the app read the same as the server', async () => {
+  const { parseMapSearch, parseSavedPlaces, parseHeadsup, parseDriverInfo } = await import('./snapp-device.js');
+  assert.deepEqual(parseMapSearch(MAP_SEARCH), [{ name: 'بیمارستان نمونه', lat: 36.2885, lon: 59.5904, precision: 'poi', source: 'snapp_map', category: 'بیمارستان', icon: 'hospital',
+    area: 'مشهد، محله نمونه', distanceM: 1675, gates: [{ name: 'درِ شرقی', lat: 36.29044, lon: 59.59611 }] }]);
+  assert.deepEqual(parseSavedPlaces({ data: { places: [{ name: 'خونه', location: { lat: 36.31, lng: 59.55, formatted_address: 'مشهد' } }, { name: 'x', location: { lat: 48, lng: 2 } }] } }),
+    [{ name: 'خونه', lat: 36.31, lon: 59.55, address: 'مشهد' }]);
+  assert.deepEqual(parseHeadsup({ data: { progress_display: { title: 'راننده در راه است', content: 'لغو نکنید', progress: 10 } } }), { title: 'راننده در راه است', content: 'لغو نکنید', progress: 10 });
+  assert.deepEqual(parseDriverInfo({ data: { driver_info: { rating: 4.56, age: '۳ سال', finish_rides: '', photo_url: 'x', driver_badge: { badges: [{ title: 'ماشین تمیز' }] } } } }),
+    { rating: 4.6, rides: null, tenure: '۳ سال', badges: ['ماشین تمیز'] });
+});
+
+test('Android bridge 5 reads the account from the phone; older builds go through the server, session not kept', async t => {
+  installFoodDom(t);
+  const { withDeviceSnapp } = await import('./snapp-device.js');
+  const sent = [];
+  const native = { version: () => 5, snappRequest(id, key, body, bearer, extra) {
+    sent.push({ key, bearer, extra, body: body ? JSON.parse(body) : null });
+    const res = key === 'map-search' ? MAP_SEARCH : key === 'saved-places' ? { data: { places: [] } } : key === 'ride-headsup' ? { data: { progress_display: { title: 't' } } } : { data: { driver_info: { rating: 5 } } };
+    setImmediate(() => globalThis.window.__besrahSnappDone(id, 200, JSON.stringify(res))); } };
+  const server = { snappPlaces: async () => ({ schemaVersion: 1, places: ['server'] }), snappConfig: async () => ({ clientId: 'c', clientSecret: 's', captchaClient: 'k', mapKey: '0123456789abcdef0123456789abcdef' }) };
+  const device = withDeviceSnapp(server, native);
+  const r = await device.snappPlaces(SESSION, 'بیمارستان', { lat: 36.297, lon: 59.606 });
+  assert.equal(r.places[0].gates[0].name, 'درِ شرقی');
+  const q = new URLSearchParams(sent[0].extra);
+  assert.deepEqual([sent[0].key, sent[0].bearer, q.get('input'), q.get('gps_location')], ['map-search', SESSION.access, 'بیمارستان', '36.29700,59.60600']);
+  assert.match(sent[0].extra, /^[A-Za-z0-9%._,=&+-]+$/);   // what the Java side accepts
+  assert.deepEqual(sent[0].body, { mapKey: '0123456789abcdef0123456789abcdef' });   // from Besrah's config, not the code
+  await assert.rejects(withDeviceSnapp({ ...server, snappConfig: async () => ({}) }, native).snappPlaces(SESSION, 'q'));
+  assert.equal((await device.snappRideHeadsup(SESSION, 'SNP-1')).headsup.title, 't');
+  assert.equal((await device.snappRideDriver(SESSION, 'SNP-1')).driver.rating, 5);
+  await assert.rejects(device.snappRideDriver(SESSION, '../x'));
+  assert.deepEqual((await withDeviceSnapp(server, { ...native, version: () => 4 }).snappPlaces(SESSION, 'q')).places, ['server']);
+});
+
+test('place search with a linked Snapp: Snapp’s results (with gates) join ours; a gate can be chosen as the point', async () => {
+  const { mergePlaces } = await import('./views/trip.js');
+  const station = { name: 'ایستگاه شریعتی', lat: 36.3, lon: 59.6, precision: 'station' };
+  const ownDup = { name: 'بیمارستان نمونه', lat: 36.2886, lon: 59.5905, precision: 'poi' }, ownOther = { name: 'جای دیگر', lat: 36.35, lon: 59.5, precision: 'poi' };
+  const snapp = [{ name: 'بیمارستان نمونه', lat: 36.2885, lon: 59.5904, precision: 'poi', source: 'snapp_map', gates: [] }];
+  assert.deepEqual(mergePlaces(snapp, [station, ownDup, ownOther]).map(p => p.name), ['ایستگاه شریعتی', 'بیمارستان نمونه', 'جای دیگر']);
+  assert.equal(mergePlaces(snapp, [ownDup])[0].source, 'snapp_map');
+});
+
+test('ride tracker: the accepted driver’s rating, and Snapp’s heads-up before cancelling (second tap cancels)', async t => {
+  installFoodDom(t);
+  const { rideTracker } = await import('./ui/snapp-link.js');
+  const accepted = { phase: 'accepted', state: 2, rideId: 'r2', driver: { name: 'رضا', vehicle: 'سمند', plateImage: null }, messages: [], price: null };
+  const cancels = [];
+  const api = { snappRideStatus: async () => accepted, snappRideCancel: async (_s, id, st) => { cancels.push([id, st]); return { status: 'cancelled' }; },
+    snappRideDriver: async () => ({ schemaVersion: 1, driver: { rating: 4.6, tenure: '۳ سال', rides: null, badges: ['ماشین تمیز'] } }),
+    snappRideHeadsup: async () => ({ schemaVersion: 1, headsup: { title: 'راننده ۷ دقیقه پیش راه افتاده است', content: 'از لغو غیرضروری خودداری کنید.', progress: 10 } }) };
+  const store = { snappSession: () => SESSION };
+  const tr = rideTracker({ api, store, setTimer: () => 1, clearTimer: () => {} });
+  const text = () => findAll(tr.el, () => true).map(n => n.textContent).join(' ');
+  tr.start(); await flushView(); await flushView();
+  assert.match(text(), /امتیاز ۴.۶ از ۵ · ۳ سال در اسنپ · ماشین تمیز/);
+  const [cancel, keep] = findAll(tr.el, n => n.tagName === 'button');
+  await cancel.dispatch('click'); await flushView();
+  assert.deepEqual(cancels, []);
+  assert.match(text(), /راننده ۷ دقیقه پیش راه افتاده است/); assert.equal(cancel.textContent, 'بله، سفر لغو شود'); assert.equal(keep.hidden, false);
+  await keep.dispatch('click'); await flushView();
+  assert.equal(keep.hidden, true); assert.match(cancel.textContent, /ممکن است هزینه داشته باشد/);
+  await cancel.dispatch('click'); await flushView(); await cancel.dispatch('click'); await flushView();
+  assert.deepEqual(cancels, [['r2', 2]]);
+});
+
+test('Snapp’s saved places: kind guessed from the name', async () => {
+  const { guessKind } = await import('./views/places.js');
+  assert.deepEqual(['خونهٔ ما', 'شرکت', 'دانشگاه فردوسی', 'مترو'].map(n => guessKind(n)), ['home', 'work', 'uni', 'other']);
+  assert.equal(guessKind('خونه ۲', [{ kind: 'home' }]), 'other');
+});
+
+test('after a driver accepts, the tracker follows the driver’s position for the map and shows Snapp’s arrival time; stopping clears it', async t => {
+  installFoodDom(t);
+  const { rideTracker } = await import('./ui/snapp-link.js');
+  const { parseDriverLocation } = await import('./snapp-device.js');
+  assert.deepEqual(parseDriverLocation({ data: { location: { lat: 36.29, lng: 59.61, bearing: 271.6, timestamp: 1796618700 }, eta: { formatted: '۵ دقیقه' }, state: 2 } }),
+    { lat: 36.29, lon: 59.61, bearing: 272, eta: '۵ دقیقه', timestamp: 1796618700 });
+  assert.equal(parseDriverLocation({ data: { location: null } }), null);
+  const phases = [
+    { phase: 'searching', state: 1, rideId: 'r3', driver: null, messages: [] },
+    { phase: 'accepted', state: 2, rideId: 'r3', driver: { name: 'رضا', vehicle: null, plateImage: null }, messages: [] },
+    { phase: 'finished', state: 5, rideId: 'r3', driver: null, messages: [] },
+  ];
+  let asked = 0;
+  const api = { snappRideStatus: async () => phases.shift(), snappDriverLocation: async (_s, id) => { asked++; assert.equal(id, 'r3'); return { schemaVersion: 1, location: { lat: 36.29, lon: 59.61, bearing: 90, eta: '۵ دقیقه' } }; } };
+  const seen = [], queued = [];
+  const tr = rideTracker({ api, store: { snappSession: () => SESSION }, setTimer: fn => { queued.push(fn); return 1; }, clearTimer: () => {}, onDriverLocation: l => seen.push(l) });
+  const text = () => findAll(tr.el, () => true).map(n => n.textContent).join(' ');
+  tr.start(); await flushView();
+  assert.equal(asked, 0, 'no position while searching');
+  await queued.shift()(); await flushView();
+  assert.equal(asked, 1); assert.deepEqual(seen.at(-1), { lat: 36.29, lon: 59.61, bearing: 90, eta: '۵ دقیقه', phase: 'accepted' });
+  assert.match(text(), /رسیدن راننده به مبدأ: ۵ دقیقه/);
+  await queued.shift()(); await flushView();
+  assert.equal(seen.at(-1), null, 'the driver leaves the map when the ride ends');
+});

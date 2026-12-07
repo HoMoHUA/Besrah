@@ -45,3 +45,4 @@ apps/android/build/
 
 # Generated OpenStreetMap tile archive and builder scratch files
 /data/map/
+/data/places/

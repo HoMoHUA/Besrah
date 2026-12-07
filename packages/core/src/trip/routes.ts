@@ -11,16 +11,22 @@ import { decideTrip, TRIP_PRIORITIES, type TripPriority } from '../decision/trip
 import { haversineM, planTrip, type MetroPlanner, type StationGeo } from './plan.js';
 import { parseCoordinates } from './coords.js';
 import type { GeocodeOutcome } from './neshan.js';
+import { distM, searchPlaces, sharedPlaces, type PlaceIndex } from '../places/index.js';
 
 /** Why a geocoded address is or is not in `places`. `not_enabled` = the key is not entitled to the service (Neshan 485 / 401 / 403). */
 export type GeocoderState = 'ok' | 'no_match' | 'outside_coverage' | 'unavailable' | 'not_enabled' | 'not_configured' | 'skipped';
 export type CoordinateState = 'none' | 'ok' | 'invalid' | 'outside_coverage';
 export interface Place {
-  kind: 'station' | 'address' | 'coordinates'; name: string; lat: number; lon: number;
-  precision: 'station' | 'geocoded' | 'coordinates'; source: 'network' | 'neshan_geocoding' | 'user_input';
+  kind: 'station' | 'address' | 'coordinates' | 'poi'; name: string; lat: number; lon: number;
+  precision: 'station' | 'geocoded' | 'coordinates' | 'poi'; source: 'network' | 'neshan_geocoding' | 'neshan_search' | 'osm' | 'user_input';
   lines?: number[]; nearStation?: { name: string; distanceM: number };
+  /** A named place: what it is («دانشگاه»), the neighbourhood or address, and how far it is from where the map looks. */
+  category?: string; area?: string; distanceM?: number;
 }
+export type SearchState = 'ok' | 'no_match' | 'not_enabled' | 'unavailable' | 'not_configured';
+const MASHHAD_CENTRE = { lat: 36.2970, lon: 59.6062 };
 const NOTES = {
+  poi: 'مکان‌ها از نقشهٔ بازِ ایران (OpenStreetMap) و جست‌وجوی نشان پیدا شده‌اند؛ پس از انتخاب، نقشه همان نقطه را نشان می‌دهد تا بررسی کنید.',
   address: 'نقطهٔ نشانی پیدا شده تقریبی است؛ پیش از حرکت روی نقشهٔ مقصد بررسی کنید.',
   coordinates: 'این نقطه همان مختصاتی است که وارد کردید؛ بسراه آن را تغییر نمی دهد و نام مکان را حدس نمی زند.',
 } as const;
@@ -34,7 +40,7 @@ export const MASHHAD = { latMin: 35.9, latMax: 36.7, lonMin: 59.0, lonMax: 60.2 
 /** Car, walk and Snapp work anywhere in Iran; metro and bus only in Mashhad. */
 export const IRAN = { latMin: 24.0, latMax: 40.5, lonMin: 43.5, lonMax: 64.0 };
 import type { BusPlanner } from '../bus/plan.js';
-export interface TripRoutesOptions { bus?: BusPlanner | null; router?: Router; stations?: readonly StationGeo[]; metro?: JourneyBetaHandle | MetroPlanner | null; now?: () => number; limiterClock?: () => number }
+export interface TripRoutesOptions { places?: { get(): Promise<PlaceIndex | null> }; bus?: BusPlanner | null; router?: Router; stations?: readonly StationGeo[]; metro?: JourneyBetaHandle | MetroPlanner | null; now?: () => number; limiterClock?: () => number }
 
 export function loadStationGeo(path: URL | string = new URL('../../../../data/network.json', import.meta.url)): StationGeo[] {
   const raw = JSON.parse(readFileSync(path, 'utf8')) as { stations?: Array<{ id: string; name: string; lat: number; lon: number; lines: number[] }> };
@@ -61,6 +67,7 @@ export function registerTrip(app: FastifyInstance, opts: TripRoutesOptions = {})
   let stations: readonly StationGeo[] | null = opts.stations ?? null;
   const geo = (): readonly StationGeo[] => (stations ??= loadStationGeo());
   const metro: MetroPlanner | null = !opts.metro ? null : typeof opts.metro === 'function' ? opts.metro : (l, o, d, r) => (opts.metro as JourneyBetaHandle).planMetro(l, o, d, r) as ReturnType<MetroPlanner>;
+  const placesStore = opts.places ?? sharedPlaces();
   const gate = createGate(3), global = createWindowLimiter(90, 60_000, clock, 1), client = createWindowLimiter(20, 60_000, clock);
   const head = (reply: FastifyReply) => reply.header('Cache-Control', 'no-store').header('X-Content-Type-Options', 'nosniff');
   const guard = (req: FastifyRequest, reply: FastifyReply): boolean => {
@@ -116,8 +123,10 @@ export function registerTrip(app: FastifyInstance, opts: TripRoutesOptions = {})
     const local = !near || inMashhad(near);
     const covered = (p: LatLon) => (local ? inMashhad(p) : inIran(p) && haversineM(p, near!) <= 80_000);
     if (typeof q !== 'string' || q.trim().length < 2 || q.length > 400) return bad(reply, 'q');
+    let search: SearchState = 'not_configured', osm: 'ok' | 'no_match' | 'unavailable' = 'no_match';
     const send = (places: Place[], geocoder: GeocoderState, coordinates: CoordinateState) =>
-      head(reply).send({ schemaVersion: 1, places, geocoder, coordinates, note: NOTES[coordinates === 'ok' ? 'coordinates' : 'address'] });
+      head(reply).send({ schemaVersion: 1, places, geocoder, coordinates, search, osm,
+        note: coordinates === 'ok' ? NOTES.coordinates : places.some(p => p.kind === 'poi') ? NOTES.poi : NOTES.address });
 
     // 1) A pasted coordinate pair or map link: validated offline, never sent to the geocoder.
     const parsed = parseCoordinates(q);
@@ -130,12 +139,43 @@ export function registerTrip(app: FastifyInstance, opts: TripRoutesOptions = {})
     }
     if (q.length > 60) return bad(reply, 'q');
 
-    // 2) Station names, offline. 3) One single-result geocode (Neshan v6); multi-result search is not used.
+    // 2) Station names, offline. 3) Named places: Neshan's place search when the key is entitled to it, and the OpenStreetMap
+    //    index of Iran (scripts/places) always. 4) Only when no named place matched: one geocode, shown as approximate.
     const key = normName(q);
-    const places: Place[] = (local ? geo() : []).filter(s => normName(s.name).includes(key)).slice(0, 5)
+    const places: Place[] = (local ? geo() : []).filter(s => normName(s.name).includes(key)).slice(0, 3)
       .map(s => ({ kind: 'station', name: `ایستگاه ${s.name}`, lat: s.lat, lon: s.lon, precision: 'station', source: 'network', lines: [...s.lines] }));
+    const centre = near ?? MASHHAD_CENTRE;
+    const radiusM = local ? 60_000 : 80_000;
+    const pois: Place[] = [];
+    if (router.configured && router.search) {
+      if (!gate.tryEnter()) return head(reply).code(429).header('Retry-After', '2').send({ error: 'busy' });
+      try {
+        const out = await router.search(q.trim(), centre);
+        if (out.status === 'ok') {
+          search = out.items.length ? 'ok' : 'no_match';
+          for (const it of out.items) {
+            if (!covered(it)) continue;
+            pois.push({ kind: 'poi', name: it.title, lat: Math.round(it.lat * 1e5) / 1e5, lon: Math.round(it.lon * 1e5) / 1e5, precision: 'poi', source: 'neshan_search',
+              ...(it.category ? { category: it.category } : {}), ...(it.address ? { area: it.address } : {}), distanceM: Math.round(distM(centre, it)) });
+          }
+        } else search = out.code === 'unauthorized' ? 'not_enabled' : 'unavailable';
+      } finally { gate.leave(); }
+    }
+    const index = await placesStore.get();
+    if (!index) osm = 'unavailable';
+    else {
+      const found = searchPlaces(index, q, centre, { limit: 8, radiusM });
+      osm = found.length ? 'ok' : 'no_match';
+      for (const f of found) {
+        if (pois.some(p => distM(p, f) < 200 && (normName(p.name).includes(normName(f.name)) || normName(f.name).includes(normName(p.name))))) continue;
+        pois.push({ kind: 'poi', name: f.name, lat: Math.round(f.lat * 1e5) / 1e5, lon: Math.round(f.lon * 1e5) / 1e5, precision: 'poi', source: 'osm',
+          category: f.category, ...(f.area ? { area: f.area } : {}), ...(f.distanceM !== null ? { distanceM: f.distanceM } : {}) });
+      }
+    }
+    places.push(...pois.slice(0, 8));
     let geocoder: GeocoderState = 'not_configured';
-    if (router.configured && places.length < 5) {
+    if (pois.length) geocoder = router.configured ? 'skipped' : 'not_configured';
+    else if (router.configured && places.length < 5) {
       if (!gate.tryEnter()) return head(reply).code(429).header('Retry-After', '2').send({ error: 'busy' });
       try {
         const text = !local || /مشهد/.test(q) ? q : `مشهد ${q}`;
