@@ -298,7 +298,12 @@ export function createTripView(ctx) {
   function advance(auto) {
     const next = !S.from && S.step === 'from' ? 'from' : !S.to ? 'to' : 'done';
     setStep(next);
-    if (auto && next === 'done' && S.from && S.status === 'idle') plan();
+    // As in Tapsi: once both ends are known the pin goes, the map pulls back to show the whole way, and the trip is asked
+    // for at once (a destination picked from a list too, not only one confirmed on the map).
+    if (next === 'done') {
+      try { showRoute(); } catch { /* the map is not built yet (first draw) */ }
+      if (S.status === 'idle' && (S.from || S.gps)) plan();
+    }
   }
   function drawChosen() {
     map?.redraw();
@@ -353,7 +358,7 @@ export function createTripView(ctx) {
     settingsBtn.hidden = !(S.locating === 'denied' && repeated && canOpenLocationSettings(tg()));
   }
 
-  const submit = h('button', { type: 'button', class: 'cm-btn tp-submit', onClick: () => plan() }, 'مسیر را پیدا کن');
+  const submit = h('button', { type: 'button', class: 'cm-btn tp-submit', onClick: () => (sameTrip() ? showRoute() : plan()) }, 'مسیر را پیدا کن');
   function drawSubmit() { submit.disabled = !(S.to && (S.from || S.gps)) || S.status === 'loading'; submit.textContent = S.status === 'loading' ? 'در حال محاسبه…' : 'مسیر را پیدا کن'; }
 
   // Live Snapp price for the same trip: the person's own session when they linked Snapp in Profile, else the shared check.
@@ -570,6 +575,10 @@ export function createTripView(ctx) {
     }
     drawOut();
   }
+  // The trip is asked for by itself once both ends are set; pressing «مسیر را پیدا کن» again for the same two points
+  // only shows the route again instead of asking twice.
+  const tripKey = () => (S.from && S.to ? `${S.from.lat},${S.from.lon}>${S.to.lat},${S.to.lon}` : null);
+  const sameTrip = () => Boolean(tripKey()) && S.plannedKey === tripKey() && (S.status === 'loading' || S.status === 'ok');
   async function plan({ keepNav = false } = {}) {
     if (!(S.to && (S.from || S.gps))) return;
     if (!S.from) {
@@ -583,6 +592,7 @@ export function createTripView(ctx) {
     tapsiController?.abort?.(); tapsiController = null; S.tapsi = null; S.tapsiNearby = null;
     // A new route while navigating keeps the old line on the map until the new one arrives.
     if (!keepNav) { S.status = 'loading'; S.result = null; drawOut(); drawSubmit(); }
+    S.plannedKey = tripKey();
     try {
       const payload = { from: { lat: S.from.lat, lon: S.from.lon }, to: { lat: S.to.lat, lon: S.to.lon }, ...(store?.prefs?.().transitMaxWalkMin ? { maxWalkMin: store.prefs().transitMaxWalkMin } : {}), ...(store?.prefs?.().transitPriority ? { priority: store.prefs().transitPriority } : {}) };
       const result = await api.trip(payload, mine.signal);
@@ -985,7 +995,7 @@ export function createTripView(ctx) {
     markers: () => [S.rideSearch && { ...S.rideSearch, kind: 'radar' }, !F.on && S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }, ...(S.snappDriver ? [] : (S.snappNearby?.cars ?? []).map(c => ({ ...c, kind: 'car', brand: 'snapp' }))), ...(S.snappDriver ? [] : (S.tapsiNearby?.cars ?? []).slice(0, 25).map(c => ({ ...c, kind: 'car', brand: 'tapsi' }))), ...bestMarks()].flat().filter(Boolean),
     routes: () => routeLines(),
     live: () => (F.on || F.state?.status === 'arrived' ? (F.fixes.length ? { ...F.fixes.at(-1), heading: headingOf(F.fixes) } : null) : null),
-    onInteract: () => { if (F.on) queueMicrotask(drawNav); },
+    onInteract: () => { S.touched = true; if (F.on) queueMicrotask(drawNav); },
     overlay: pinTag,
     onMove: () => pinMoved(),
     onSettle: point => readPinAddress(point),
@@ -1110,8 +1120,22 @@ export function createTripView(ctx) {
     inputs[key].value = value; S.pick[key].q = value; search(key);
     return true;
   };
+  // Opening Besrah's map: it goes to where the person is (as Tapsi does), the pin on them and their street in the box.
+  // The origin stays «my current position» until they confirm or pick another; a refusal is quiet (the city centre stays).
+  async function centerOnMe() {
+    if (S.step !== 'from' || S.from || (S.denials ?? 0) > 0) return;
+    S.touched = false;
+    try {
+      const c = await resolveUserCoords(tg());
+      if (S.touched || S.step !== 'from' || S.from) return;   // the person moved the map or chose meanwhile
+      const at = { lat: Math.round(c.latitude * 1e5) / 1e5, lon: Math.round(c.longitude * 1e5) / 1e5 };
+      S.here = at;
+      map.recenter?.(at, TRIP_ZOOM.here, { animate: true }); map.redraw?.();
+    } catch (error) { if (error?.kind === 'denied') S.denials = (S.denials ?? 0) + 1; }
+  }
   return { el, onShow(options) { fillSelect('from'); fillSelect('to'); drawPlaces(); map.start();
     if (acceptDestination(options?.to)) return;
+    if (!options?.fromText) centerOnMe();
     const from = prefill('from', options?.fromText), to = prefill('to', options?.toText);
     if (from) { S.gps = false; drawChosen(); drawSubmit(); drawOrigin(); }   // a typed origin replaces «my location»
     // Snapp's order holds on every entry (the home card too): the origin first. Only an origin already typed in «از بسراه

@@ -232,7 +232,7 @@ test('stations can be chosen from a list grouped by line, with no search request
   assert.equal(findAll(from, n => n.tagName === 'option').some(o => o.textContent === 'بی مختصات'), false);
   await from.dispatch('change', '1:وکیل‌آباد'); await flushView();
   await select(view, 'مقصد').dispatch('change', '1:غدیر'); await flushView();
-  assert.equal(requests.length, 0);
+  assert.equal(requests.filter(r => r.url === 'api/places').length, 0, 'no place search; the trip and its ride prices are asked for at once');
   assert.match(text(view), /ایستگاه وکیل‌آباد/);
   await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
   assert.deepEqual(requests[0].body, { from: { lat: 36.3461444, lon: 59.4422694 }, to: { lat: 36.25683, lon: 59.6202 } });
@@ -501,4 +501,28 @@ test('navigation: «نمای کلی» frees the camera and «دنبال کردن
   assert.equal(recenter.hidden, true);
   await button(view.el, 'پایان').dispatch('click'); await flushView();
   assert.equal(cleared, 1); assert.ok(!view.el.className.includes('is-navigating')); assert.ok(button(view.el, 'شروع مسیریابی'));
+});
+
+test('opening the map goes to where the person is (one position read, no trip asked); a refusal stays quiet', async t => {
+  let calls = 0;
+  const { view, requests } = setup(t, { browser: ok => { calls++; ok({ coords: gps }); } });
+  view.onShow(); await flushView(); await flushView();
+  assert.equal(calls, 1);
+  assert.equal(requests.filter(r => r.url === 'api/trip').length, 0);
+  assert.equal(button(view.el, 'تأیید مبدأ').hidden, false, 'the origin is still confirmed by the person');
+  view.onHide?.();
+  const denied = setup(t, { browser: (_ok, fail) => fail({ code: 1 }) });
+  denied.view.onShow(); await flushView();
+  assert.doesNotMatch(text(denied.view), /دسترسی به موقعیت داده نشد/, 'no message for a position nobody pressed for');
+  denied.view.onHide?.();
+});
+
+test('both ends chosen: the pin goes, the trip is asked at once, and pressing «مسیر را پیدا کن» again does not ask twice', async t => {
+  const { view, requests } = setup(t);
+  await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی');
+  await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر'); await flushView();
+  assert.equal(findAll(view.el, n => n.className?.includes?.('tp-map'))[0].dataset?.step ?? findAll(view.el, n => n.getAttribute?.('data-step'))[0]?.getAttribute('data-step'), 'done');
+  assert.equal(requests.filter(r => r.url === 'api/trip').length, 1);
+  await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
+  assert.equal(requests.filter(r => r.url === 'api/trip').length, 1);
 });
