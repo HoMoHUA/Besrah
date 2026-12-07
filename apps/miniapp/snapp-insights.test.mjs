@@ -3,8 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSnappInsights, usualPrice, spending, metres } from './snapp-insights.js';
 import { parseHistory, parseSuperSearch, parseRating, parseDebt, withDeviceSnapp } from './snapp-device.js';
-import { snappAccountBlock, snappUsualBlock, snappSuperResults } from './ui/snapp-link.js';
-import { installFoodDom } from './test-support/food-dom.mjs';
+import { snappAccountBlock, snappUsualBlock, snappSuperResults, snappSearchPart } from './ui/snapp-link.js';
+import { installFoodDom, findAll } from './test-support/food-dom.mjs';
 
 const text = n => (n?.textContent ?? '');
 const HISTORY = { data: { rides: [
@@ -103,4 +103,38 @@ test('Android app (bridge 7): the account and the Snapp search go from the phone
   let viaServer = 0;
   await withDeviceSnapp({ async snappAccountSummary() { viaServer++; return { schemaVersion: 1, summary: {}, rides: [] }; } }, { ...native, version: () => 6 }).snappAccountSummary(session, 1);
   assert.equal(viaServer, 1);
+});
+
+test('cheapest search tells the map its plan up front and every answer after it, in order', async () => {
+  const { cheapestSnapp } = await import('./snapp-search.js');
+  const from = { lat: 36.30, lon: 59.60 }, to = { lat: 36.33, lon: 59.55 };
+  const origins = [{ lat: 36.3001, lon: 59.6 }, { lat: 36.3003, lon: 59.6 }], destinations = [{ lat: 36.3301, lon: 59.55 }];
+  const table = new Map([['36.3>36.33', 200000], ['36.3001>36.33', 195000], ['36.3003>36.33', null], ['36.3001>36.3301', 190000]]);
+  const plans = [], steps = [];
+  const ask = async (a, b) => { const p = table.get(`${a.lat}>${b.lat}`); return { services: p ? [{ id: 1, enabled: true, priceToman: p }] : [] }; };
+  await cheapestSnapp({ from, to, origins, destinations, ask, sleep: async () => {}, onPlan: p => plans.push(p), onStep: (n, total, low, d) => steps.push([n, total, low, d.kind, d.point.lat, d.price]) });
+  assert.equal(plans.length, 1);
+  assert.deepEqual([plans[0].origins.length, plans[0].destinations.length], [2, 1]);
+  assert.deepEqual(steps, [[1, 4, 200000, 'base', 36.3, 200000], [2, 4, 195000, 'origin', 36.3001, 195000], [3, 4, 195000, 'origin', 36.3003, null], [4, 4, 190000, 'destination', 36.3301, 190000]]);
+  // An ask that fails is reported as failed, so the map can grey the point out instead of waiting on it.
+  const failed = [];
+  await cheapestSnapp({ from, to, origins, destinations: [], sleep: async () => {}, onStep: (n, t, l, d) => { if (d.failed) failed.push(d.point.lat); },
+    ask: async a => { if (a.lat === 36.3001) throw new Error('boom'); return { services: [{ id: 1, enabled: true, priceToman: 100000 }] }; } });
+  assert.deepEqual(failed, [36.3001]);
+});
+
+test('«more points» button: shown after a result until the widest level; the wider level number is passed on', t => {
+  installFoodDom(t);
+  const asked = [];
+  const best = { price: 181000, saving: 19000, pickup: { street: 'ب', walkM: 72 }, dropoff: null, data: { services: [{ id: 1, enabled: true, priceToman: 181000 }] } };
+  const done = level => snappSearchPart({ status: 'done', level, result: { base: { price: 200000 }, best, tried: [1, 2, 3] } }, { onMore: l => asked.push(l), onShow() {} });
+  const press = node => { const b = findAll(node, n => n.tagName === 'button' && /بپرس/.test(n.textContent))[0]; b?.listeners.get('click')?.({}); return b; };
+  assert.match(press(done(1)).textContent, /تا ۳۲۰ متر/);
+  assert.match(press(done(2)).textContent, /تا ۴۵۰ متر/);
+  assert.equal(press(done(3)), undefined);
+  assert.deepEqual(asked, [2, 3]);
+  const none = snappSearchPart({ status: 'done', level: 1, result: { base: { price: 200000 }, best: { saving: 0 }, tried: [1] } }, { onMore: l => asked.push(l) });
+  assert.match(none.textContent, /ارزان‌ترین است/);
+  assert.ok(press(none));
+  assert.equal(asked.at(-1), 2);
 });

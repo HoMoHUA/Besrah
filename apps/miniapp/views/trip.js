@@ -10,7 +10,7 @@ import { fa } from '../format.js';
 import { createMapPicker } from '../ui/map-picker.js';
 import { placeRow, placeLabel } from '../ui/places.js';
 import { decodePolyline, followState } from '../ui/polyline.js';
-import { navModel, navState, distanceText, headingOf } from '../ui/nav.js';
+import { navModel, navState, distanceText, headingOf, arrowGlyph } from '../ui/nav.js';
 import { snappPriceBlock, snappNearbyBlock, snappSearchPart, snappUsualBlock, createSnappRequest } from '../ui/snapp-link.js';
 import { usualPrice } from '../snapp-insights.js';
 import { cheapestSnapp } from '../snapp-search.js';
@@ -130,6 +130,12 @@ function legRow(leg) {
     case 'car': return row('با خودرو', `${durationLabel(leg.durationS)}، ${meters(leg.distanceM)}، با داده ترافیک مسیریاب`, 'routed');
     default: return null;
   }
+}
+
+// A navigation mark drawn with the HMSymbol icon font (mirrored for «slight right»).
+function navMark(arrow, extra = '') {
+  const [name, flip] = arrowGlyph(arrow);
+  return h('span', { class: [extra === 'tp-nav-then__mark' ? null : 'tp-nav-arrow', extra].filter(Boolean), 'aria-hidden': 'true' }, icon(name, flip ? 'tp-nav-flip' : ''));
 }
 
 export function createTripView(ctx) {
@@ -296,36 +302,113 @@ export function createTripView(ctx) {
   let snappController = null;
   // One Snapp ask with the person's own session (rotated sessions are kept; the device keeps the session).
   const snappAsk = async (a, b) => { const data = await api.snappPrice(a, b, store?.snappSession?.() ?? null); if (data.session) store.setSnappSession(data.session); return data; };
-  async function findCheapest() {
+  // ── The mini-map under «کمترین قیمت ممکن»: every point that will be priced, filled in as Snapp answers ──
+  // pts: { kind: 'origin' | 'destination', lat, lon, tone, price, text, ref }. view: 'pickup' (around the origin) or 'dropoff'.
+  const SCAN_MAX = { 1: 6, 2: 9, 3: 12 };
+  const kToman = v => (v / 1000).toLocaleString('fa-IR', { maximumFractionDigits: 1 });
+  const scanMarkers = () => {
+    const sc = S.snappScan; if (!sc) return [];
+    return [{ lat: sc.trip.from.lat, lon: sc.trip.from.lon, kind: 'from' }, { lat: sc.trip.to.lat, lon: sc.trip.to.lon, kind: 'to' },
+      ...sc.pts.map(p => ({ lat: p.lat, lon: p.lon, kind: 'scan', tone: p.tone, text: p.text }))];
+  };
+  const scanMap = createMapPicker({ inline: true, label: 'نقطه', zoom: 17, choices: [], quiet: true, markers: scanMarkers });
+  const tabPickup = h('button', { type: 'button', class: 'cm-chip', onClick: () => setScanView('pickup') }, 'نقاط سوار شدن');
+  const tabDropoff = h('button', { type: 'button', class: 'cm-chip', onClick: () => setScanView('dropoff') }, 'نقاط پیاده شدن');
+  const scanLegend = h('p', { class: 'snapp-mini__legend', role: 'note' });
+  const scanBox = h('section', { class: 'snapp-mini', 'aria-label': 'نقطه‌هایی که قیمتشان را از اسنپ می‌پرسیم' },
+    h('div', { class: 'snapp-mini__map' }, scanMap.el), h('div', { class: 'snapp-mini__bar', role: 'group', 'aria-label': 'بخش نقشه' }, tabPickup, tabDropoff), scanLegend);
+  let scanStarted = false;
+  const ensureScanMap = () => { if (!scanStarted) { scanStarted = true; scanMap.start(); } };
+  function scanFit() {
+    const sc = S.snappScan; if (!sc) return;
+    const pts = sc.view === 'dropoff' ? [sc.trip.to, ...sc.pts.filter(p => p.kind === 'destination')] : [sc.trip.from, ...sc.pts.filter(p => p.kind === 'origin')];
+    const run = () => { scanMap.fit?.(pts, { pad: 38, reserve: 8 }); scanMap.redraw?.(); };
+    // The map has no size until it is in the page: fit again a moment later.
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { run(); setTimeout(run, 280); }); else run();
+  }
+  function drawScanBar() {
+    const sc = S.snappScan; if (!sc) return;
+    const n = sc.pts.filter(p => p.kind === (sc.view === 'dropoff' ? 'destination' : 'origin')).length;
+    for (const [b, v] of [[tabPickup, 'pickup'], [tabDropoff, 'dropoff']]) b.setAttribute('aria-pressed', sc.view === v ? 'true' : 'false');
+    scanLegend.textContent = `${n.toLocaleString('fa-IR')} نقطه کنار ${sc.view === 'dropoff' ? 'مقصد' : 'مبدأ'}؛ عدد هر نقطه قیمت اسنپ به هزار تومان است (سبز ارزان‌تر، قرمز گران‌تر).`;
+  }
+  function setScanView(view) {
+    const sc = S.snappScan; if (!sc || sc.view === view) return;
+    sc.view = view; drawScanBar(); scanFit();
+  }
+  // The tone of a priced point against what it competes with: the asked trip for a pickup, the best pickup so far for a drop-off.
+  const toneOf = p => (p.isBest ? 'best' : p.price === null ? 'none' : p.price < p.ref ? 'cheap' : p.price > p.ref ? 'dear' : 'same');
+  function scanAsking() {
+    const sc = S.snappScan; if (!sc) return;
+    for (const p of sc.pts) if (p.tone === 'asking') p.tone = 'pending';
+    const next = sc.pts.find(p => p.tone === 'pending');
+    if (next) { next.tone = 'asking'; if (next.kind === 'destination' && sc.view !== 'dropoff') { sc.view = 'dropoff'; drawScanBar(); scanFit(); } }
+  }
+  async function findCheapest(level = 1) {
     const trip = S.snappTrip; if (!trip || S.snappSearch?.status === 'running') return;
-    S.snappSearch = { status: 'running', step: 0, total: 0 }; drawSearch();
+    level = level === 2 || level === 3 ? level : 1;
+    S.snappSearch = { status: 'running', step: 0, total: 0, level }; S.snappScan = { trip, level, base: null, pts: [], view: 'pickup' }; drawScanBar(); ensureScanMap(); drawSearch();
     try {
-      const c = await api.snappCandidates(trip.from, trip.to);
-      const result = await cheapestSnapp({ from: trip.from, to: trip.to, origins: c.origins.slice(0, 6), destinations: c.destinations.slice(0, 6), ask: snappAsk,
-        isCancelled: () => S.snappTrip !== trip, onStep: (step, total, low) => { if (S.snappTrip !== trip) return; S.snappSearch = { status: 'running', step, total, low }; drawSearch(); } });
+      const c = await api.snappCandidates(trip.from, trip.to, undefined, level);
       if (S.snappTrip !== trip) return;
-      S.snappSearch = { status: 'done', result };
+      const max = SCAN_MAX[level];
+      const result = await cheapestSnapp({ from: trip.from, to: trip.to, origins: c.origins.slice(0, max), destinations: c.destinations.slice(0, max), ask: snappAsk,
+        isCancelled: () => S.snappTrip !== trip,
+        onPlan: plan => {
+          const sc = S.snappScan; if (!sc || S.snappTrip !== trip) return;
+          sc.pts = [...plan.origins.map(o => ({ kind: 'origin', lat: o.lat, lon: o.lon, tone: 'pending', price: null, text: '', ref: null })),
+            ...plan.destinations.map(d => ({ kind: 'destination', lat: d.lat, lon: d.lon, tone: 'pending', price: null, text: '', ref: null }))];
+          drawScanBar(); scanFit();
+        },
+        onStep: (step, total, low, d) => {
+          if (S.snappTrip !== trip) return;
+          const sc = S.snappScan;
+          if (sc && d) {
+            const p = d.kind === 'base' ? null : sc.pts.find(x => x.kind === d.kind && x.lat === d.point.lat && x.lon === d.point.lon);
+            if (d.kind === 'base') sc.base = d.price;
+            else if (p) {
+              const bestPickup = Math.min(...[sc.base, ...sc.pts.filter(x => x.kind === 'origin' && x.price !== null).map(x => x.price)].filter(Number.isFinite));
+              p.price = d.failed ? null : d.price; p.text = p.price === null ? '' : kToman(p.price); p.ref = d.kind === 'origin' ? sc.base : bestPickup; p.tone = toneOf(p);
+            }
+            scanAsking(); scanMap.redraw?.();
+          }
+          if (d?.failed) return;
+          S.snappSearch = { status: 'running', step, total, low, level }; drawSearch();
+        } });
+      if (S.snappTrip !== trip) return;
+      const sc = S.snappScan, best = result.best;
+      if (sc && best && best.saving >= 1000) for (const p of sc.pts) {
+        if ((best.pickup && p.kind === 'origin' && p.lat === best.pickup.lat && p.lon === best.pickup.lon) || (best.dropoff && p.kind === 'destination' && p.lat === best.dropoff.lat && p.lon === best.dropoff.lon)) { p.isBest = true; p.tone = 'best'; }
+      }
+      if (sc) { for (const p of sc.pts) if (p.tone === 'asking') p.tone = 'pending'; sc.view = 'pickup'; drawScanBar(); scanFit(); }
+      S.snappSearch = { status: 'done', result, level };
     } catch (error) {
       if (S.snappTrip !== trip) return;
+      S.snappScan = null;
       S.snappSearch = { status: 'error', message: error?.reason === 'no_roads' ? 'نقشهٔ خیابان‌ها برای این جست‌وجو هنوز روی سرور نیست.' : '' };
     }
     drawSearch(); map.redraw?.();
   }
   // Only the «کمترین قیمت» part changes while the search runs: rebuilding the whole result list each step made the page flash.
-  const searchHandlers = () => ({ onFind: findCheapest, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null, onShow: showBest });
+  const searchHandlers = () => ({ onFind: findCheapest, onMore: findCheapest, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null, onShow: showBest });
   function drawSearch() {
     const slot = out.querySelector('.snapp-search');
     if (!slot) { drawOut(); return; }
-    const next = snappSearchPart(S.snappSearch ?? { status: 'idle' }, searchHandlers()), now = slot.firstElementChild;
+    const search = S.snappSearch ?? { status: 'idle' };
+    const next = snappSearchPart(search, searchHandlers()), now = slot.querySelector('.snapp-scan');
+    const wantMini = Boolean(S.snappScan) && search.status !== 'idle' && search.status !== 'error';
+    if (wantMini && scanBox.parentNode !== slot) { slot.prepend(scanBox); ensureScanMap(); scanFit(); }
+    if (!wantMini && scanBox.parentNode === slot) scanBox.remove();
     // A running search keeps its bar and texts (the bar then slides instead of jumping); anything else is swapped.
-    if (now?.classList.contains('snapp-scan') && next.classList.contains('snapp-scan')) {
+    if (now && next.classList.contains('snapp-scan')) {
       now.querySelector('.snapp-scan__bar span').style.inlineSize = next.querySelector('.snapp-scan__bar span').style.inlineSize;
       now.querySelector('.snapp-scan__text').textContent = next.querySelector('.snapp-scan__text').textContent;
       const low = next.querySelector('.snapp-scan__low'), oldLow = now.querySelector('.snapp-scan__low');
       if (low && oldLow) oldLow.textContent = low.textContent; else if (low) now.append(low);
       return;
     }
-    slot.replaceChildren(next);
+    for (const c of [...slot.children]) if (c !== scanBox) c.remove();
+    slot.append(next);
   }
   function bestMarks() {
     const b = S.snappSearch?.status === 'done' ? S.snappSearch.result?.best : null;
@@ -377,7 +460,7 @@ export function createTripView(ctx) {
     } catch { /* the price stands without it */ }
   }
   async function snappPrice(from, to) {
-    S.snapp = null; S.snappSearch = null; S.snappNearby = null; S.snappUsual = null; S.snappTrip = { from, to };
+    S.snapp = null; S.snappSearch = null; S.snappScan = null; S.snappNearby = null; S.snappUsual = null; S.snappTrip = { from, to };
     if (typeof api.snappPrice !== 'function') return;
     snappController?.abort?.(); snappController = typeof AbortController === 'function' ? new AbortController() : null; const mine = snappController;
     const session = store?.snappSession?.() ?? null;
@@ -509,7 +592,7 @@ export function createTripView(ctx) {
       r.options.length ? r.options.map((o, i, all) => optionCard(o, r.decision, i, all)) : h('div', { class: 'empty-state' }, h('p', { text: REASONS[r.reason] ?? 'گزینه ای پیدا نشد.' })),
       alternativesBlock(r),
       questionBlock(r.decision),
-      S.snapp?.data ? snappPriceBlock(S.snapp.data, { faTime: t => new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }), search: S.snappSearch ?? { status: 'idle' }, onFind: typeof api.snappCandidates === 'function' ? findCheapest : null, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null, onShow: showBest }) : S.snapp?.note ? h('p', { class: 'fd-note', role: 'status', text: S.snapp.note }) : null,
+      S.snapp?.data ? snappPriceBlock(S.snapp.data, { faTime: t => new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }), search: S.snappSearch ?? { status: 'idle' }, mini: S.snappScan && S.snappSearch && S.snappSearch.status !== 'error' ? scanBox : null, onMore: findCheapest, onFind: typeof api.snappCandidates === 'function' ? findCheapest : null, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null, onShow: showBest }) : S.snapp?.note ? h('p', { class: 'fd-note', role: 'status', text: S.snapp.note }) : null,
       S.snappUsual ? snappUsualBlock(S.snappUsual, S.snapp?.data?.services?.find(s => s.id === 1 && s.enabled)?.priceToman ?? null) : null,
       S.snappNearby ? snappNearbyBlock(S.snappNearby, { onGate: g => choose('from', { lat: g.lat, lon: g.lon, name: g.name, precision: 'poi' }) }) : null,
       r.decision?.notes?.length ? h('ul', { class: 'fd-notes' }, r.decision.notes.map(t => h('li', { text: t }))) : null,
@@ -573,23 +656,23 @@ export function createTripView(ctx) {
     if (!active) return;
     navTop.dataset.state = F.error ? 'error' : st ?? 'waiting';
     const end = btn(st === 'arrived' || F.error ? 'بستن' : 'پایان', () => stopFollow(), ['tp-nav-end']);
-    if (F.error) { put(navTop, h('div', { class: 'tp-nav-main' }, h('span', { class: 'tp-nav-arrow', 'aria-hidden': 'true', text: '!' }), h('p', { class: 'tp-nav-text', text: F.error }))); put(navBottom, end); return; }
+    if (F.error) { put(navTop, h('div', { class: 'tp-nav-main' }, navMark('!'), h('p', { class: 'tp-nav-text', text: F.error }))); put(navBottom, end); return; }
     const nav = F.nav;
     if (st === 'arrived') {
-      put(navTop, h('div', { class: 'tp-nav-main' }, h('span', { class: 'tp-nav-arrow', 'aria-hidden': 'true', text: '⚑' }), h('p', { class: 'tp-nav-text' }, h('b', { text: 'به مقصد رسیدید' }))));
+      put(navTop, h('div', { class: 'tp-nav-main' }, navMark('⚑'), h('p', { class: 'tp-nav-text' }, h('b', { text: 'به مقصد رسیدید' }))));
     } else if (st === 'off_route') {
-      put(navTop, h('div', { class: 'tp-nav-main' }, h('span', { class: 'tp-nav-arrow', 'aria-hidden': 'true', text: '⤺' }),
+      put(navTop, h('div', { class: 'tp-nav-main' }, navMark('⤺'),
         h('p', { class: 'tp-nav-text' }, h('b', { text: 'از مسیر خارج شدید' }), h('span', { text: F.rerouting ? 'در حال پیدا کردن مسیر جدید…' : 'برگردید یا مسیر جدید بگیرید.' }))),
         F.rerouting ? null : btn('مسیر جدید', reroute, ['tp-nav-reroute']));
     } else if (!nav) {
-      put(navTop, h('div', { class: 'tp-nav-main' }, h('span', { class: ['tp-nav-arrow', 'tp-nav-arrow--wait'], 'aria-hidden': 'true', text: '◌' }),
+      put(navTop, h('div', { class: 'tp-nav-main' }, navMark('◌', 'tp-nav-arrow--wait'),
         h('p', { class: 'tp-nav-text' }, h('b', { text: F.weak ? 'سیگنال موقعیت ضعیف است' : 'در انتظار موقعیت شما…' }), h('span', { text: 'در فضای باز سریع تر پیدا می شود.' }))));
     } else {
       const b = nav.banner;
       put(navTop, h('div', { class: 'tp-nav-main' },
-        h('span', { class: 'tp-nav-arrow', 'aria-hidden': 'true', text: b.arrow }),
+        navMark(b.arrow),
         h('p', { class: 'tp-nav-text' }, h('b', { class: 'tp-nav-dist', text: distanceText(b.distM) }), h('span', { text: b.text }))),
-        b.then ? h('p', { class: 'tp-nav-then' }, h('span', { text: 'سپس' }), h('span', { 'aria-hidden': 'true', text: b.then.arrow }), h('span', { text: b.then.text })) : null,
+        b.then ? h('p', { class: 'tp-nav-then' }, h('span', { text: 'سپس' }), navMark(b.then.arrow, 'tp-nav-then__mark'), h('span', { text: b.then.text })) : null,
         F.weak ? h('p', { class: 'tp-nav-weak', text: 'سیگنال موقعیت ضعیف است؛ آخرین موقعیت نشان داده می شود.' }) : null);
     }
     const left = nav ? nav.remainingM : null;
@@ -798,5 +881,5 @@ export function createTripView(ctx) {
     // Snapp's order holds on every entry (the home card too): the origin first. Only an origin already typed in «از بسراه
     // بپرس» moves on to the destination.
     if (from) setStep('to');
-    if (to && from) inputs.to?.focus?.(); }, onHide() { stopFollow(); map.stop(); tripController?.abort(); for (const k of ['from', 'to']) { controllers[k]?.abort(); clearTimeout(timers[k]); } } };
+    if (to && from) inputs.to?.focus?.(); }, onHide() { stopFollow(); map.stop(); if (scanStarted) { scanStarted = false; scanMap.stop(); } tripController?.abort(); for (const k of ['from', 'to']) { controllers[k]?.abort(); clearTimeout(timers[k]); } } };
 }

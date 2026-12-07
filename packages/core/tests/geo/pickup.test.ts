@@ -37,4 +37,16 @@ describe('pickup candidates on nearby streets', () => {
     const none = buildServer({ snapp: { client: null, roads: () => null } as never });
     expect((await none.inject({ method: 'POST', url: '/app/api/snapp/candidates', payload: { from: { lat: LAT, lon: LON }, to: { lat: LAT, lon: LON } } })).json()).toEqual({ error: 'no_roads' });
   });
+  it('a wider search level looks farther and returns more points, never fewer; an unknown level is level 1', async () => {
+    const app = buildServer({ snapp: { client: null, roads: () => index } as never });
+    const ask = async (level?: unknown) => (await app.inject({ method: 'POST', url: '/app/api/snapp/candidates', payload: { from: { lat: LAT, lon: LON }, to: { lat: LAT, lon: LON }, level } })).json();
+    const l1 = await ask(), l2 = await ask(2), l3 = await ask(3), bad = await ask(99);
+    expect([l1.level, l2.level, l3.level, bad.level]).toEqual([1, 2, 3, 1]);
+    expect(l1.origins.length).toBeLessThanOrEqual(6);
+    expect(l2.origins.length).toBeGreaterThanOrEqual(l1.origins.length);
+    expect(l3.origins.length).toBeGreaterThanOrEqual(l2.origins.length);
+    expect(Math.max(...l3.origins.map((x: { walkM: number }) => x.walkM))).toBeGreaterThan(Math.max(...l1.origins.map((x: { walkM: number }) => x.walkM)));
+    expect(Math.max(...l1.origins.map((x: { walkM: number }) => x.walkM))).toBeLessThanOrEqual(200);
+    expect(Math.max(...l3.origins.map((x: { walkM: number }) => x.walkM))).toBeLessThanOrEqual(450);
+  });
 });

@@ -156,6 +156,13 @@ export function parseRide(body: any, events: any = null): RideStatus {
 /** Snapp's cancel path for a state, as its web app sends it: `waiting` before a driver accepts, `inride` after (verified live). */
 export const cancelStep = (state: number | null): string | null => (state === 1 || state === 18 ? 'waiting' : state === 2 || state === 3 ? 'inride' : null);
 
+/** How wide «کمترین قیمت ممکن» looks: radius around each end, and how many points at most (more points = more asks). */
+export const SEARCH_LEVELS = [
+  { radiusM: 200, max: 6, steps: [70, -70, 140, -140] },
+  { radiusM: 320, max: 9, steps: [70, -70, 140, -140, 210, -210] },
+  { radiusM: 450, max: 12, steps: [70, -70, 140, -140, 210, -210, 300, -300] },
+];
+
 export class SnappError extends Error { constructor(public kind: 'unauthorized' | 'limited' | 'bad_phone' | 'wrong_code' | 'captcha' | 'captcha_wrong' | 'upstream', public captchaType?: string) { super(kind); } }
 
 export function createSnappClient(cfg: SnappConfig, opts: { fetch?: typeof fetch; timeoutMs?: number } = {}) {
@@ -435,11 +442,14 @@ export function registerSnapp(app: FastifyInstance, opts: { config?: SnappConfig
   app.post('/app/api/snapp/candidates', { bodyLimit: 1024 }, async (req, reply) => {
     noStore(reply);
     if (!candLimit.allow(clientKey(req))) return reply.code(429).header('Retry-After', '10').send({ error: 'rate_limited' });
-    const b = req.body as { from?: unknown; to?: unknown } | null;
+    const b = req.body as { from?: unknown; to?: unknown; level?: unknown } | null;
     if (!validPoint(b?.from) || !validPoint(b?.to)) return bad(reply, 'bad_points');
     const index = roadIndex();
     if (!index) return reply.code(503).send({ error: 'no_roads' });
-    return { schemaVersion: 1, source: 'osm', origins: pickupCandidates(index, b!.from as Point), destinations: pickupCandidates(index, b!.to as Point) };
+    // level 1: up to 6 points within 200 m of each end (13 asks); 2: 9 within 320 m; 3: 12 within 450 m. Fewer when there are fewer streets.
+    const level = b!.level === 2 || b!.level === 3 ? b!.level : 1;
+    const opts = SEARCH_LEVELS[level - 1]!;
+    return { schemaVersion: 1, source: 'osm', level, origins: pickupCandidates(index, b!.from as Point, opts), destinations: pickupCandidates(index, b!.to as Point, opts) };
   });
 
   const requestLimit = createWindowLimiter(8, 60_000, clock);

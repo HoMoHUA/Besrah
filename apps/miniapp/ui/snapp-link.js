@@ -113,7 +113,7 @@ export function createSnappLinkCard({ api, store, insights = null, onLinked = ()
 }
 
 /** «قیمت لحظه‌ای اسنپ» block for a trip: at most four bookable services, with where the price came from and when. */
-export function snappPriceBlock(data, { faTime, onFind, search, onRequest, onShow } = {}) {
+export function snappPriceBlock(data, { faTime, onFind, search, onRequest, onShow, onMore, mini = null } = {}) {
   const items = (data?.services ?? []).filter(s => s.enabled && Number.isInteger(s.priceToman)).slice(0, 4);
   if (!items.length) return null;
   const when = faTime ? faTime(data.retrievedAt) : '';
@@ -128,7 +128,7 @@ export function snappPriceBlock(data, { faTime, onFind, search, onRequest, onSho
       onRequest && s.id !== 31 ? h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm',
         onClick: () => onRequest(s) }, `درخواست ${s.name}`) : null))),
     h('p', { class: 'fd-note', text: `${data.viaDevice ? 'با حساب اسنپ شما، مستقیم از گوشی' : data.sessionKind === 'user' ? 'با حساب اسنپ شما' : 'استعلام عمومی (برای قیمت با تخفیف‌های خودتان، در پروفایل وارد اسنپ شوید)'}${when ? `، دریافت ${when}` : ''}. قیمت قطعی هنگام درخواست سفر در اسنپ تعیین می‌شود.` }),
-    onFind ? h('div', { class: 'snapp-search' }, snappSearchPart(search, { onFind, onRequest, onShow })) : null);
+    onFind ? h('div', { class: 'snapp-search' }, ...(mini && search && search.status !== 'idle' ? [mini] : []), snappSearchPart(search, { onFind, onRequest, onShow, onMore })) : null);
 }
 
 // Snapp names its boarding gates in English; the ones Mashhad people know get their Persian name, the rest a Persian frame.
@@ -152,7 +152,10 @@ export function snappNearbyBlock(nearby, { onGate } = {}) {
 const walk = m => `حدود ${fa(Math.max(10, Math.round(m / 10) * 10))} متر`;
 /** «کمترین قیمت ممکن»: the button, the progress while points are priced, and what was found. Exported so the trip view can
  * update only this part while the search runs (the rest of the results stays still). */
-export function snappSearchPart(search, { onFind, onRequest, onShow } = {}) {
+// How far the next, wider search goes (levels as in the server: 200 m, 320 m, 450 m).
+const MORE_LABEL = { 1: 'نقطه‌های بیشتر و دورتر را هم بپرس (تا ۳۲۰ متر)', 2: 'باز هم دورتر بپرس (تا ۴۵۰ متر)' };
+export function snappSearchPart(search, { onFind, onRequest, onShow, onMore } = {}) {
+  const moreBtn = (r, cls = ['cm-btn', 'cm-btn--ghost']) => (onMore && (search.level ?? 1) < 3 ? h('button', { type: 'button', class: cls, onClick: () => onMore((search.level ?? 1) + 1) }, MORE_LABEL[search.level ?? 1]) : null);
   if (!search || search.status === 'idle') return h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: onFind }, 'کمترین قیمت ممکن را پیدا کن'));
   if (search.status === 'running') {
     const pct = search.total ? Math.round((search.step / search.total) * 100) : 4;
@@ -165,7 +168,7 @@ export function snappSearchPart(search, { onFind, onRequest, onShow } = {}) {
   }
   if (search.status === 'error') return h('p', { class: 'fd-note', role: 'status', text: search.message || 'جست‌وجوی قیمت کمتر الان انجام نشد.' });
   const r = search.result, best = r?.best;
-  if (!best || !(best.saving >= 1000) || !(best.pickup || best.dropoff)) return h('p', { class: 'snapp-scan__none', role: 'status', text: `${fa(r?.tried?.length ?? 0)} نقطهٔ نزدیک را پرسیدیم؛ همین مبدأ و مقصد ارزان‌ترین است.` });
+  if (!best || !(best.saving >= 1000) || !(best.pickup || best.dropoff)) return h('div', { class: 'snapp-scan__none-wrap' }, h('p', { class: 'snapp-scan__none', role: 'status', text: `${fa(r?.tried?.length ?? 0)} نقطهٔ نزدیک را پرسیدیم؛ همین مبدأ و مقصد ارزان‌ترین است.` }), moreBtn(r));
   const service = best.data?.services?.find(s => s.id === 1 && s.enabled);
   const row = (label, p, tail) => h('li', { class: 'snapp-best__leg' },
     h('span', { class: 'snapp-best__dot', 'aria-hidden': 'true' }),
@@ -182,7 +185,8 @@ export function snappSearchPart(search, { onFind, onRequest, onShow } = {}) {
     h('p', { class: 'fd-note', text: `از ${fa(r.tried.length)} قیمت لحظه‌ای اسنپ؛ چند دقیقه معتبر است.` }),
     h('div', { class: 'snapp-best__actions' },
       onShow ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => onShow(best) }, 'نمایش روی نقشه') : null,
-      onRequest && service ? h('button', { type: 'button', class: 'cm-btn', onClick: () => onRequest(service, best) }, 'درخواست با این نقاط') : null));
+      onRequest && service ? h('button', { type: 'button', class: 'cm-btn', onClick: () => onRequest(service, best) }, 'درخواست با این نقاط') : null),
+    moreBtn(r, ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm', 'snapp-best__more']));
 }
 
 const SNAPP_WEB = 'https://app.snapp.taxi/';
