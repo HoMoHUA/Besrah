@@ -27,7 +27,7 @@ export function createProfileView(ctx) {
   const S = { phase: 'loading', session: null, busy: false, message: '', exportText: '', confirmDelete: false, prefsVersion: 0, code: null, codeError: false };
   const el = h('div', { class: 'view view--profile', dataset: { view: 'profile' } });
   // Snapp login lives in its own card so a redraw of the profile never loses a half-typed number or code.
-  const snappCard = typeof api?.snappOtp === 'function' && typeof store?.snappLink === 'function' ? createSnappLinkCard({ api, store }) : null;
+  const snappCard = typeof api?.snappOtp === 'function' && typeof store?.snappLink === 'function' ? createSnappLinkCard({ api, store, insights: ctx.snappInsights }) : null;
   const snappPayCard = typeof api?.snappPayLogin === 'function' && typeof store?.snappPayLink === 'function' ? createSnappPayLinkCard({ api, store }) : null;
   const body = h('div', { class: 'pf-body' });
   const tgInitData = () => { try { return globalThis.window?.Telegram?.WebApp?.initData || ''; } catch { return ''; } };

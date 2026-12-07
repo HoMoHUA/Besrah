@@ -12,7 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { clientKey, createWindowLimiter } from '../journey-beta/limits.js';
 import { createRoadIndex, loadRoads, pickupCandidates, type RoadIndex } from '../geo/pickup.js';
-import { SNAPP_LOCATIONS, SNAPP_MAP_SEARCH, parseDriverInfo, parseDriverLocation, parseNearby, type DriverLocation, type NearbyCars, parseHeadsup, parseMapSearch, parseSavedPlaces, type CancelHeadsup, type DriverInfo, type SnappMapPlace, type SnappSavedPlace } from './snapp-account.js';
+import { SNAPP_LOCATIONS, SNAPP_MAP_SEARCH, parseDriverInfo, parseDriverLocation, parseNearby, parseRating, parseDebt, parseVouchers, parsePoints, parseHistory, parseSuperSearch, type SnappAccountSummary, type SnappPastRide, type SnappSuperItem, type DriverLocation, type NearbyCars, parseHeadsup, parseMapSearch, parseSavedPlaces, type CancelHeadsup, type DriverInfo, type SnappMapPlace, type SnappSavedPlace } from './snapp-account.js';
 
 export const SNAPP_SOURCE = 'snapp_live';
 const API = 'https://app.snapp.taxi/api';
@@ -265,6 +265,30 @@ export function createSnappClient(cfg: SnappConfig, opts: { fetch?: typeof fetch
     async driverInfo(s: SnappSession, rideId: string): Promise<DriverInfo | null> {
       return parseDriverInfo(await this.account(s, `${API}/v1/passenger/ride/${encodeURIComponent(rideId)}/extra-info`));
     },
+    /** Rating, debt, unseen discount codes and club points; one part failing leaves only that part empty. */
+    async summary(s: SnappSession): Promise<SnappAccountSummary> {
+      const part = async <T>(url: string, parse: (b: any) => T): Promise<T | null> => {
+        try { return parse(await this.account(s, url)); } catch (e) { if (e instanceof SnappError && e.kind === 'unauthorized') throw e; return null; }
+      };
+      const [rating, debt, vouchers, points] = await Promise.all([
+        part(`${API}/api-base/v1/passenger/rating`, parseRating), part(`${API}/api-base/api/v1/passenger/totaldebt`, parseDebt),
+        part(`${API}/api-base/v2/passenger/user/voucher/unseen`, parseVouchers), part(`${API}/api-loyalty/v1/user/point`, parsePoints)]);
+      return { rating, debt, vouchers, points };
+    },
+    /** Past rides (15 a page, newest first), without names, addresses or drivers. */
+    async history(s: SnappSession, page: number): Promise<SnappPastRide[]> {
+      return parseHistory(await this.account(s, `${API}/api-base/v2/passenger/ride/history?page=${Math.max(1, Math.min(20, Math.round(page)))}`)) ?? [];
+    },
+    /** One search across Snapp's services near a point (food, supermarket, SnappShop, Snapp Pay). */
+    async superSearch(s: SnappSession, q: string, at: Point): Promise<{ ventures: Array<{ slug: string; name: string }>; items: SnappSuperItem[] }> {
+      const r = await call(`${API}/superapp/homepage/v1/search/ventures`, { method: 'POST', headers: headers({ Authorization: `Bearer ${s.access}` }),
+        body: JSON.stringify({ location: { lat: at.lat, long: at.lon }, keyword: q, query_id: randomUUID() }) });
+      if (r.status === 401 || r.status === 403) throw new SnappError('unauthorized');
+      if (r.status === 429) throw new SnappError('limited');
+      const parsed = r.status >= 200 && r.status < 300 ? parseSuperSearch(r.body) : null;
+      if (!parsed) throw new SnappError('upstream');
+      return parsed;
+    },
     /** Cars around a point by service type, and the boarding gates when the point is in a gated area (Snapp's pickup pin). */
     async nearby(s: SnappSession, at: Point): Promise<NearbyCars | null> {
       const r = await call(`${SNAPP_LOCATIONS}/v1/passenger/pin/service`, { method: 'POST', headers: headers({ Authorization: `Bearer ${s.access}` }),
@@ -491,6 +515,17 @@ export function registerSnapp(app: FastifyInstance, opts: { config?: SnappConfig
   app.post('/app/api/snapp/ride/headsup', { bodyLimit: 4096 }, (req, reply) => withAccount(req, reply, async (s, b) => {
     if (!rideIdOk(b.rideId)) return bad(reply);
     return { schemaVersion: 1, headsup: await client!.cancelHeadsup(s, b.rideId) };
+  }));
+  // The person's own account: rating, debt, discount codes, points, and (with `pages`) their past rides for «usual price» and spending.
+  app.post('/app/api/snapp/account/summary', { bodyLimit: 4096 }, (req, reply) => withAccount(req, reply, async (s, b) => {
+    const pages = Number.isInteger(b.pages) ? Math.max(0, Math.min(4, b.pages)) : 0;
+    const [summary, ...hist] = await Promise.all([client!.summary(s), ...Array.from({ length: pages }, (_, i) => client!.history(s, i + 1).catch(e => { if (e instanceof SnappError && e.kind === 'unauthorized') throw e; return []; }))]);
+    return { schemaVersion: 1, summary, rides: hist.flat() };
+  }));
+  app.post('/app/api/snapp/super-search', { bodyLimit: 4096 }, (req, reply) => withAccount(req, reply, async (s, b) => {
+    const q = typeof b.q === 'string' ? b.q.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60) : '';
+    if (q.length < 2 || !validPoint(b.at)) return bad(reply, 'bad_query');
+    return { schemaVersion: 1, ...(await client!.superSearch(s, q, b.at as Point)) };
   }));
   // Cars around the pickup (counts, nearest, positions) and Snapp's boarding gates: polled at most every few seconds as the pin moves.
   app.post('/app/api/snapp/nearby', { bodyLimit: 4096 }, async (req, reply) => {

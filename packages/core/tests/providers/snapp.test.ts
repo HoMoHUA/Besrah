@@ -361,3 +361,71 @@ describe('what Snapp knows but hardly says', () => {
     expect((await post(app, '/app/api/snapp/nearby', { at: { lat: 36.2879, lon: 59.6157 } })).statusCode).toBe(401);
   });
 });
+
+// Shapes trimmed from real answers with the owner's session (2026-12-07); names, addresses and drivers left out.
+const HISTORY = { status: 200, data: { rides: [
+  { latest_ride_status: 5, created_at: '2026-12-05T09:10:00+03:30', final_price: 920000, price: { numeric_price: 920000 }, service_type: { type: '1' },
+    origin: { lat: 36.2973, lng: 59.588, formatted_address: 'x' }, destination: { lat: 36.31, lng: 59.565, formatted_address: 'y' }, driver_name: 'n', human_readable_id: 'SNP-1' },
+  { latest_ride_status: 6, created_at: '2026-12-07T08:00:00+03:30', final_price: 670000, service_type: { type: '1' }, origin: { lat: 36.2973, lng: 59.588 }, destination: { lat: 36.31, lng: 59.565 } },
+  { latest_ride_status: 5, created_at: '2026-12-01T08:00:00+03:30', final_price: 860000, service_type: { type: '1' }, origin: { lat: 0, lng: 0 }, destination: { lat: 36.31, lng: 59.565 } },
+  { latest_ride_status: 5, is_delivery: true, created_at: '2026-12-01T08:00:00+03:30', final_price: 860000, origin: { lat: 36.2973, lng: 59.588 }, destination: { lat: 36.31, lng: 59.565 } },
+] } };
+const SUPER = { variation: 'mixed', currency: 'تومان', mixed: {
+  ventures_info: [{ venture_slug: 'FOOD', venture_name: 'غذا' }, { venture_slug: 'SHOP', venture_name: 'فروشگاه' }],
+  search_items: [
+    { venture_slug: 'FOOD', title: 'پیتزا مخصوص', price: '799000', discount: '0', price_after_discount: '799000', vendor_name: 'شبدیز', number_of_rate: 2050, delivery_price: '۵۹٬۰۰۰ تومان', badge_text: '', is_ad: false, referral_url: 'https://superapp.snappfood.ir/product-details/eco/1' },
+    { venture_slug: 'SHOP', title: 'قرص', price: '370000', discount: '78', price_after_discount: '84000', vendor_name: '', is_ad: true, referral_url: 'https://evil.example/x' },
+    { venture_slug: 'SHOP', title: '', price: '1000' },
+  ] } };
+
+describe('the person’s own Snapp account and the search across Snapp’s services', () => {
+  it('parses rating, debt, vouchers, points, history and the super-app search', async () => {
+    const { parseRating, parseDebt, parseVouchers, parsePoints, parseHistory, parseSuperSearch } = await import('../../src/providers/snapp-account.js');
+    expect(parseRating({ data: { rating: '4.7', badges: [{ name: 'وقت‌شناس' }, { title: 'خوش‌رفتار' }] } })).toEqual({ score: 4.7, badges: ['وقت‌شناس', 'خوش‌رفتار'] });
+    expect(parseDebt({ data: { total: 0, banned: false, total_v2: { numeric_price: 125000 } } })).toEqual({ toman: 12500, banned: false });
+    expect(parseVouchers({ data: { count: 2, discount_count: 1, reward_count: 1 } })).toEqual({ count: 2, discount: 1, reward: 1 });
+    expect(parsePoints({ data: { point: 246132 } })).toBe(246132);
+    expect(parsePoints({ data: {} })).toBeNull();
+    const rides = parseHistory(HISTORY)!;
+    expect(rides).toHaveLength(2);
+    expect(rides[0]).toEqual({ at: '2026-12-05T05:40:00.000Z', finished: true, service: '1', priceToman: 92000, from: { lat: 36.2973, lon: 59.588 }, to: { lat: 36.31, lon: 59.565 } });
+    expect(rides[1].finished).toBe(false);
+    expect(JSON.stringify(rides)).not.toMatch(/SNP-1|driver|formatted/);
+    const s = parseSuperSearch(SUPER)!;
+    expect(s.ventures).toEqual([{ slug: 'FOOD', name: 'غذا' }, { slug: 'SHOP', name: 'فروشگاه' }]);
+    expect(s.items).toHaveLength(2);
+    expect(s.items[1]).toMatchObject({ venture: 'SHOP', ventureName: 'فروشگاه', priceToman: 84000, oldPriceToman: 370000, discountPct: 78, ad: true, url: null });
+    expect(s.items[0].url).toBe('https://superapp.snappfood.ir/product-details/eco/1');
+    expect(parseSuperSearch({})).toBeNull();
+  });
+  it('POST /app/api/snapp/account/summary and /super-search use the person’s session; one failing part stays empty', async () => {
+    const { calls, client } = fakeSnapp(url => {
+      if (url.endsWith('/api-base/v1/passenger/rating')) return json({ data: { rating: '4.7', badges: [] } });
+      if (url.endsWith('/totaldebt')) return json({}, 500);
+      if (url.endsWith('/voucher/unseen')) return json({ data: { count: 1 } });
+      if (url.endsWith('/user/point')) return json({ data: { point: 10 } });
+      if (url.includes('/ride/history?page=')) return json(HISTORY);
+      if (url.endsWith('/superapp/homepage/v1/search/ventures')) return json(SUPER);
+      return json({}, 404);
+    });
+    const app = buildServer({ snapp: { client, service: memoryService(null) } });
+    const r = (await post(app, '/app/api/snapp/account/summary', { session: SESSION, pages: 2 })).json();
+    expect(r.summary).toEqual({ rating: { score: 4.7, badges: [] }, debt: null, vouchers: { count: 1, discount: 0, reward: 0 }, points: 10 });
+    expect(r.rides).toHaveLength(4);
+    expect(calls.filter(c => c.url.includes('history')).map(c => c.url.split('page=')[1]).sort()).toEqual(['1', '2']);
+    expect(calls.every(c => c.auth === `Bearer ${SESSION.access}`)).toBe(true);
+    const plain = (await post(app, '/app/api/snapp/account/summary', { session: SESSION })).json();
+    expect(plain.rides).toEqual([]);
+    const sr = (await post(app, '/app/api/snapp/super-search', { session: SESSION, q: 'پیتزا', at: { lat: 36.2973, lon: 59.588 } })).json();
+    expect(sr.items).toHaveLength(2);
+    expect(calls.at(-1)!.body).toMatchObject({ keyword: 'پیتزا', location: { lat: 36.2973, long: 59.588 } });
+    expect((await post(app, '/app/api/snapp/super-search', { session: SESSION, q: 'x', at: { lat: 36.2973, lon: 59.588 } })).statusCode).toBe(400);
+    expect((await post(app, '/app/api/snapp/super-search', { session: SESSION, q: 'پیتزا' })).statusCode).toBe(400);
+    expect((await post(app, '/app/api/snapp/account/summary', {})).statusCode).toBe(401);
+  });
+  it('an expired session on the account summary is a 401, not an empty account', async () => {
+    const { client } = fakeSnapp(() => json({}, 401));
+    const app = buildServer({ snapp: { client, service: memoryService(null) } });
+    expect((await post(app, '/app/api/snapp/account/summary', { session: SESSION })).statusCode).toBe(401);
+  });
+});

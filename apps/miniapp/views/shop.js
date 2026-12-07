@@ -7,6 +7,7 @@ import { fa } from '../format.js';
 import { creditSnapshot } from '../snapppay.js';
 import { createSnappPayBarcode, createSnappPayLinkCard, snappPayAccountBlock, snappPayErrorText } from '../ui/snapppay-link.js';
 import { productCard as spayProductCard, storeChip, branchCard } from '../ui/snapppay-cards.js';
+import { snappSuperResults } from '../ui/snapp-link.js';
 
 const BUDGETS = [null, 500000, 1000000, 2000000, 5000000];
 const QUICK = ['هدفون', 'ساعت هوشمند', 'پاوربانک', 'اسپیکر', 'کیبورد'];
@@ -42,9 +43,12 @@ export function createShopView(ctx) {
     mode: null, spay: { status: 'idle', products: [], stores: [], hasNext: false, page: 1, sessionId: null, corrected: null, message: '', filters: null },
     // Snapp Pay's own search options: sort order, one category and one seller from the filters its answer offers.
     pf: { sort: 'relevant', category: null, merchant: null }, words: [],
-    near: { status: 'idle', at: null, items: [], message: '' }, acct: { status: 'idle', data: null } };
+    near: { status: 'idle', at: null, items: [], message: '' }, acct: { status: 'idle', data: null },
+    // One search across Snapp's own services (food, supermarket, SnappShop, Snapp Pay) with the person's Snapp session.
+    sup: { status: 'idle', data: null, q: '', at: null, approx: false } };
   const linked = () => Boolean(snappPay?.linked?.());
-  const mode = () => S.mode ?? (linked() ? 'online' : 'catalog');
+  const snappLinked = () => Boolean(store?.snappSession?.()) && typeof api?.snappSuperSearch === 'function';
+  const mode = () => { const m = S.mode ?? (linked() ? 'online' : 'catalog'); return m === 'snapp' && !snappLinked() ? 'catalog' : m; };
   const acctBox = h('div', { class: 'spay-acct-box' });
   const barcode = typeof snappPay?.barcode === 'function' ? createSnappPayBarcode({ snappPay }) : null;
   const linkCard = snappPay && typeof api?.snappPayLogin === 'function' ? createSnappPayLinkCard({ api, store, compact: true, onLinked: () => { S.mode = 'online'; loadAccount(); if (S.q.trim()) run(true); else draw(); } }) : null;
@@ -133,7 +137,42 @@ export function createShopView(ctx) {
     }
     draw();
   }
-  const runCurrent = reset => (mode() === 'online' ? runSnappPay(reset) : mode() === 'near' ? runNear() : run(reset));
+  // The place the results are for: the person's position when they allow it, else the centre of Mashhad (said so).
+  const MASHHAD = { lat: 36.2973, lon: 59.588 };
+  const where = () => new Promise(done => {
+    if (S.sup.at) return done(S.sup.at);
+    if (S.near.at) { S.sup.at = S.near.at; return done(S.sup.at); }
+    if (!globalThis.navigator?.geolocation) { S.sup.at = MASHHAD; S.sup.approx = true; return done(MASHHAD); }
+    navigator.geolocation.getCurrentPosition(p => { S.sup.at = { lat: Math.round(p.coords.latitude * 1e5) / 1e5, lon: Math.round(p.coords.longitude * 1e5) / 1e5 }; S.sup.approx = false; done(S.sup.at); },
+      () => { S.sup.at = MASHHAD; S.sup.approx = true; done(MASHHAD); }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 });
+  });
+  async function runSuper() {
+    clearTimeout(timer); controller?.abort(); controller = new AbortController();
+    const mine = controller, q = S.q.trim();
+    if (q.length < 2) { S.sup = { ...S.sup, status: 'idle', data: null, q: '' }; draw(); return; }
+    S.sup = { ...S.sup, status: 'loading', q }; draw();
+    try {
+      const at = await where();
+      if (mine !== controller) return;
+      const data = await api.snappSuperSearch(store.snappSession(), q, at, mine.signal);
+      if (mine !== controller) return;
+      S.sup = { ...S.sup, status: 'ok', data };
+    } catch (e) {
+      if (mine !== controller || e?.kind === 'aborted') return;
+      if (e?.kind === 'unauthenticated' || e?.status === 401) { store.setSnappSession(null); S.mode = null; }
+      S.sup = { ...S.sup, status: 'error', message: e?.kind === 'unauthenticated' || e?.status === 401 ? 'اتصال اسنپ منقضی شد؛ در پروفایل دوباره وارد شوید.' : 'جست‌وجوی اسنپ الان انجام نشد؛ کمی بعد دوباره بزنید.' };
+    }
+    draw();
+  }
+  function superResults() {
+    const q = S.q.trim();
+    if (q.length < 2) return h('div', { class: 'empty-state' }, h('p', { text: 'نام غذا یا کالا را بنویسید؛ یک‌جا در اسنپ‌فود، اسنپ‌مارکت، اسنپ‌شاپ و اسنپ‌پی می‌گردیم و ارزان‌ترین‌ها را جدا نشان می‌دهیم.' }));
+    if (S.sup.status === 'loading') return skeleton('در حال جست‌وجو در اسنپ');
+    if (S.sup.status === 'error') return h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: S.sup.message }), h('button', { type: 'button', class: 'cm-btn', onClick: () => runSuper() }, 'تلاش دوباره'));
+    if (S.sup.status !== 'ok') return null;
+    return h('div', null, S.sup.approx ? h('p', { class: 'fd-note', text: 'موقعیت شما خوانده نشد؛ نتیجه برای مرکز مشهد است.' }) : null, snappSuperResults(S.sup.data, { onOpen: openLink, query: S.sup.q }));
+  }
+  const runCurrent = reset => (mode() === 'online' ? runSnappPay(reset) : mode() === 'near' ? runNear() : mode() === 'snapp' ? runSuper() : run(reset));
 
   async function run(reset) {
     clearTimeout(timer); controller?.abort(); controller = new AbortController();
@@ -229,8 +268,9 @@ export function createShopView(ctx) {
 
   // F6: where to search. Without a linked Snapp Pay the first two say how to link; the curated catalog always works.
   function modeChips() {
-    if (!snappPay) return null;
-    return h('div', { class: 'fd-scroll spay-modes', role: 'group', 'aria-label': 'جست‌وجو در' }, [['online', 'اسنپ‌پی آنلاین'], ['near', 'حضوری نزدیک من'], ['catalog', 'کالاهای منتخب']]
+    const modes = [snappPay && ['online', 'اسنپ‌پی آنلاین'], snappPay && ['near', 'حضوری نزدیک من'], snappLinked() && ['snapp', 'همهٔ اسنپ'], ['catalog', 'کالاهای منتخب']].filter(Boolean);
+    if (modes.length < 2) return null;
+    return h('div', { class: 'fd-scroll spay-modes', role: 'group', 'aria-label': 'جست‌وجو در' }, modes
       .map(([k, label]) => chip(label, mode() === k, () => { S.mode = k; if (k === 'near' && !S.near.at) draw(); else runCurrent(true); })));
   }
   const linkPrompt = () => h('div', { class: 'empty-state' }, h('p', { text: 'برای جست‌وجو در اسنپ‌پی، بالای همین صفحه وارد حساب اسنپ‌پی خودتان شوید.' }));
@@ -285,7 +325,7 @@ export function createShopView(ctx) {
   function draw() {
     searchBox.hidden = Boolean(S.detail);
     const m = mode();
-    body.replaceChildren(...(S.detail ? [detailView()] : [modeChips(), m === 'catalog' ? controls() : null, m === 'catalog' ? results() : m === 'online' ? spayResults() : nearResults()].filter(Boolean)));
+    body.replaceChildren(...(S.detail ? [detailView()] : [modeChips(), m === 'catalog' ? controls() : null, m === 'catalog' ? results() : m === 'online' ? spayResults() : m === 'snapp' ? superResults() : nearResults()].filter(Boolean)));
   }
 
   el.append(h('header', { class: 'metro-head' },
@@ -294,7 +334,7 @@ export function createShopView(ctx) {
     ...[acctBox, barcode?.el, searchBox, body].filter(Boolean));
   drawAccount();
   draw();
-  store?.subscribe?.(key => { if (key === 'snappPay') { barcode?.sync(); if (!linked() && S.mode !== 'catalog') S.mode = null; loadAccount(); draw(); } });
+  store?.subscribe?.(key => { if (key === 'snapp') { draw(); return; } if (key === 'snappPay') { barcode?.sync(); if (!linked() && S.mode !== 'catalog') S.mode = null; loadAccount(); draw(); } });
   let started = false;
   return { el, onShow(options) {
     // A hint from the header can preset the query or a Profile-sized budget; each preset runs one search.
