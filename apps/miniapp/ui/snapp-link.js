@@ -172,7 +172,7 @@ const walk = m => `حدود ${fa(Math.max(10, Math.round(m / 10) * 10))} متر`
 const MORE_LABEL = { 1: 'نقطه‌های بیشتر و دورتر را هم بپرس (تا ۳۲۰ متر)', 2: 'باز هم دورتر بپرس (تا ۴۵۰ متر)' };
 export function snappSearchPart(search, { onFind, onRequest, onShow, onMore } = {}) {
   const moreBtn = (r, cls = ['cm-btn', 'cm-btn--ghost']) => (onMore && (search.level ?? 1) < 3 ? h('button', { type: 'button', class: cls, onClick: () => onMore((search.level ?? 1) + 1) }, MORE_LABEL[search.level ?? 1]) : null);
-  if (!search || search.status === 'idle') return h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'snapp-find'], onClick: onFind },
+  if (!search || search.status === 'idle') return h('div', { class: 'snapp-find-wrap' }, h('button', { type: 'button', class: ['cm-btn', 'snapp-find'], onClick: onFind },
     h('span', { class: 'snapp-find__t', text: 'ارزان‌ترین سفر اسنپ را پیدا کن' }),
     h('span', { class: 'snapp-find__s', text: 'چند قدم جابه‌جایی مبدأ یا مقصد، چند هزار تومان کمتر' })));
   if (search.status === 'running') {
