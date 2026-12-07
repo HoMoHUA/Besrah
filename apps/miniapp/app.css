@@ -1719,3 +1719,36 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .tapsi-price__list-btn, .tapsi-price .ride-btn--tapsi.cm-btn--sm { margin-top: 6px; justify-self: start; }
 [data-theme="dark"] .tapsi-ride__driver { background: rgba(255, 255, 255, .06); }
 [data-theme="dark"] .tapsi-request--embedded, [data-theme="dark"] .snapp-request--embedded { background: rgba(255, 255, 255, .03); border-color: rgba(255, 255, 255, .1); }
+
+/* ── Trip pick step, as in ride apps: one question, the street under the pin in a search box, saved places, a dark confirm ── */
+.view--trip .tp-step-hint { margin: 2px 4px 8px; color: var(--ink); font: 800 19px/1.5 var(--font-sans); }
+.tp-addr { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; margin: 0 0 10px; padding: 0 14px; border: 0; border-radius: 14px;
+  background: var(--surface-2, #f1f3f2); color: var(--ink); font: 600 15px/1.5 var(--font-sans); text-align: start; cursor: pointer; }
+.tp-addr .cm-icon, .tp-addr svg, .tp-addr i { flex: none; color: var(--ink); opacity: .8; }
+.tp-addr__text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tp-addr.is-empty .tp-addr__text, .tp-addr.is-busy .tp-addr__text { color: var(--muted); font-weight: 500; }
+.tp-addr.is-busy .tp-addr__text::after { content: ''; display: inline-block; width: 14px; height: 14px; margin-inline-start: 8px; vertical-align: -2px; border: 2px solid currentColor;
+  border-inline-end-color: transparent; border-radius: 50%; animation: tp-spin .8s linear infinite; }
+@keyframes tp-spin { to { transform: rotate(360deg); } }
+[hidden].tp-addr, [hidden].tp-chips { display: none; }
+.tp-chips { display: flex; gap: 8px; margin: 0 -12px 10px; padding: 0 12px 2px; overflow-x: auto; scrollbar-width: none; }
+.tp-chips::-webkit-scrollbar { display: none; }
+.tp-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 14px; border: 1px solid var(--line, #e2e6e4); border-radius: 999px;
+  background: var(--surface); color: var(--ink); font: 600 13px/1 var(--font-sans); cursor: pointer; }
+.tp-chip .cm-icon, .tp-chip i { color: var(--accent); }
+.view--trip .tp-pick > h2, .view--trip .tp-pick .tp-places { display: none; }
+/* The confirm: full width, dark, one line. */
+.view--trip .tp-step-actions .cm-btn { min-height: 52px; border-radius: 14px; background: var(--ink, #101413); color: var(--surface, #fff); font-size: 16px; font-weight: 800; box-shadow: none; }
+.view--trip .tp-step-actions .cm-btn:disabled { opacity: .45; }
+/* The pin: a round marker while the map moves; once it stops, a labelled pill on a short stem («مبدأ» / «مقصد»). */
+.view--trip .tp-map:not(.is-moving)[data-step="from"] .tp-map__pin, .view--trip .tp-map:not(.is-moving)[data-step="to"] .tp-map__pin { opacity: 0; }
+.view--trip .tp-map__tag { padding: 7px 16px; border-radius: 999px; font-size: 14px; box-shadow: 0 4px 12px #0003; transform: translate(-50%, calc(-100% - 16px)); transition: opacity .12s, transform .15s; }
+.view--trip .tp-map__tag::after { content: ''; position: absolute; top: 100%; left: 50%; width: 3px; height: 16px; border-radius: 0 0 2px 2px; background: inherit; transform: translateX(-50%); }
+.view--trip .tp-map.is-moving .tp-map__tag { opacity: 0; transform: translate(-50%, calc(-100% - 34px)); }
+.view--trip .tp-map[data-step="done"] .tp-map__tag { display: none; }
+[data-theme="dark"] .tp-addr { background: rgba(255, 255, 255, .07); }
+[data-theme="dark"] .view--trip .tp-step-actions .cm-btn { background: #f2f4f3; color: #101413; }
+/* The low card holds the whole step (question, search box, saved places, confirm), so it sits higher than before. */
+.view--trip .tp-snap--low { --snap: 40%; }
+.view--trip .tp-snap--mid { --snap: 56%; }
+.view--trip .tp-pick .tp-chosen { display: none; }
