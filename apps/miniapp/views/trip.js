@@ -10,7 +10,7 @@ import { createMapPicker } from '../ui/map-picker.js';
 import { placeRow, placeLabel } from '../ui/places.js';
 import { decodePolyline, followState } from '../ui/polyline.js';
 import { navModel, navState, distanceText, headingOf } from '../ui/nav.js';
-import { snappPriceBlock, createSnappRequest } from '../ui/snapp-link.js';
+import { snappPriceBlock, snappNearbyBlock, createSnappRequest } from '../ui/snapp-link.js';
 import { cheapestSnapp } from '../snapp-search.js';
 import { animateList, registerBottomSheet } from '../ui/libs.js';
 
@@ -331,8 +331,17 @@ export function createTripView(ctx) {
     request.quote();
   }
 
+  // Cars around the pickup (Snapp's own pin service): a few seconds after the price, never blocking it.
+  async function loadNearby(from, session, mine) {
+    if (!session || typeof api.snappNearby !== 'function') return;
+    try {
+      const data = await api.snappNearby(session, from, mine?.signal);
+      if (mine !== snappController) return;
+      S.snappNearby = data.nearby; map.redraw?.(); drawOut();
+    } catch { /* the price stands without the cars */ }
+  }
   async function snappPrice(from, to) {
-    S.snapp = null; S.snappSearch = null; S.snappTrip = { from, to };
+    S.snapp = null; S.snappSearch = null; S.snappNearby = null; S.snappTrip = { from, to };
     if (typeof api.snappPrice !== 'function') return;
     snappController?.abort?.(); snappController = typeof AbortController === 'function' ? new AbortController() : null; const mine = snappController;
     const session = store?.snappSession?.() ?? null;
@@ -341,6 +350,7 @@ export function createTripView(ctx) {
       if (mine !== snappController) return;
       if (data.session) store.setSnappSession(data.session);
       S.snapp = { data };
+      loadNearby(from, session, mine);
     } catch (error) {
       if (mine !== snappController || error?.kind === 'aborted') return;
       if (session && error?.status === 401) { store.setSnappSession(null); S.snapp = { note: 'اتصال حساب اسنپ منقضی شد؛ در پروفایل دوباره وارد شوید.' }; }
@@ -463,6 +473,7 @@ export function createTripView(ctx) {
       alternativesBlock(r),
       questionBlock(r.decision),
       S.snapp?.data ? snappPriceBlock(S.snapp.data, { faTime: t => new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }), search: S.snappSearch ?? { status: 'idle' }, onFind: typeof api.snappCandidates === 'function' ? findCheapest : null, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null }) : S.snapp?.note ? h('p', { class: 'fd-note', role: 'status', text: S.snapp.note }) : null,
+      S.snappNearby ? snappNearbyBlock(S.snappNearby, { onGate: g => choose('from', { lat: g.lat, lon: g.lon, name: g.name, precision: 'poi' }) }) : null,
       r.decision?.notes?.length ? h('ul', { class: 'fd-notes' }, r.decision.notes.map(t => h('li', { text: t }))) : null,
       h('ul', { class: 'fd-notes' }, [...(r.disclaimers ?? []), r.routing?.trafficLabel].filter(Boolean).map(t => h('li', { text: t })))));
   }
@@ -633,7 +644,7 @@ export function createTripView(ctx) {
   const map = createMapPicker({
     inline: true, label: 'نقطه', zoom: TRIP_ZOOM.open, focusY: PIN_Y, onLocate: () => locateOnMap(),
     // while navigating only the destination is marked; the person's own dot is the start (as in other map apps)
-    markers: () => [!F.on && S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }].filter(Boolean),
+    markers: () => [!F.on && S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }, ...(S.snappDriver ? [] : (S.snappNearby?.cars ?? []).map(c => ({ ...c, kind: 'car' })))].flat().filter(Boolean),
     routes: () => routeLines(),
     live: () => (F.on || F.state?.status === 'arrived' ? (F.fixes.length ? { ...F.fixes.at(-1), heading: headingOf(F.fixes) } : null) : null),
     onInteract: () => { if (F.on) queueMicrotask(drawNav); },

@@ -31,9 +31,9 @@ describe('normalising and parsing', () => {
   });
   it('turns Snapp services into tomans; a zero price is not available', () => {
     expect(parsePrice(PRICE)).toEqual({ ttlS: 359, services: [
-      { id: 1, name: 'اسنپ', description: 'به صرفه', priceToman: 193000, etaMin: 13, enabled: true },
-      { id: 24, name: 'سفر اشتراکی', description: '', priceToman: null, etaMin: null, enabled: false },
-      { id: 2, name: 'اسنپ اکوپلاس', description: 'راحت', priceToman: 257000, etaMin: 9, enabled: true },
+      { id: 1, name: 'اسنپ', description: 'به صرفه', priceToman: 193000, etaMin: 13, enabled: true, surged: false },
+      { id: 24, name: 'سفر اشتراکی', description: '', priceToman: null, etaMin: null, enabled: false, surged: false },
+      { id: 2, name: 'اسنپ اکوپلاس', description: 'راحت', priceToman: 257000, etaMin: 9, enabled: true, surged: false },
     ] });
     expect(parsePrice({ data: {} })).toBeNull();
   });
@@ -119,7 +119,7 @@ describe('POST /app/api/snapp/price', () => {
     const r = (await post(app, '/app/api/snapp/price', { from, to, session: SESSION })).json();
     expect(refreshed).toBe(1);
     expect(r).toMatchObject({ schemaVersion: 1, source: 'snapp_live', sessionKind: 'user', ttlS: 359, session: { access: 'n'.repeat(40), refresh: 'm'.repeat(30), deviceId: SESSION.deviceId } });
-    expect(r.services[0]).toEqual({ id: 1, name: 'اسنپ', description: 'به صرفه', priceToman: 193000, etaMin: 13, enabled: true });
+    expect(r.services[0]).toEqual({ id: 1, name: 'اسنپ', description: 'به صرفه', priceToman: 193000, etaMin: 13, enabled: true, surged: false });
     expect(calls.filter(c => c.url.endsWith('/v3/price'))[0]!.body).toEqual({ points: [{ lat: '36.2975', lng: '59.6059' }, { lat: '36.3341', lng: '59.5462' }], price_ride_recom: false, options: {}, locale: 'fa', os: 6, version: 0 });
   });
   it('without a session: the shared session answers once per cell pair while the answer is fresh', async () => {
@@ -310,16 +310,54 @@ describe('the accepted driver’s live position', () => {
   it('reads Snapp’s driver-location (locations.snapp.site v4) and passes it through; 404 means no position yet', async () => {
     const { parseDriverLocation } = await import('../../src/providers/snapp-account.js');
     expect(parseDriverLocation({ data: { location: { lat: 36.29, lng: 59.61, bearing: 271.6, accuracy: 5, timestamp: 1796618700 }, eta: { formatted: '۵ دقیقه' } } }))
-      .toEqual({ lat: 36.29, lon: 59.61, bearing: 272, eta: '۵ دقیقه', timestamp: 1796618700 });
+      .toEqual({ lat: 36.29, lon: 59.61, bearing: 272, eta: '۵ دقیقه', etaS: null, timestamp: 1796618700 });
     expect(parseDriverLocation({ data: { location: { lat: 48.8, lng: 2.3 } } })).toBeNull();
     let n = 0;
     const { calls, client } = fakeSnapp((url, _b, headers) => (url === 'https://locations.snapp.site/v4/passenger/ride/SNP-2/driver-location' && headers['X-Fallback'] === 'false'
       ? (n++ ? json({}, 404) : json({ data: { location: { lat: 36.29, lng: 59.61, bearing: 90 }, eta: { formatted: '۳ دقیقه' } } })) : json({}, 500)));
     const app = buildServer({ snapp: { client, service: memoryService(null) } });
-    expect((await post(app, '/app/api/snapp/ride/driver-location', { session: SESSION, rideId: 'SNP-2' })).json()).toEqual({ schemaVersion: 1, location: { lat: 36.29, lon: 59.61, bearing: 90, eta: '۳ دقیقه', timestamp: null } });
+    expect((await post(app, '/app/api/snapp/ride/driver-location', { session: SESSION, rideId: 'SNP-2' })).json()).toEqual({ schemaVersion: 1, location: { lat: 36.29, lon: 59.61, bearing: 90, eta: '۳ دقیقه', etaS: null, timestamp: null } });
     expect(calls[0].auth).toBe(`Bearer ${SESSION.access}`);
     expect((await post(app, '/app/api/snapp/ride/driver-location', { session: SESSION, rideId: 'SNP-2' })).json()).toEqual({ schemaVersion: 1, location: null });
     expect((await post(app, '/app/api/snapp/ride/driver-location', { session: SESSION, rideId: 'a/b' })).statusCode).toBe(400);
     expect((await post(app, '/app/api/snapp/ride/driver-location', { rideId: 'SNP-2' })).statusCode).toBe(401);
+  });
+});
+
+describe('what Snapp knows but hardly says', () => {
+  it('price: a surged service, the shared ride’s lower price and the clock time the driver would arrive', async () => {
+    const { parsePrice } = await import('../../src/providers/snapp.js');
+    const r = parsePrice({ data: { ttl: 60, services: [
+      { id: 1, info: { name: 'اسنپ' }, price: { final: 750000 }, estimation: { eta: [9], time_to_arrive: ['09:24'] }, properties: ['voucher', 'surged'] },
+      { id: 24, info: { name: 'سفر اشتراکی' }, price: { final: 640000, final_lower: 530000 }, estimation: { eta: [], time_to_arrive: [] }, properties: ['voucher'] },
+    ] } })!;
+    expect(r.services[0]).toMatchObject({ priceToman: 75000, surged: true, arriveAt: '09:24' });
+    expect(r.services[1]).toMatchObject({ priceToman: 64000, priceLowerToman: 53000, surged: false });
+    expect(r.services[1].arriveAt).toBeUndefined();
+  });
+  it('nearby: cars per service type with the nearest distance, positions without ids, and the gated area’s boarding gates', async () => {
+    const { parseNearby } = await import('../../src/providers/snapp-account.js');
+    const at = { lat: 36.2879, lon: 59.6157 };
+    const n = parseNearby({ status: 200, data: { service_types: [
+      { type: 1, is_enabled: true, vehicles: [{ id: 11, lat: 36.2881, lng: 59.6158, bearing: 34 }, { id: 12, lat: 36.2950, lng: 59.6200, bearing: 400 }] },
+      { type: 7, is_enabled: true, vehicles: [{ id: 13, lat: 36.2861, lng: 59.6149, bearing: 0 }] },
+      { type: 9, is_enabled: true, vehicles: [] }, { type: 2, is_enabled: false, vehicles: [{ id: 14, lat: 36.288, lng: 59.615 }] },
+    ], area_gate_ways: { name: 'اماکن متبرکه', gates: [{ name: 'Shirazi Gateway', type: 'Point', coordinates: [59.613602269, 36.28816013] }, { name: 'x', coordinates: [2.3, 48.8] }] } } }, at)!;
+    expect(n.services).toEqual([{ type: 1, label: 'اسنپ', count: 2, nearestM: 24 }, { type: 7, label: 'موتور', count: 1, nearestM: 213 }]);
+    expect(n.cars[0]).toEqual({ lat: 36.2881, lon: 59.6158, bearing: 34, type: 1 });
+    expect(n.cars).toHaveLength(3); expect(n.cars[2].bearing).toBeNull(); expect(JSON.stringify(n)).not.toContain('"id"');
+    expect(n.area).toEqual({ name: 'اماکن متبرکه', gates: [{ name: 'Shirazi Gateway', lat: 36.28816, lon: 59.6136 }] });
+    expect(parseNearby({ data: {} }, at)).toBeNull();
+  });
+  it('POST /app/api/snapp/nearby asks Snapp’s pickup pin with the person’s session; a bad point is refused', async () => {
+    const { calls, client } = fakeSnapp(url => (url === 'https://locations.snapp.site/v1/passenger/pin/service'
+      ? json({ data: { service_types: [{ type: 1, vehicles: [{ lat: 36.2881, lng: 59.6158, bearing: 10 }] }] } }) : json({}, 500)));
+    const app = buildServer({ snapp: { client, service: memoryService(null) } });
+    const r = (await post(app, '/app/api/snapp/nearby', { session: SESSION, at: { lat: 36.2879, lon: 59.6157 } })).json();
+    expect(r.nearby.services).toEqual([{ type: 1, label: 'اسنپ', count: 1, nearestM: 24 }]);
+    expect(calls[0].auth).toBe(`Bearer ${SESSION.access}`);
+    expect(calls[0].body).toMatchObject({ lat: 36.2879, lng: 59.6157, vehicles: 1 });
+    expect((await post(app, '/app/api/snapp/nearby', { session: SESSION, at: { lat: 99, lon: 0 } })).statusCode).toBe(400);
+    expect((await post(app, '/app/api/snapp/nearby', { at: { lat: 36.2879, lon: 59.6157 } })).statusCode).toBe(401);
   });
 });
