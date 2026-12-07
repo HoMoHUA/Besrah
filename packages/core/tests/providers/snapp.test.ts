@@ -224,25 +224,30 @@ describe('price slider (flexi)', () => {
 import { cancelStep, parseRide } from '../../src/providers/snapp.js';
 describe('the requested ride: state, Snapp texts, driver, cancel', () => {
   // Shape as Snapp's passenger app reads it (ride | started_ride with ride_info.current_state).
-  const searching = { data: { ride: { ride_info: { ride_id: 'abc123', current_state: 1, final_price: 1930000 }, preferences: { widgets: [{ text: 'درخواست شما برای ۱۲ راننده ارسال شد' }] } } } };
+  // Shapes as seen live (2026-12-07): the ride under `started_ride`; the drivers-notified text on the event stream.
+  const searching = { status: 200, data: { ride: null, started_ride: { ride_info: { ride_id: 'SNP-261207-1', current_state: 1, final_price: 750000 }, waitings: [{ key: '0m-5m', text: '۰ تا ۵ دقیقه' }] } } };
+  const events = { status: 200, data: { events: [{ type: 'passenger_waiting_message', evt_id: 'e1', data: { ride_id: 'SNP-261207-1', messages: ['درخواست سفر را به ۴ رانندهٔ نزدیکتان ارسال کرده‌ایم...'] } },
+    { type: 'passenger_waiting_message', data: { ride_id: 'other', messages: ['not this ride'] } }] } };
   const accepted = { data: { ride: { ride_info: { ride_id: 'abc123', current_state: 2 }, driver: { driver_name: 'علی', vehicle_model: 'پژو ۲۰۶', plate_number_url: 'https://statics.snapp.ir/plate/1.png' } } } };
   it('reads the state, the drivers-notified text Snapp sends, the driver only after acceptance; no ride is «none»', () => {
-    expect(parseRide(searching)).toMatchObject({ phase: 'searching', state: 1, rideId: 'abc123', driver: null, messages: ['درخواست شما برای ۱۲ راننده ارسال شد'] });
+    expect(parseRide(searching, events)).toMatchObject({ phase: 'searching', state: 1, rideId: 'SNP-261207-1', driver: null, messages: ['درخواست سفر را به ۴ رانندهٔ نزدیکتان ارسال کرده‌ایم...'], price: 750000 });
+    expect(parseRide(searching).messages).toEqual([]);   // the waiting-time price options are not messages
     expect(parseRide(accepted)).toMatchObject({ phase: 'accepted', driver: { name: 'علی', vehicle: 'پژو ۲۰۶', plateImage: 'https://statics.snapp.ir/plate/1.png' } });
     expect(parseRide({ data: { ride: { ride_info: { ride_id: 1, current_state: 9 } } } }).phase).toBe('no_driver');
     expect(parseRide({ data: {} }).phase).toBe('none'); expect(parseRide(null).phase).toBe('none');
     expect(parseRide({ data: { ride: { ride_info: { ride_id: 'x', current_state: 2 }, driver: { plate_number_url: 'https://evil.example/p.png' } } } }).driver?.plateImage).toBeNull();
-    expect([cancelStep(1), cancelStep(2), cancelStep(3), cancelStep(4)]).toEqual(['before_accept', 'accepted', 'arrived', null]);
+    expect([cancelStep(1), cancelStep(2), cancelStep(3), cancelStep(4)]).toEqual(['waiting', 'inride', 'inride', null]);
   });
   it('routes: status with the person’s session (GET), cancel with PATCH to the right step; nothing without a session', async () => {
-    const { calls, client } = fakeSnapp(url => (url.endsWith('/v2/passenger/ride') ? json(searching) : url.includes('/cancel/before_accept') ? json({ status: 200 }) : json({}, 404)));
+    const { calls, client } = fakeSnapp(url => (url.endsWith('/v2/passenger/ride') ? json(searching) : url.endsWith('/api-events/v2/passenger/event') ? json(events)
+      : url.includes('/cancel/waiting') ? json({ data: { message: 'سفر با موفقیت لغو شد' }, status: 200 }) : json({}, 404)));
     const app = buildServer({ snapp: { client, service: memoryService(null) } });
     const status = (await post(app, '/app/api/snapp/ride/status', { session: SESSION })).json();
-    expect(status).toMatchObject({ schemaVersion: 1, phase: 'searching', rideId: 'abc123' });
+    expect(status).toMatchObject({ schemaVersion: 1, phase: 'searching', rideId: 'SNP-261207-1', messages: ['درخواست سفر را به ۴ رانندهٔ نزدیکتان ارسال کرده‌ایم...'] });
     expect(calls[0]!.auth).toBe(`Bearer ${SESSION.access}`);
-    expect((await post(app, '/app/api/snapp/ride/cancel', { session: SESSION, rideId: 'abc123', state: 1 })).json()).toEqual({ status: 'cancelled' });
-    expect(calls.at(-1)!.url).toMatch(/\/v2\/passenger\/ride\/abc123\/cancel\/before_accept$/);
-    expect((await post(app, '/app/api/snapp/ride/cancel', { session: SESSION, rideId: 'abc123', state: 4 })).statusCode).toBe(400);
+    expect((await post(app, '/app/api/snapp/ride/cancel', { session: SESSION, rideId: 'SNP-261207-1', state: 1 })).json()).toEqual({ status: 'cancelled' });
+    expect(calls.at(-1)!.url).toMatch(/\/v2\/passenger\/ride\/SNP-261207-1\/cancel\/waiting$/);
+    expect((await post(app, '/app/api/snapp/ride/cancel', { session: SESSION, rideId: 'SNP-261207-1', state: 4 })).statusCode).toBe(400);
     expect((await post(app, '/app/api/snapp/ride/cancel', { session: SESSION, rideId: '../x', state: 1 })).statusCode).toBe(400);
     expect((await post(app, '/app/api/snapp/ride/status', {})).statusCode).toBe(401);
     await app.close();

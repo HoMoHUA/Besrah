@@ -38,20 +38,20 @@ export const RIDE_PHASE = { 1: 'searching', 2: 'accepted', 3: 'arrived', 4: 'boa
   11: 'cancelled', 12: 'boarded', 13: 'cancelled', 14: 'finished', 15: 'finished', 16: 'boarded', 17: 'boarded', 18: 'searching', 19: 'cancelled', 20: 'finished', 21: 'finished' };
 /** Phases after which nothing changes any more: polling stops. */
 export const RIDE_DONE = new Set(['finished', 'cancelled', 'cancelled_by_driver', 'no_driver', 'failed']);
-export const cancelStep = state => (state === 1 ? 'before_accept' : state === 2 ? 'accepted' : state === 3 ? 'arrived' : null);
+export const cancelStep = state => (state === 1 || state === 18 ? 'waiting' : state === 2 || state === 3 ? 'inride' : null);
 const shortText = v => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 140) : '');
-function rideTexts(ride) {
+/** Snapp's waiting messages (e.g. how many drivers the request went to) from its event stream; same as in core. */
+export function waitingMessages(events, rideId) {
+  const list = events?.data?.events ?? events?.events;
   const out = [];
-  const walk = (v, key, depth) => {
-    if (out.length >= 8 || depth > 5 || v === null || v === undefined) return;
-    if (typeof v === 'string') { if (/(text|title|message|description|hint|subtitle|caption)$/i.test(key)) { const t = shortText(v); if (t && /[\u0600-\u06FF]/.test(t) && !out.includes(t)) out.push(t); } return; }
-    if (Array.isArray(v)) { for (const x of v.slice(0, 20)) walk(x, key, depth + 1); return; }
-    if (typeof v === 'object') for (const [k, x] of Object.entries(v)) if (k !== 'driver') walk(x, k, depth + 1);
-  };
-  walk(ride, '', 0);
+  if (!Array.isArray(list)) return out;
+  for (const e of list.slice(0, 30)) {
+    if (e?.type !== 'passenger_waiting_message' || (rideId && e?.data?.ride_id && String(e.data.ride_id) !== rideId)) continue;
+    for (const m of Array.isArray(e?.data?.messages) ? e.data.messages.slice(0, 5) : []) { const t = shortText(m); if (t && !out.includes(t)) out.push(t); }
+  }
   return out;
 }
-export function parseRide(body) {
+export function parseRide(body, events = null) {
   const root = body?.data ?? body;
   const ride = root?.ride ?? root?.started_ride ?? null;
   const info = ride?.ride_info;
@@ -63,7 +63,7 @@ export function parseRide(body) {
     phase: state === null ? 'unknown' : RIDE_PHASE[state] ?? 'unknown', state,
     rideId: typeof info.ride_id === 'string' || typeof info.ride_id === 'number' ? String(info.ride_id).slice(0, 64) : null,
     driver: d !== null && typeof d === 'object' && state !== null && state >= 2 ? { name: shortText(d.driver_name) || null, vehicle: shortText(d.vehicle_model) || null, plateImage: plate } : null,
-    messages: rideTexts(ride),
+    messages: waitingMessages(events, typeof info.ride_id === 'string' || typeof info.ride_id === 'number' ? String(info.ride_id) : null),
     price: Number.isFinite(info.final_price) ? Math.round(info.final_price) : null,
   };
 }
@@ -151,7 +151,8 @@ export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
       if (r.status === 429) throw fail('rate_limited', 'rate_limited', 429);
       if (r.status === 404 || r.status === 204) return parseRide(null);
       if (r.status < 200 || r.status >= 300) throw fail('server', 'unavailable', r.status);
-      return parseRide(r.body);
+      const ev = await nativeSnapp(native, 'ride-events', null, session.access);
+      return parseRide(r.body, ev.status === 200 ? ev.body : null);
     },
     async snappRideCancel(session, rideId, state) {
       if (!canTrackRide) return api.snappRideCancel(session, rideId, state);

@@ -113,19 +113,21 @@ export interface RideStatus {
   price: number | null;
 }
 const shortText = (v: unknown) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 140) : '');
-/** Texts Snapp puts on a ride for the passenger: widgets, titles, messages (bounded, de-duplicated, Persian or digits). */
-function rideTexts(ride: any): string[] {
+/**
+ * Snapp's waiting messages for this ride, from its event stream (GET /api-events/v2/passenger/event, type
+ * `passenger_waiting_message`), e.g. «درخواست سفر را به ۴ رانندهٔ نزدیکتان ارسال کرده‌ایم...» (seen live 2026-12-07).
+ */
+export function waitingMessages(events: any, rideId: string | null): string[] {
+  const list = events?.data?.events ?? events?.events;
   const out: string[] = [];
-  const walk = (v: unknown, key: string, depth: number) => {
-    if (out.length >= 8 || depth > 5 || v === null || v === undefined) return;
-    if (typeof v === 'string') { if (/(text|title|message|description|hint|subtitle|caption)$/i.test(key)) { const t = shortText(v); if (t && /[\u0600-\u06FF]/.test(t) && !out.includes(t)) out.push(t); } return; }
-    if (Array.isArray(v)) { for (const x of v.slice(0, 20)) walk(x, key, depth + 1); return; }
-    if (typeof v === 'object') for (const [k, x] of Object.entries(v as Record<string, unknown>)) if (k !== 'driver') walk(x, k, depth + 1);
-  };
-  walk(ride, '', 0);
+  if (!Array.isArray(list)) return out;
+  for (const e of list.slice(0, 30)) {
+    if (e?.type !== 'passenger_waiting_message' || (rideId && e?.data?.ride_id && String(e.data.ride_id) !== rideId)) continue;
+    for (const m of Array.isArray(e?.data?.messages) ? e.data.messages.slice(0, 5) : []) { const t = shortText(m); if (t && !out.includes(t)) out.push(t); }
+  }
   return out;
 }
-export function parseRide(body: any): RideStatus {
+export function parseRide(body: any, events: any = null): RideStatus {
   const root = body?.data ?? body;
   const ride = root?.ride ?? root?.started_ride ?? null;
   const info = ride?.ride_info;
@@ -137,12 +139,12 @@ export function parseRide(body: any): RideStatus {
     phase: state === null ? 'unknown' : RIDE_PHASE[state] ?? 'unknown', state,
     rideId: typeof info.ride_id === 'string' || typeof info.ride_id === 'number' ? String(info.ride_id).slice(0, 64) : null,
     driver: d !== null && typeof d === 'object' && state !== null && state >= 2 ? { name: shortText(d.driver_name) || null, vehicle: shortText(d.vehicle_model) || null, plateImage: plate } : null,
-    messages: rideTexts(ride),
+    messages: waitingMessages(events, typeof info.ride_id === 'string' || typeof info.ride_id === 'number' ? String(info.ride_id) : null),
     price: Number.isFinite(info.final_price) ? Math.round(info.final_price) : null,
   };
 }
-/** Snapp's cancel path step for a state: before a driver accepts, after, or after arrival. */
-export const cancelStep = (state: number | null): string | null => (state === 1 ? 'before_accept' : state === 2 ? 'accepted' : state === 3 ? 'arrived' : null);
+/** Snapp's cancel path for a state, as its web app sends it: `waiting` before a driver accepts, `inride` after (verified live). */
+export const cancelStep = (state: number | null): string | null => (state === 1 || state === 18 ? 'waiting' : state === 2 || state === 3 ? 'inride' : null);
 
 export class SnappError extends Error { constructor(public kind: 'unauthorized' | 'limited' | 'bad_phone' | 'wrong_code' | 'captcha' | 'captcha_wrong' | 'upstream', public captchaType?: string) { super(kind); } }
 
@@ -220,9 +222,11 @@ export function createSnappClient(cfg: SnappConfig, opts: { fetch?: typeof fetch
       if (r.status === 429) throw new SnappError('limited');
       if (r.status === 404 || r.status === 204) return parseRide(null);
       if (r.status < 200 || r.status >= 300) throw new SnappError('upstream');
-      return parseRide(r.body);
+      // The waiting messages (how many drivers the request went to) come on Snapp's event stream; without them the state still stands.
+      const ev = await call(`${API}/api-events/v2/passenger/event`, { method: 'GET', headers: headers({ Authorization: `Bearer ${s.access}` }) }).catch(() => null);
+      return parseRide(r.body, ev && ev.status === 200 ? ev.body : null);
     },
-    /** Cancel the ride (PATCH …/cancel/{before_accept|accepted|arrived}), as the passenger app does. */
+    /** Cancel the ride (PATCH …/cancel/{waiting|inride}), as the passenger app does. */
     async cancelRide(s: SnappSession, rideId: string, step: string): Promise<void> {
       const r = await call(`${API}/api-base/v2/passenger/ride/${encodeURIComponent(rideId)}/cancel/${step}`, { method: 'PATCH', headers: headers({ Authorization: `Bearer ${s.access}`, 'App-Version': 'pwa', 'x-app-name': 'passenger-pwa', 'x-app-version': 'v18.50.1', 'x-app-version-code': '0' }), body: '{}' });
       if (r.status === 401 || r.status === 403) throw new SnappError('unauthorized');

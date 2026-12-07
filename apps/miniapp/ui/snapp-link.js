@@ -144,7 +144,7 @@ export const RIDE_POLL_MS = 4000;
 const RIDE_POLL_MAX_MS = 20 * 60 * 1000;
 /**
  * After a request: the ride's state as Snapp's app shows it (searching, the driver, arrival…), with Snapp's own texts
- * (for example how many drivers the request went to) and a cancel button while that is possible. Polls the person's own
+ * (from its event stream: how many drivers the request went to) and a cancel button while that is possible. Polls the person's own
  * Snapp session every few seconds and stops at the end of the ride, after 20 minutes, or when the sheet closes.
  */
 export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout }) {
@@ -166,6 +166,8 @@ export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Dat
     driver.hidden = !d;
     if (d) driver.textContent = [d.name ? `راننده: ${d.name}` : null, d.vehicle ? `خودرو: ${d.vehicle}` : null].filter(Boolean).join(' · ');
     cancel.hidden = !(r.rideId && cancelStep(r.state));
+    // After a driver accepts, Snapp may charge for cancelling (state 19, «لغو با هزینه»); say so on the button.
+    cancel.textContent = r.state === 2 || r.state === 3 ? 'لغو سفر (پس از پذیرش راننده ممکن است هزینه داشته باشد)' : 'لغو سفر';
   }
   async function tick() {
     timer = null;

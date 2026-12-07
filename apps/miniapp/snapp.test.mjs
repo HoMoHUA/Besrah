@@ -326,7 +326,7 @@ test('after a request the ride state is followed: searching with Snapp’s text,
   const { parseRide } = await import('./snapp-device.js');
   const answers = [
     { phase: 'none', state: null, rideId: null, driver: null, messages: [] },
-    parseRide({ data: { ride: { ride_info: { ride_id: 'r1', current_state: 1 }, preferences: { widgets: [{ text: 'درخواست شما برای ۸ راننده ارسال شد' }] } } } }),
+    parseRide({ data: { started_ride: { ride_info: { ride_id: 'r1', current_state: 1 } } } }, { data: { events: [{ type: 'passenger_waiting_message', data: { ride_id: 'r1', messages: ['درخواست سفر را به ۸ رانندهٔ نزدیکتان ارسال کرده‌ایم...'] } }] } }),
     parseRide({ data: { ride: { ride_info: { ride_id: 'r1', current_state: 2 }, driver: { driver_name: 'رضا', vehicle_model: 'سمند' } } } }),
   ];
   const cancels = [];
@@ -339,7 +339,7 @@ test('after a request the ride state is followed: searching with Snapp’s text,
   tr.start(); await flushView();
   assert.match(text(), /در حال ثبت درخواست/);
   clock = 65_000; await queued.shift()(); await flushView();
-  assert.match(text(), /در جست‌وجوی راننده/); assert.match(text(), /۸ راننده ارسال شد/); assert.match(text(), /زمان جست‌وجو: ۱:۰۵/);
+  assert.match(text(), /در جست‌وجوی راننده/); assert.match(text(), /به ۸ رانندهٔ نزدیکتان ارسال/); assert.match(text(), /زمان جست‌وجو: ۱:۰۵/);
   const cancel = findAll(tr.el, n => n.tagName === 'button')[0];
   assert.equal(cancel.hidden, false);
   await queued.shift()(); await flushView();
@@ -354,5 +354,5 @@ test('parseRide in the app reads Snapp’s ride the same way as the server', asy
   const { parseRide, cancelStep } = await import('./snapp-device.js');
   assert.deepEqual(parseRide({ data: { started_ride: { ride_info: { ride_id: 7, current_state: 4 } } } }), { phase: 'boarded', state: 4, rideId: '7', driver: null, messages: [], price: null });
   assert.equal(parseRide({}).phase, 'none');
-  assert.equal(cancelStep(1), 'before_accept'); assert.equal(cancelStep(5), null);
+  assert.equal(cancelStep(1), 'waiting'); assert.equal(cancelStep(2), 'inride'); assert.equal(cancelStep(5), null);
 });

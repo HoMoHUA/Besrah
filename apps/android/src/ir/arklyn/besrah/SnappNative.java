@@ -31,9 +31,11 @@ final class SnappNative {
             case "ride": return API + "/api-base/v2/passenger/ride";
             // GET: the ride in progress (state, driver), as Snapp's own app polls it
             case "ride-status": return API + "/api-base/v2/passenger/ride";
-            // PATCH: cancel; `extra` is "rideId/step" with step before_accept | accepted | arrived
+            // GET: Snapp's ride events (waiting messages: how many drivers the request went to)
+            case "ride-events": return API + "/api-events/v2/passenger/event";
+            // PATCH: cancel; `extra` is "rideId/step" with step waiting (before a driver accepts) | inride (after)
             case "ride-cancel":
-                if (extra == null || !extra.matches("[A-Za-z0-9_-]{1,64}/(before_accept|accepted|arrived)")) return null;
+                if (extra == null || !extra.matches("[A-Za-z0-9_-]{1,64}/(waiting|inride)")) return null;
                 String[] p = extra.split("/");
                 return API + "/api-base/v2/passenger/ride/" + p[0] + "/cancel/" + p[1];
             case "otp": return OAUTH + "/v3/mutotp";
@@ -68,7 +70,7 @@ final class SnappNative {
                     c.setRequestProperty("x-app-version", "v18.50.1");
                     c.setRequestProperty("x-app-version-code", "0");
                 }
-                if ("captcha".equals(key) || "ride-status".equals(key)) c.setRequestMethod("GET");
+                if ("captcha".equals(key) || "ride-status".equals(key) || "ride-events".equals(key)) c.setRequestMethod("GET");
                 else {
                     // Android's HttpURLConnection (OkHttp) accepts PATCH
                     c.setRequestMethod("ride-cancel".equals(key) ? "PATCH" : "POST"); c.setDoOutput(true);
