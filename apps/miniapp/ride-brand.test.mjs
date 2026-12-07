@@ -136,3 +136,47 @@ test('trip: a bus leg names its boarding stop (opens its live arrivals) and when
   const req = sheets.at(-1).el.textContent;
   assert.match(req, /درخواست اسنپ/); assert.match(req, /تپسی هم با همین مبدأ و مقصد باز شد/); assert.match(req, /دیگری را لغو کنید/);
 });
+
+test('a placed ride is not dropped when its sheet closes (Back): a bar brings it back, a second ride is not started, and the bar goes when the ride ends', async t => {
+  installFoodDom(t);
+  const store = createStore((() => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; })());
+  store.setSnappSession({ access: 'a'.repeat(40), refresh: 'r'.repeat(30), deviceId: '11111111-2222-4333-8444-555555555555' }, '4567');
+  const car = { id: 'c', kind: 'car', title: 'با خودرو', leaveAt: '16:00', leaveEpoch: 1, arriveAt: '16:10', arriveEpoch: 2, totalS: 600, ifMissed: null, notes: [], legs: [{ type: 'car', durationS: 600, distanceM: 2150, basis: 'routed', traffic: 'provider_traffic', path: '_zp|E_bdjJ?od@?od@' }] };
+  const sheets = [];
+  const sheet = { open: (el, o) => { sheets.push({ el, o }); sheet.isOpen = true; }, close() { sheet.isOpen = false; }, isOpen: false };
+  let status = { phase: 'searching', rideId: 'r1', state: 1, messages: [] }, requests = 0;
+  const api = {
+    async places() { return { places: [], geocoder: 'ok' }; },
+    async trip() { return { status: 'ok', options: [car], decision: null, disclaimers: [] }; },
+    async snappPrice() { return { schemaVersion: 1, sessionKind: 'user', retrievedAt: '2026-12-07T10:00:00Z', ttlS: 60, services: [{ id: 1, name: 'اسنپ', priceToman: 193000, enabled: true }] }; },
+    snappRequestAvailable: true,
+    snappRequest: async () => { requests++; return { status: 'requested' }; },
+    snappRideStatus: async () => status,
+  };
+  const view = createTripView({ actions: { back() {}, go() {} }, store, sheet, state: { get: () => ({ stations: [{ name: 'کوثر', lat: 36.3, lon: 59.6, lines: [1] }, { name: 'شریعتی', lat: 36.29, lon: 59.61, lines: [1, 2] }], order: ['کوثر', 'شریعتی'] }) }, api });
+  view.onShow({});
+  const selects = findAll(view.el, n => n.tagName === 'select');
+  await selects[0].dispatch('change', '1:کوثر'); await selects[1].dispatch('change', '1:شریعتی');
+  for (let i = 0; i < 4; i++) await flushView();
+  const cta = findAll(view.el, n => n.tagName === 'button' && n.className.includes('rpk__cta'))[0];
+  assert.ok(cta, 'a request button');
+  await cta.dispatch('click'); for (let i = 0; i < 4; i++) await flushView();
+  assert.equal(sheets.length, 1); assert.equal(requests, 1);
+  const bar = findAll(view.el, n => n.className === 'tp-live')[0];
+  assert.equal(bar.hidden, true, 'the sheet is open: no bar');
+  sheet.isOpen = false; sheets.at(-1).o.onClosed();        // Back closes the sheet
+  assert.equal(bar.hidden, false, 'the ride runs on: the bar shows it');
+  assert.match(bar.textContent, /پیدا کردن راننده/);
+  await cta.dispatch('click'); await flushView();           // asking for another ride opens the running one instead
+  assert.equal(requests, 1, 'no second request'); assert.equal(sheets.length, 2);
+  assert.equal(bar.hidden, true);
+  sheet.isOpen = false; sheets.at(-1).o.onClosed(); assert.equal(bar.hidden, false);
+  await bar.dispatch('click'); await flushView();           // the bar reopens the same ride
+  assert.equal(sheets.length, 3); assert.strictEqual(sheets.at(-1).el, sheets[0].el);
+  // the ride ends while its sheet is closed: the bar goes with it
+  sheet.isOpen = false; sheets.at(-1).o.onClosed();
+  status = { phase: 'cancelled', rideId: 'r1', state: 6, messages: [] };
+  await new Promise(r => setTimeout(r, 4300)); await flushView();
+  assert.equal(bar.hidden, true, 'ended: no bar');
+  view.onHide?.();
+});

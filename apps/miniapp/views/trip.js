@@ -488,7 +488,7 @@ export function createTripView(ctx) {
   }
   function requestSnapp(service, suggestion, { together = false, step = undefined, autoSend = false } = {}) {
     const trip = S.snappTrip;
-    if (!sheet || !trip || !S.result) return;
+    if (!sheet || !trip || !S.result || reopenLiveRide()) return;
     const from = suggestion?.pickup ?? trip.from;
     const to = suggestion?.dropoff ?? trip.to;
     const request = createSnappRequest({
@@ -504,7 +504,7 @@ export function createTripView(ctx) {
         map.redraw();
       },
     });
-    sheet.open(request.el, { labelledBy: 'snapp-request-title', onClosed: () => { request.close(); S.snappDriver = null; S.rideSearch = null; map.redraw(); } });
+    openRideSheet(request, 'snapp-request-title');
     if (!autoSend) request.quote();
   }
 
@@ -713,9 +713,52 @@ export function createTripView(ctx) {
       picker?.el ?? null, note, snappExtra,
       when ? h('p', { class: 'fd-note', text: `قیمت‌ها همین الان${Number.isFinite(when) ? ` (${faTime(when)})` : ''} از خود ${[S.snapp?.data && 'اسنپ', S.tapsi?.data && 'تپسی'].filter(Boolean).join(' و ')} گرفته شده${whose.length ? ` (${whose.join('، ')})` : ''}؛ قیمت قطعی هنگام درخواست تعیین می‌شود.` }) : null);
   }
+  // A placed ride is never dropped by closing its sheet (Back, a tap outside, «بستن»): the sheet goes, the ride keeps being
+  // followed, and a bar over the map brings its status back. A second ride is not started while one runs.
+  const liveBar = h('button', { type: 'button', class: 'tp-live', hidden: true, onClick: () => reopenLiveRide() });
+  function drawLiveBar() {
+    const live = S.liveRide;
+    liveBar.hidden = !live;
+    if (!live) return;
+    const phase = live.request.tracker?.last?.phase ?? live.request.parts?.tapsi?.tracker?.last?.phase ?? 'searching';
+    liveBar.dataset.brand = live.brand;
+    liveBar.replaceChildren(h('i', { class: 'tp-live__dot', 'aria-hidden': 'true' }),
+      h('span', { text: phase === 'searching' ? 'در حال پیدا کردن راننده…' : phase === 'arrived' ? 'راننده رسیده است' : phase === 'boarded' ? 'در سفر هستید' : 'راننده در راه است' }),
+      h('b', { text: 'نمایش وضعیت' }));
+  }
+  // «Both at once» has no phase callback of its own, so the bar also looks every few seconds.
+  let liveTimer = null;
+  function watchLive() {
+    if (liveTimer || !S.liveRide) return;
+    liveTimer = setInterval(() => {
+      if (S.liveRide && !S.liveRide.request.live) { S.liveRide.request.close(); S.liveRide = null; S.snappDriver = null; map.redraw(); }
+      drawLiveBar();
+      if (!S.liveRide) { clearInterval(liveTimer); liveTimer = null; }
+    }, 3000);
+    liveTimer.unref?.();
+  }
+  function openRideSheet(request, labelledBy) {
+    const brand = request.parts ? 'both' : labelledBy.startsWith('tapsi') ? 'tapsi' : 'snapp';
+    sheet.open(request.el, { labelledBy, onClosed: () => {
+      if (request.live) { S.liveRide = { request, labelledBy, brand }; drawLiveBar(); watchLive(); return; }
+      request.close(); S.snappDriver = null; S.rideSearch = null; if (S.liveRide?.request === request) S.liveRide = null; drawLiveBar(); map.redraw();
+    } });
+    if (S.liveRide?.request === request) { S.liveRide = null; drawLiveBar(); }
+  }
+  // True when a running ride exists (its sheet is shown again instead of whatever was asked).
+  function reopenLiveRide() {
+    const live = S.liveRide;
+    if (!live) return false;
+    if (!live.request.live) { live.request.close(); S.liveRide = null; drawLiveBar(); return false; }
+    if (!sheet?.isOpen) openRideSheet(live.request, live.labelledBy);
+    return true;
+  }
   // While a driver is sought, rings spread from the pickup in the provider's colour and the free cars stay on the map.
   function ridePhase(brand, from) {
     return phase => {
+      // The ride ended while its sheet was closed: let it go and say so on the bar's place.
+      if (S.liveRide && !S.liveRide.request.live) { S.liveRide.request.close(); S.liveRide = null; S.snappDriver = null; }
+      drawLiveBar();
       const on = phase === 'searching';
       if (on === Boolean(S.rideSearch)) return;
       S.rideSearch = on ? { lat: from.lat, lon: from.lon, brand } : null;
@@ -734,16 +777,16 @@ export function createTripView(ctx) {
   }
   function requestTapsi(service, { step = null, autoSend = false } = {}) {
     const trip = S.tapsi?.trip;
-    if (!sheet || !trip || !S.result) return;
+    if (!sheet || !trip || !S.result || reopenLiveRide()) return;
     const request = createTapsiRequest({ api, store, service, from: trip.from, to: trip.to, fromName: S.from?.name, toName: S.to?.name, onClose: () => sheet.close(), onDriverLocation: followDriver(trip.from), step, autoSend, onPhase: ridePhase('tapsi', trip.from) });
-    sheet.open(request.el, { labelledBy: 'tapsi-request-title', onClosed: () => { request.close(); S.snappDriver = null; S.rideSearch = null; map.redraw(); } });
+    openRideSheet(request, 'tapsi-request-title');
     if (!autoSend) request.quote();
   }
   // In a hurry. With both accounts linked: one sheet, one confirm for both, and the slower request is withdrawn on its own.
   // With Snapp only: Tapsi opens on the same trip in its own app (one tap there), and Snapp's request sheet opens here.
   function requestTogether(service) {
     const trip = S.snappTrip;
-    if (!trip) return;
+    if (!trip || reopenLiveRide()) return;
     const tapsiStd = S.tapsi?.data?.sessionKind === 'user' && store?.tapsiSession?.() && typeof api.tapsiRequest === 'function'
       ? S.tapsi.data.services.find(v => v.key === 'STANDARD' && v.enabled && Number.isInteger(v.priceToman)) : null;
     if (!tapsiStd) {
@@ -752,7 +795,7 @@ export function createTripView(ctx) {
       return;
     }
     const both = createRideTogether({ api, store, snappService: service, tapsiService: tapsiStd, from: trip.from, to: trip.to, fromName: S.from?.name, toName: S.to?.name, onClose: () => sheet.close(), onDriverLocation: followDriver(trip.from) });
-    sheet.open(both.el, { labelledBy: 'ride-together-title', onClosed: () => { both.close(); S.snappDriver = null; map.redraw(); } });
+    openRideSheet(both, 'ride-together-title');
     both.quote();
   }
   // A bus stop tapped on the map or in a bus leg: its live arrivals over the map, and «مسیر تا اینجا».
@@ -1045,6 +1088,17 @@ export function createTripView(ctx) {
     h('div', { class: 'tp-summary__row' }, h('i', { class: 'tp-dot tp-dot--from', 'aria-hidden': 'true' }), chosenCopy.from, backToFrom),
     h('div', { class: 'tp-summary__row' }, h('i', { class: 'tp-dot tp-dot--to', 'aria-hidden': 'true' }), chosenCopy.to, backToTo),
     swapBtn);
+  // The step lives in the history (Back from the destination returns to the origin, from the route to the destination, and
+  // only from the first step leaves the page). The entry's token always mirrors the step; `mute` keeps hand-overs that pass
+  // through several steps in a row (a shop's destination) from writing the in-between ones.
+  const stepToken = () => (S.step === 'to' || S.step === 'done' ? S.step : null);
+  let mute = 0;
+  function syncView({ replace = false } = {}) {
+    if (mute) return;
+    const want = stepToken(), have = actions.viewToken?.() ?? null;
+    if (want === have) return;
+    (replace ? actions.markView : actions.pushView)?.('trip', want);
+  }
   function setStep(step) {
     S.step = step;
     if (step !== 'done' && typeof openSheet === 'function') openSheet(false);
@@ -1065,6 +1119,32 @@ export function createTripView(ctx) {
     if (typeof addrBox !== 'undefined') drawPinAddress();
     drawChosen(); map.redraw();
     if (step !== 'done') readPinAddress(map.center?.());
+    syncView();
+  }
+  // Back (or Forward) moved to a step recorded in the history. Returns what happened: 'same' (nothing to do),
+  // 'changed', or 'consumed' (route following was running: Back ends it and the route overview stays).
+  function applyViewToken(token) {
+    const target = token === 'to' || token === 'done' ? token : 'from';
+    if (target === S.step) return 'same';
+    if (F.on) { stopFollow(); return 'consumed'; }
+    mute++;
+    try {
+      if (target === 'done') {
+        if (!(S.to && (S.from || S.gps))) return 'same';
+        setStep('done');
+        if (S.status === 'idle') plan();
+        else showRoute();
+      } else {
+        // Back out of the route: what was asked for it goes, the points stay, and the map returns to the point being chosen.
+        tripController?.abort(); tripController = null; snappController?.abort(); snappController = null; tapsiController?.abort?.(); tapsiController = null;
+        S.snappTrip = null; S.tapsi = null; S.tapsiNearby = null; S.result = null; S.status = 'idle';
+        setStep(target); drawOut(); drawSubmit();
+        const point = S[target];
+        if (point) { try { map.recenter?.(point, 17, { animate: true }); } catch { /* map not built yet */ } }
+        map.redraw?.();
+      }
+    } finally { mute--; }
+    return 'changed';
   }
 
   // The search box of the step: shows the street under the pin; a tap opens the card on the real search field.
@@ -1102,7 +1182,7 @@ export function createTripView(ctx) {
       h('nav', { class: 'tp-head-links', 'aria-label': 'بخش‌های بسراه' },
         h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('metro') }, icon('tram_fill'), h('span', { text: 'مترو' })),
         h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('bus') }, icon('bus_fill'), h('span', { text: 'اتوبوس' })))),
-    h('div', { class: 'tp-stage' }, map.el, navTop, recenterBtn, navBottom),
+    h('div', { class: 'tp-stage' }, map.el, navTop, recenterBtn, navBottom, liveBar),
     sheet_);
   drawChosen(); drawLocate(); drawSubmit(); drawOut(); ['from', 'to'].forEach(drawPick); drawOrigin(); setStep('from');
   // A destination handed over by another view (a Snapp Pay branch's or a food vendor's point): the map goes there, the
@@ -1112,8 +1192,9 @@ export function createTripView(ctx) {
     const name = typeof to.name === 'string' && to.name.trim() ? to.name.trim().slice(0, 80) : 'مقصد انتخاب شده';
     S.from = null; S.gps = true; S.result = null; S.status = 'idle';
     S.step = 'to';   // so that choosing the destination does not jump past the origin
-    choose('to', { lat: Math.round(to.lat * 1e5) / 1e5, lon: Math.round(to.lon * 1e5) / 1e5, name, precision: 'venue' });
-    setStep('from');
+    mute++;
+    try { choose('to', { lat: Math.round(to.lat * 1e5) / 1e5, lon: Math.round(to.lon * 1e5) / 1e5, name, precision: 'venue' }); setStep('from'); } finally { mute--; }
+    syncView();
     map.recenter(S.to, 16);
     return true;
   };
@@ -1137,7 +1218,10 @@ export function createTripView(ctx) {
       map.recenter?.(at, TRIP_ZOOM.here, { animate: true }); map.redraw?.();
     } catch (error) { if (error?.kind === 'denied') S.denials = (S.denials ?? 0) + 1; }
   }
-  return { el, onShow(options) { fillSelect('from'); fillSelect('to'); drawPlaces(); map.start();
+  return { applyViewToken, viewToken: stepToken, el, onShow(options) { fillSelect('from'); fillSelect('to'); drawPlaces(); map.start();
+    // Coming back through Back/Forward: the entry says which step it was.
+    if (options?.restoring) { applyViewToken(options.viewToken ?? null); return; }
+    syncView({ replace: true });   // a fresh entry for a page that kept its step: the entry takes the step it shows
     if (acceptDestination(options?.to)) return;
     if (!options?.fromText) centerOnMe();
     const from = prefill('from', options?.fromText), to = prefill('to', options?.toText);

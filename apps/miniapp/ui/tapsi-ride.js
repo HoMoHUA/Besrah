@@ -301,6 +301,8 @@ export function createTapsiRequest({ api, store, service, from, to, fromName, to
   return {
     el, quote, send,
     get tracker() { return tracker; },
+    /** a ride is placed and not over: closing its sheet must not drop it */
+    get live() { return Boolean(tracker) && !DONE.has(tracker.last?.phase); },
     cancelIfSearching: async () => (tracker ? tracker.cancelIfSearching() : false),
     close() { closed = true; controller?.abort?.(); tracker?.stop(); },
   };

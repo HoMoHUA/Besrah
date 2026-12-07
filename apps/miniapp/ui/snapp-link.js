@@ -413,7 +413,7 @@ export function createSnappRequest({ api, store, service, from, to, fromName, to
       routeLine(fromName, toName),
       flexiBox, message, trackerSlot, h('div', { class: 'rpk__bar rpk__bar--sheet' }, confirm), later);
   if (autoSend) queueMicrotask(async () => { if (await quote()) send(); });
-  return { el, quote, send, get ready() { return !confirm.disabled; }, get tracker() { return tracker; }, cancelIfSearching: async () => (tracker ? tracker.cancelIfSearching() : false), close() { closed = true; controller.abort(); tracker?.stop(); } };
+  return { el, quote, send, get ready() { return !confirm.disabled; }, get tracker() { return tracker; }, get live() { const p = tracker?.last?.phase; return Boolean(tracker) && !(p && (RIDE_DONE.has(p) || p === 'none')); }, cancelIfSearching: async () => (tracker ? tracker.cancelIfSearching() : false), close() { closed = true; controller.abort(); tracker?.stop(); } };
 }
 
 // ── The person's own Snapp account (Profile) and «usual price» (trip), from snapp-insights.js ──

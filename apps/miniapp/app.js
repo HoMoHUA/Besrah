@@ -176,13 +176,33 @@ function onBack() {
   if (history.state?.besrahIndex === navigation.index()) history.back();
   else { const entry = navigation.back(); if (entry) showRoute(entry.view, {}, entry.scroll); }
 }
+// A page with steps of its own (the trip map: origin → destination → route) records them in the history, so Back, the
+// Android back button and Telegram's BackButton walk through the steps instead of leaving the page. The entry's state
+// carries `besrahView` (the step); a view reads it back with applyViewToken.
+const viewEntry = () => { const { besrahSheet, besrahSheetPage, besrahView, ...rest } = history.state ?? {}; return rest; };
+function viewToken() { return history.state?.besrahView ?? null; }
+function pushView(view, token) {
+  if (navigation.current() !== view || sheet.isOpen) return;
+  try { history.pushState(token ? { ...viewEntry(), besrahView: token } : viewEntry(), ''); } catch { /* the page still works, Back just leaves it */ }
+}
+function markView(view, token) {
+  if (navigation.current() !== view || sheet.isOpen) return;
+  try { history.replaceState(token ? { ...viewEntry(), besrahView: token } : viewEntry(), ''); } catch { /* as above */ }
+}
 window.addEventListener('popstate', event => {
   // Sheet entries belong to the sheet host. Closing one returns to the unchanged route index.
-  if (event.state?.besrahSheet || event.state?.besrahIndex === navigation.index()) return;
+  if (event.state?.besrahSheet) return;
+  if (event.state?.besrahIndex === navigation.index()) {
+    // Same page: only a step inside it moved. `consumed` = the view used the press for something else (it stopped route
+    // following), so the step it is on is written again and the person stays where they are.
+    const current = views[navigation.current()];
+    if (current?.applyViewToken?.(event.state.besrahView ?? null) === 'consumed') pushView(navigation.current(), current.viewToken?.() ?? null);
+    return;
+  }
   const from = navigation.index();
   const entry = navigation.restore(event.state?.besrahIndex);
   if (!entry) return;
-  showRoute(entry.view, {}, entry.scroll);
+  showRoute(entry.view, { restoring: true, viewToken: event.state?.besrahView ?? null }, entry.scroll);
   const opener = routeOpeners.get(from);
   if (opener?.isConnected) opener.focus({ preventScroll: true });
 });
@@ -265,7 +285,7 @@ const reload = () => loadStations();
 const combinedOrder = () => { const { order, order2 } = state.get(); return [...order, ...order2.filter(n => !order.includes(n))]; };
 
 const actions = {
-  go, swap, back: onBack, openStation, stationSheet: stationSheetHere, locate, openRoadmap, reload, unsupported, setTheme,
+  go, swap, back: onBack, viewToken, pushView, markView, openStation, stationSheet: stationSheetHere, locate, openRoadmap, reload, unsupported, setTheme,
   locateStation: locate,
   async metroModeChanged(active) {
     // Unified quick actions need station identity, not two extra summary boards.

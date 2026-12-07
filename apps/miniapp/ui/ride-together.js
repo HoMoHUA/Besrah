@@ -53,5 +53,5 @@ export function createRideTogether({ api, store, snappService, tapsiService, fro
     sendBoth.disabled = !(a && b);
     if (!(a && b)) status.textContent = 'قیمت یکی از دو سرویس نرسید؛ پیام‌ها را ببینید یا جداگانه درخواست دهید.';
   }
-  return { el, quote, parts, close() { parts.snapp.close(); parts.tapsi.close(); } };
+  return { el, quote, parts, get live() { return parts.snapp.live || parts.tapsi.live; }, close() { parts.snapp.close(); parts.tapsi.close(); } };
 }
