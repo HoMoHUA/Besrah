@@ -13,6 +13,7 @@ import { createStopMatcher, loadStopPoints, STOP_POINTS_URL, type StopPoint } fr
 import { registerAsk, type AskResult } from './ask/index.js';
 import { registerSnapp, type SnappClient, createServiceSession } from './providers/snapp.js';
 import { registerSnappPay, type SnappPayClient } from './providers/snapppay.js';
+import { registerTapsi, type TapsiClient, type TapsiSessionStore } from './providers/tapsi.js';
 import { registerShop, type ShopRoutesOptions } from './shop/search.js';
 import { registerShopV2, loadShopV2Catalog, type ShopV2RoutesOptions } from './shop/v2.js';
 import { createNeshan, neshanOptionsFromEnv } from './trip/neshan.js';
@@ -22,7 +23,7 @@ import { registerJourneyBeta, type JourneyBetaConfig } from './journey-beta/inde
 import type { TimetableSource } from './transit-journey/contracts.js';
 import { createTimetableModel, type TimetableModel } from './timetable-overlay.js';
 
-export function buildServer(opts: { now?: () => number; foodStatusFetch?: typeof fetch; journeyBeta?: Partial<JourneyBetaConfig>; journeySource?: TimetableSource; limiterClock?: () => number; food?: FoodRoutesOptions; trip?: TripRoutesOptions; account?: AccountRoutesOptions; shop?: ShopRoutesOptions; shopV2?: ShopV2RoutesOptions; timetable?: TimetableModel; busEta?: BusEta; busStops?: () => readonly OfficialStop[] | null; busPoints?: () => ReadonlyMap<number, readonly StopPoint[]> | null; ask?: (q: string) => Promise<AskResult>; snapp?: { config?: import('./providers/snapp.js').SnappConfig | null; client?: SnappClient | null; service?: ReturnType<typeof createServiceSession>; roads?: () => import('./geo/pickup.js').RoadIndex | null }; snappPay?: { client?: SnappPayClient | null } } = {}) {
+export function buildServer(opts: { now?: () => number; foodStatusFetch?: typeof fetch; journeyBeta?: Partial<JourneyBetaConfig>; journeySource?: TimetableSource; limiterClock?: () => number; food?: FoodRoutesOptions; trip?: TripRoutesOptions; account?: AccountRoutesOptions; shop?: ShopRoutesOptions; shopV2?: ShopV2RoutesOptions; timetable?: TimetableModel; busEta?: BusEta; busStops?: () => readonly OfficialStop[] | null; busPoints?: () => ReadonlyMap<number, readonly StopPoint[]> | null; ask?: (q: string) => Promise<AskResult>; snapp?: { config?: import('./providers/snapp.js').SnappConfig | null; client?: SnappClient | null; service?: ReturnType<typeof createServiceSession>; roads?: () => import('./geo/pickup.js').RoadIndex | null }; snappPay?: { client?: SnappPayClient | null }; tapsi?: { client?: TapsiClient | null; service?: TapsiSessionStore } } = {}) {
   // Product wiring: the validated overlay (or, on any problem, the baseline generator) serves board, tracker and journey alike.
   const timetable = opts.timetable ?? createTimetableModel();
   const svc = createService(undefined, undefined, timetable);
@@ -87,6 +88,7 @@ export function buildServer(opts: { now?: () => number; foodStatusFetch?: typeof
   // Snapp ride prices (F4): the person's own session (kept on their device) or the shared service session.
   registerSnapp(app, { ...opts.snapp, ...(opts.limiterClock ? { limiterClock: opts.limiterClock } : {}), now });
   registerSnappPay(app, { ...opts.snappPay, ...(opts.limiterClock ? { limiterClock: opts.limiterClock } : {}), now });
+  registerTapsi(app, { ...opts.tapsi, ...(opts.limiterClock ? { limiterClock: opts.limiterClock } : {}), now });
   // Live bus arrivals from the municipal geoportal; needs an Iranian egress in production (see docs/transit).
   const busStopsFile = process.env.BESRAH_BUS_STOPS_FILE?.trim();
   const busEta = opts.busEta ?? createBusEta();

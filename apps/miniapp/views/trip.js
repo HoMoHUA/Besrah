@@ -11,6 +11,7 @@ import { createMapPicker } from '../ui/map-picker.js';
 import { placeRow, placeLabel } from '../ui/places.js';
 import { decodePolyline, followState } from '../ui/polyline.js';
 import { navModel, navState, distanceText, headingOf, arrowGlyph } from '../ui/nav.js';
+import { tapsiPriceBlock } from '../ui/tapsi-link.js';
 import { snappPriceBlock, snappNearbyBlock, snappSearchPart, snappUsualBlock, createSnappRequest } from '../ui/snapp-link.js';
 import { usualPrice } from '../snapp-insights.js';
 import { cheapestSnapp } from '../snapp-search.js';
@@ -130,6 +131,12 @@ function legRow(leg) {
     case 'car': return row('با خودرو', `${durationLabel(leg.durationS)}، ${meters(leg.distanceM)}، با داده ترافیک مسیریاب`, 'routed');
     default: return null;
   }
+}
+
+// Tapsi's own page opens in the real browser (Telegram's openLink inside Telegram), as vendor links do elsewhere in the app.
+function openExternal(url) {
+  if (typeof window === 'undefined') return;
+  if (window.Telegram?.WebApp?.openLink) window.Telegram.WebApp.openLink(url); else window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 // A navigation mark drawn with the HMSymbol icon font (mirrored for «slight right»).
@@ -459,6 +466,22 @@ export function createTripView(ctx) {
       S.snappUsual = usualPrice(c.rides, from, to, { service: '1' }); if (S.snappUsual) drawOut();
     } catch { /* the price stands without it */ }
   }
+  // Tapsi's price for the same trip: independent of Snapp (it needs no account link here), shown under Snapp's.
+  let tapsiController = null;
+  async function tapsiPrice(from, to) {
+    S.tapsi = null;
+    if (typeof api.tapsiPrice !== 'function') return;
+    tapsiController?.abort?.(); tapsiController = typeof AbortController === 'function' ? new AbortController() : null; const mine = tapsiController;
+    try {
+      const data = await api.tapsiPrice(from, to, mine?.signal);
+      if (mine !== tapsiController) return;
+      S.tapsi = { data, trip: { from, to } };
+    } catch (error) {
+      if (mine !== tapsiController || error?.kind === 'aborted') return;
+      S.tapsi = null;   // no shared session, outside Tapsi's cities or Tapsi unreachable: the page simply shows no Tapsi block
+    }
+    drawOut();
+  }
   async function snappPrice(from, to) {
     S.snapp = null; S.snappSearch = null; S.snappScan = null; S.snappNearby = null; S.snappUsual = null; S.snappTrip = { from, to };
     if (typeof api.snappPrice !== 'function') return;
@@ -489,6 +512,7 @@ export function createTripView(ctx) {
     }
     tripController?.abort(); tripController = new AbortController(); const mine = tripController;
     snappController?.abort(); snappController = null; S.snappTrip = null;
+    tapsiController?.abort?.(); tapsiController = null; S.tapsi = null;
     // A new route while navigating keeps the old line on the map until the new one arrives.
     if (!keepNav) { S.status = 'loading'; S.result = null; drawOut(); drawSubmit(); }
     try {
@@ -500,6 +524,7 @@ export function createTripView(ctx) {
       openSheet(false); showRoute();
       queueMicrotask?.(() => out.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
       snappPrice(payload.from, payload.to);
+      tapsiPrice(payload.from, payload.to);
     } catch (error) {
       if (mine !== tripController || error?.kind === 'aborted') return;
       S.status = error?.kind === 'outside_coverage' ? 'outside' : error?.kind === 'rate_limited' ? 'busy' : 'error';
@@ -593,6 +618,7 @@ export function createTripView(ctx) {
       alternativesBlock(r),
       questionBlock(r.decision),
       S.snapp?.data ? snappPriceBlock(S.snapp.data, { faTime: t => new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }), search: S.snappSearch ?? { status: 'idle' }, mini: S.snappScan && S.snappSearch && S.snappSearch.status !== 'error' ? scanBox : null, onMore: findCheapest, onFind: typeof api.snappCandidates === 'function' ? findCheapest : null, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null, onShow: showBest }) : S.snapp?.note ? h('p', { class: 'fd-note', role: 'status', text: S.snapp.note }) : null,
+      S.tapsi?.data ? tapsiPriceBlock(S.tapsi.data, { snapp: S.snapp?.data ?? null, trip: S.tapsi.trip, faTime: t => new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }), onOpen: openExternal }) : null,
       S.snappUsual ? snappUsualBlock(S.snappUsual, S.snapp?.data?.services?.find(s => s.id === 1 && s.enabled)?.priceToman ?? null) : null,
       S.snappNearby ? snappNearbyBlock(S.snappNearby, { onGate: g => choose('from', { lat: g.lat, lon: g.lon, name: g.name, precision: 'poi' }) }) : null,
       r.decision?.notes?.length ? h('ul', { class: 'fd-notes' }, r.decision.notes.map(t => h('li', { text: t }))) : null,

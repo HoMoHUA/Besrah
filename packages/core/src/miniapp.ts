@@ -66,6 +66,7 @@ export const MINIAPP_ASSETS: ReadonlyArray<readonly [route: string, file: string
   ['/app/ask.js', 'ask.js'],
   ['/app/ui/map-picker.js', 'ui/map-picker.js'],
   ['/app/ui/snapp-link.js', 'ui/snapp-link.js'],
+  ['/app/ui/tapsi-link.js', 'ui/tapsi-link.js'],
   ['/app/ui/snapppay-link.js', 'ui/snapppay-link.js'],
   ['/app/ui/otp.js', 'ui/otp.js'],
   ['/app/ui/snapppay-cards.js', 'ui/snapppay-cards.js'],
