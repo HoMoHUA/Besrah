@@ -1,7 +1,7 @@
 // Same-origin API client. URLs stay relative so the app works at any mount (public host root -> /app/).
 import { linkedTimeout } from './async.js';
 import { validAskResult } from './ask.js';
-import { validSnappSession, validSnappPaySession } from './store.js';
+import { validSnappSession, validSnappPaySession, validTapsiSession } from './store.js';
 
 const isDate = value => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -289,10 +289,42 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (data?.schemaVersion !== 1) throw new ApiError('server');
       return data;
     },
-    // Tapsi's price for the same trip (read-only). Tapsi's own sign-in is not in the app yet: the server's shared session answers.
-    async tapsiPrice(from, to, signal) {
-      const data = await post('api/tapsi/price', { from, to }, signal);
-      if (data?.schemaVersion !== 1 || !Array.isArray(data.services)) throw new ApiError('server');
+    // Tapsi's price for the same trip: with the person's own Tapsi session when linked (a refreshed pair comes back in
+    // `session`), otherwise the server's shared session answers.
+    async tapsiPrice(from, to, signal, session = null) {
+      const data = await post('api/tapsi/price', { from, to, ...(session ? { session } : {}) }, signal);
+      if (data?.schemaVersion !== 1 || !Array.isArray(data.services) || (data.session && !validTapsiSession(data.session))) throw new ApiError('server');
+      return data;
+    },
+    // The person's own Tapsi: sign in (number -> SMS code), request a ride, follow it, cancel it. Sessions stay on the device.
+    async tapsiOtp(phone, loginId, signal) {
+      const data = await post('api/tapsi/otp', { phone, ...(loginId ? { loginId } : {}) }, signal);
+      if (data?.schemaVersion !== 1 || typeof data.loginId !== 'string') throw new ApiError('server');
+      return data;
+    },
+    async tapsiVerify(loginId, code, captcha, signal) {
+      const data = await post('api/tapsi/verify', { loginId, code, ...(captcha ? { captcha } : {}) }, signal);
+      if (data?.schemaVersion !== 1 || (data.status === 'ok' && !validTapsiSession(data.session))) throw new ApiError('server');
+      return data;
+    },
+    async tapsiRequest(session, from, to, service, priceStep, signal) {
+      const data = await post('api/tapsi/request', { session, from, to, service, priceStep }, signal);
+      if (data?.schemaVersion !== 1 || typeof data.rideId !== 'string') throw new ApiError('server');
+      return data;
+    },
+    async tapsiRideStatus(session, rideId, signal) {
+      const data = await post('api/tapsi/ride/status', { session, rideId }, signal);
+      if (data?.schemaVersion !== 1) throw new ApiError('server');
+      return data;
+    },
+    async tapsiCancelReasons(session, rideId, signal) {
+      const data = await post('api/tapsi/ride/cancel-reasons', { session, rideId }, signal);
+      if (data?.schemaVersion !== 1 || !Array.isArray(data.reasons)) throw new ApiError('server');
+      return data;
+    },
+    async tapsiRideCancel(session, rideId, batchId, phase, reason) {
+      const data = await post('api/tapsi/ride/cancel', { session, rideId, ...(batchId ? { batchId } : {}), phase, ...(reason ? { reason } : {}) });
+      if (data?.schemaVersion !== 1 || data.status !== 'cancelled') throw new ApiError('server');
       return data;
     },
     async snappPrice(from, to, session, signal) {

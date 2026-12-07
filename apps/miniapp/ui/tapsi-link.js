@@ -1,5 +1,6 @@
 // «قیمت لحظه‌ای تپسی» next to Snapp's: what Tapsi charges for the same trip, and who is cheaper right now. Prices only: nothing
-// is requested from Tapsi here; «باز کردن در تپسی» opens Tapsi's own page with the trip filled in.
+// is requested here directly; with a linked Tapsi account each service gets «درخواست» (ui/tapsi-ride.js), and
+// «باز کردن در تپسی» opens Tapsi's own page with the trip filled in.
 import { brandMark } from './ride-brand.js';
 import { h } from './dom.js';
 
@@ -46,7 +47,7 @@ export function verdictText(cmp) {
 }
 
 /** The Tapsi price block. `snapp` is Snapp's price answer for the same trip (when the person linked Snapp) to compare with. */
-export function tapsiPriceBlock(data, { snapp = null, trip = null, faTime, onOpen } = {}) {
+export function tapsiPriceBlock(data, { snapp = null, trip = null, faTime, onOpen, onRequest = null } = {}) {
   const items = (data?.services ?? []).filter(s => (s.group === 'car' || s.group === 'moto') && s.enabled && Number.isInteger(s.priceToman)).slice(0, 5);
   if (!items.length) return null;
   const cmp = compareRides(snapp, data), verdict = verdictText(cmp);
@@ -63,9 +64,11 @@ export function tapsiPriceBlock(data, { snapp = null, trip = null, faTime, onOpe
       h('b', { class: 'snapp-price__toman', text: toman(s.priceToman) }),
       s.subtitle ? h('small', { text: s.subtitle }) : null,
       h('small', { class: 'tapsi-price__offer', text: Number.isInteger(s.priceHighToman) && s.priceHighToman > s.priceToman
-        ? `پیشنهاد قیمت: تا ${toman(s.priceHighToman)}` : 'پیشنهاد قیمت: بعد از ثبت درخواست، در خود تپسی' })))),
+        ? `پیشنهاد قیمت: تا ${toman(s.priceHighToman)}` : 'پیشنهاد قیمت: بعد از ثبت درخواست، در خود تپسی' }),
+      onRequest && !INTERCITY.test(s.key) ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm', 'ride-btn--tapsi'], onClick: () => onRequest(s) }, `درخواست ${rideLabel('tapsi', s.name)}`) : null))),
     h('p', { class: 'fd-note', text: 'تپسی برای همهٔ سرویس‌ها «پیشنهاد قیمت» دارد؛ برای سرویس‌هایی که اینجا عددش نیامده، تپسی پیشنهاد را فقط وقتی درخواست فعال است (هنگام جست‌وجوی راننده) نشان می‌دهد.' }),
     !snapp ? h('p', { class: 'fd-note', text: 'برای مقایسهٔ خودکار با اسنپ، حساب اسنپ را در پروفایل وصل کنید.' }) : null,
-    h('p', { class: 'fd-note', text: `استعلام عمومی${when ? `، دریافت ${when}` : ''}. قیمت قطعی هنگام درخواست در خود تپسی تعیین می‌شود.` }),
+    !onRequest ? h('p', { class: 'fd-note', text: 'برای درخواست تپسی از همین‌جا، حساب تپسی را در پروفایل وصل کنید.' }) : null,
+    h('p', { class: 'fd-note', text: `${data.sessionKind === 'user' ? 'با حساب تپسی شما' : 'استعلام عمومی'}${when ? `، دریافت ${when}` : ''}. قیمت قطعی هنگام درخواست تعیین می‌شود.` }),
     trip && onOpen ? h('button', { type: 'button', class: ['cm-btn', 'ride-btn--tapsi'], onClick: () => onOpen(tapsiLink(trip.from, trip.to)) }, h('img', { src: 'assets/brands/tapsi.png', alt: '', width: 20, height: 20 }), 'باز کردن در تپسی') : null);
 }

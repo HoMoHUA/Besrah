@@ -806,8 +806,6 @@ a, button { text-decoration: none !important; }
 .tp-gates small { color: var(--muted); font: 600 12px var(--font-sans); }
 .tp-gate { min-height: 36px; padding: 4px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 600 12px var(--font-sans); }
 .tp-swap { justify-self: center; }
-.tp-when { display: grid; gap: 6px; font: 600 13px var(--font-sans); color: var(--ink); }
-.tp-time { max-width: 180px; }
 .tp-submit { min-height: 52px; }
 .tp-out { display: grid; gap: 12px; margin-top: 12px; }
 .tp-status { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--chip-bg, rgba(0, 0, 0, .05)); color: var(--ink); font: 600 13px/1.9 var(--font-sans); }
@@ -1214,7 +1212,7 @@ body[data-view="trip"] #app-top { display: none; }
 .tp-dot--from { background: var(--map-from, #0A5556); }
 .tp-dot--to { background: var(--map-to, #d66a34); }
 .tp-summary .tp-swap { justify-self: start; }
-[hidden].tp-pick, [hidden].tp-summary, [hidden].tp-when, [hidden].tp-submit, [hidden].tp-step-hint { display: none; }
+[hidden].tp-pick, [hidden].tp-summary, [hidden].tp-submit, [hidden].tp-step-hint { display: none; }
 
 /* Map page without page scroll (Snapp-like): the map fills the whole screen, the page header floats on top, the bottom
    toolbar stays, and the search/summary/results live in one card over the map that scrolls inside. */
@@ -1704,3 +1702,20 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .bstop__stamp { color: var(--muted); font-size: 12px; }
 @media (prefers-reduced-motion: no-preference) { .bstop__row.is-now .bstop__time { animation: bstop-pulse 1.6s ease-in-out infinite; } }
 @keyframes bstop-pulse { 50% { opacity: .45; } }
+
+/* ── The person's own Tapsi: request sheet, ride, both at once (ui/tapsi-ride.js, ui/ride-together.js) ── */
+.tapsi-link .ride-head { margin-bottom: 4px; }
+.tapsi-ride { border-inline-start: 4px solid var(--brand-tapsi, #f05623); }
+.tapsi-ride__driver { display: grid; gap: 4px; margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2, #f2f4f3); color: var(--ink); font: 500 14px/1.7 var(--font-sans); }
+.tapsi-ride__driver b { font-weight: 800; }
+.tapsi-ride__driver .cm-btn { justify-self: start; }
+.tapsi-ride__plate { font-weight: 700; letter-spacing: .02em; }
+.tapsi-ride__reasons { display: grid; gap: 6px; margin: 6px 0; }
+.tapsi-ride__reason { display: flex; align-items: center; gap: 8px; font: 500 14px/1.6 var(--font-sans); color: var(--ink); }
+.tapsi-request--embedded, .snapp-request--embedded { display: grid; gap: 6px; padding: 12px; border-radius: 14px; background: var(--surface, #fff); border: 1px solid var(--line, #dfe5e2); }
+.tapsi-request--embedded { border-inline-start: 4px solid var(--brand-tapsi, #f05623); }
+.snapp-request--embedded { border-inline-start: 4px solid var(--brand-snapp, #06c167); }
+.ride-together-sheet { display: grid; gap: 10px; }
+.tapsi-price__list-btn, .tapsi-price .ride-btn--tapsi.cm-btn--sm { margin-top: 6px; justify-self: start; }
+[data-theme="dark"] .tapsi-ride__driver { background: rgba(255, 255, 255, .06); }
+[data-theme="dark"] .tapsi-request--embedded, [data-theme="dark"] .snapp-request--embedded { background: rgba(255, 255, 255, .03); border-color: rgba(255, 255, 255, .1); }

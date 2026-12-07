@@ -68,6 +68,8 @@ export const MINIAPP_ASSETS: ReadonlyArray<readonly [route: string, file: string
   ['/app/ui/snapp-link.js', 'ui/snapp-link.js'],
   ['/app/ui/tapsi-link.js', 'ui/tapsi-link.js'],
   ['/app/ui/ride-brand.js', 'ui/ride-brand.js'],
+  ['/app/ui/tapsi-ride.js', 'ui/tapsi-ride.js'],
+  ['/app/ui/ride-together.js', 'ui/ride-together.js'],
   ['/app/ui/bus-stop.js', 'ui/bus-stop.js'],
   ['/app/assets/brands/snapp.png', 'assets/brands/snapp.png'],
   ['/app/assets/brands/tapsi.png', 'assets/brands/tapsi.png'],

@@ -1,4 +1,4 @@
-// Tapsi ride prices for Besrah, read-only (no ride is ever requested here).
+// Tapsi ride prices for Besrah (requests, status and cancelling are in tapsi-ride.ts).
 // Tapsi's passenger web app (app.tapsi.cab, `x-agent` WEBAPP 9.3.0) answers `POST api/v3.1/ride/preview` with the price of every
 // service for a trip. That call needs a signed-in session: two tokens (`accessToken`, 7 days; `refreshToken`, 180 days). Tapsi
 // rotates both at every refresh, so a refreshed pair is saved at once. Two ways to ask:
@@ -36,6 +36,11 @@ export interface TapsiService {
   priceHighToman: number | null;
   /** Tapsi's own line: «پایان سفر: ۱۵:۵۹» or «تا ۱۰ دقیقه صبر کنید» */
   subtitle: string | null;
+  /** every price on Tapsi's slider, lowest step first (one entry when there is no slider) */
+  steps?: number;
+  stepPrices?: number[];
+  /** the step Tapsi selects by default (defaultPriceStep) */
+  defaultStep?: number;
 }
 export interface TapsiPrice { ttlS: number; services: TapsiService[] }
 export interface TapsiClient {
@@ -74,6 +79,9 @@ export function parsePreview(body: unknown): TapsiPrice | null {
         priceToman: enabled ? first : null,
         priceHighToman: enabled && high !== null && high > (first ?? 0) ? high : null,
         subtitle: typeof s.subtitle === 'string' && s.subtitle.length < 80 ? s.subtitle : null,
+        steps: enabled ? prices.length : 0,
+        stepPrices: enabled ? prices : [],
+        defaultStep: Number.isInteger(s.defaultPriceStep) && (s.defaultPriceStep as number) >= 0 && (s.defaultPriceStep as number) < prices.length ? s.defaultPriceStep as number : 0,
       });
     }
   }
