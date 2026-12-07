@@ -152,10 +152,14 @@ export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Dat
   const elapsed = h('small', { class: 'snapp-ride__time' });
   const notes = h('ul', { class: 'snapp-ride__notes' });
   const driver = h('p', { class: 'snapp-ride__driver', hidden: true });
+  const driverMore = h('small', { class: 'snapp-ride__driver-more', hidden: true });
+  // Before cancelling after a driver accepted: Snapp's own heads-up (how far the driver has come), then a second tap.
+  const warn = h('p', { class: 'snapp-ride__warn', role: 'alert', hidden: true });
+  const keep = h('button', { type: 'button', class: 'cm-btn cm-btn--ghost', hidden: true }, 'سفر بماند');
   const cancel = h('button', { type: 'button', class: 'cm-btn cm-btn--ghost', hidden: true }, 'لغو سفر');
-  const el = h('section', { class: ['snapp-ride', 'cm-card'], 'aria-label': 'وضعیت سفر اسنپ' }, title, elapsed, notes, driver, h('div', { class: 'fd-actions' }, cancel));
+  const el = h('section', { class: ['snapp-ride', 'cm-card'], 'aria-label': 'وضعیت سفر اسنپ' }, title, elapsed, notes, driver, driverMore, warn, h('div', { class: 'fd-actions' }, cancel, keep));
   const started = now();
-  let timer = null, stopped = false, last = null, misses = 0, asking = false;
+  let timer = null, stopped = false, last = null, misses = 0, asking = false, confirming = false, driverFor = null;
   const mmss = ms => { const t = Math.max(0, Math.round(ms / 1000)); return fa(`${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`); };
   function draw(r) {
     last = r;
@@ -166,9 +170,26 @@ export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Dat
     driver.hidden = !d;
     if (d) driver.textContent = [d.name ? `راننده: ${d.name}` : null, d.vehicle ? `خودرو: ${d.vehicle}` : null].filter(Boolean).join(' · ');
     cancel.hidden = !(r.rideId && cancelStep(r.state));
+    if (cancel.hidden) { confirming = false; warn.hidden = true; keep.hidden = true; }
     // After a driver accepts, Snapp may charge for cancelling (state 19, «لغو با هزینه»); say so on the button.
-    cancel.textContent = r.state === 2 || r.state === 3 ? 'لغو سفر (پس از پذیرش راننده ممکن است هزینه داشته باشد)' : 'لغو سفر';
+    if (!confirming) cancel.textContent = r.state === 2 || r.state === 3 ? 'لغو سفر (پس از پذیرش راننده ممکن است هزینه داشته باشد)' : 'لغو سفر';
+    if (d && r.rideId && driverFor !== r.rideId) loadDriver(r.rideId);
+    if (!d) driverMore.hidden = true;
   }
+  // The accepted driver's rating and time with Snapp, read once per ride.
+  async function loadDriver(rideId) {
+    driverFor = rideId;
+    const session = store?.snappSession?.();
+    if (!session || typeof api.snappRideDriver !== 'function') return;
+    try {
+      const info = (await api.snappRideDriver(session, rideId))?.driver;
+      if (stopped || !info) return;
+      const parts = [Number.isFinite(info.rating) ? `امتیاز ${fa(info.rating)} از ۵` : null, info.tenure ? `${info.tenure} در اسنپ` : null, info.rides, ...(info.badges ?? [])].filter(Boolean);
+      driverMore.textContent = parts.join(' · '); driverMore.hidden = !parts.length;
+    } catch { /* the ride status stands without it */ }
+  }
+  function endConfirm() { confirming = false; warn.hidden = true; keep.hidden = true; if (last) draw(last); }
+  keep.addEventListener('click', endConfirm);
   async function tick() {
     timer = null;
     if (stopped) return;
@@ -194,6 +215,18 @@ export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Dat
     const session = store?.snappSession?.();
     if (!session) return;
     asking = true; cancel.setAttribute('disabled', '');
+    // A driver is on the way: first show what Snapp says about cancelling now, and cancel on the second tap.
+    if (!confirming && (last.state === 2 || last.state === 3) && typeof api.snappRideHeadsup === 'function') {
+      let hu = null;
+      try { hu = (await api.snappRideHeadsup(session, last.rideId))?.headsup ?? null; } catch { hu = null; }
+      confirming = true;
+      warn.textContent = hu ? [hu.title, hu.content].filter(Boolean).join(' — ') : 'راننده سفر را پذیرفته است؛ لغو در این مرحله ممکن است هزینه داشته باشد.';
+      warn.hidden = false; keep.hidden = false;
+      cancel.textContent = 'بله، سفر لغو شود';
+      cancel.removeAttribute('disabled'); asking = false;
+      return;
+    }
+    warn.hidden = true; keep.hidden = true; confirming = false;
     title.textContent = 'در حال لغو سفر…';
     try { await api.snappRideCancel(session, last.rideId, last.state); draw({ ...last, phase: 'cancelled', driver: null, messages: [] }); cancel.hidden = true; stop(); }
     catch { title.textContent = 'لغو سفر تأیید نشد؛ وضعیت را در اسنپ بررسی کنید.'; cancel.removeAttribute('disabled'); }

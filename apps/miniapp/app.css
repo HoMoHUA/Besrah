@@ -801,6 +801,10 @@ a, button { text-decoration: none !important; }
 .tp-list { display: grid; gap: 6px; }
 .tp-place { display: grid; gap: 2px; text-align: start; min-height: 48px; padding: 8px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 700 14px var(--font-sans); }
 .tp-place span { font: 600 12px var(--font-sans); color: var(--muted); }
+.tp-place-wrap { display: grid; gap: 4px; }
+.tp-gates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-inline-start: 12px; }
+.tp-gates small { color: var(--muted); font: 600 12px var(--font-sans); }
+.tp-gate { min-height: 36px; padding: 4px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 600 12px var(--font-sans); }
 .tp-swap { justify-self: center; }
 .tp-when { display: grid; gap: 6px; font: 600 13px var(--font-sans); color: var(--ink); }
 .tp-time { max-width: 180px; }
@@ -1508,3 +1512,5 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .snapp-ride__time { color: var(--muted, var(--ink)); }
 .snapp-ride__notes { margin: 0; padding-inline-start: 18px; display: grid; gap: 2px; }
 .snapp-ride__driver { margin: 0; }
+.snapp-ride__driver-more { color: var(--muted, var(--ink)); }
+.snapp-ride__warn { margin: 0; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); font: 600 13px var(--font-sans); line-height: 1.7; }

@@ -13,12 +13,16 @@ import org.json.JSONObject;
 
 /**
  * Snapp requests made by the person's own phone (their own Iranian connection), for the Besrah page only.
- * Only fixed Snapp endpoints can be reached for ride requests, ride status and cancel, price, SMS login, session refresh and captcha.
+ * Only fixed Snapp endpoints can be reached for ride requests, ride status and cancel, price, SMS login, session refresh and captcha,
+ * and (read-only) Snapp's map search, the account's saved places, the heads-up before cancelling and the accepted driver's rating.
  * The page builds the JSON body; the answer goes back to the page. Nothing is stored or logged here.
  */
 final class SnappNative {
     private static final String API = "https://app.snapp.taxi/api";
     private static final String OAUTH = "https://oauth-passenger.snapp.site";
+    // Snapp's map place search; its key (public in Snapp's web app) comes from Besrah's /snapp/config with the page's request
+    private static final String MAP_SEARCH = "https://api.snappmaps.ir/client-search/v1/v2/place/autocomplete/json";
+    private static final String RIDE_ID = "[A-Za-z0-9_-]{1,64}";
     private static final String UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36";
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
     private final WebView web;
@@ -38,6 +42,17 @@ final class SnappNative {
                 if (extra == null || !extra.matches("[A-Za-z0-9_-]{1,64}/(waiting|inride)")) return null;
                 String[] p = extra.split("/");
                 return API + "/api-base/v2/passenger/ride/" + p[0] + "/cancel/" + p[1];
+            // GET, read-only: `extra` is the URL-encoded query (language, input, gps_location…)
+            case "map-search":
+                if (extra == null || extra.length() > 600 || !extra.matches("[A-Za-z0-9%._,=&+-]+")) return null;
+                return MAP_SEARCH + "?" + extra;
+            case "saved-places": return API + "/api-base/v2/passenger/place";
+            case "ride-headsup":
+                if (extra == null || !extra.matches(RIDE_ID)) return null;
+                return API + "/api-base/v3/passenger/ride/" + extra + "/cancellation-headsup";
+            case "ride-driver":
+                if (extra == null || !extra.matches(RIDE_ID)) return null;
+                return API + "/v1/passenger/ride/" + extra + "/extra-info";
             case "otp": return OAUTH + "/v3/mutotp";
             case "verify": return OAUTH + "/v3/mutotp/auth";
             case "refresh": return OAUTH + "/v2/auth";
@@ -70,7 +85,14 @@ final class SnappNative {
                     c.setRequestProperty("x-app-version", "v18.50.1");
                     c.setRequestProperty("x-app-version-code", "0");
                 }
-                if ("captcha".equals(key) || "ride-status".equals(key) || "ride-events".equals(key)) c.setRequestMethod("GET");
+                if ("map-search".equals(key)) {
+                    // GET: the page's `body` only carries the map key, {"mapKey": "<hex>"}; nothing is sent as a body
+                    String mapKey = null;
+                    try { mapKey = new JSONObject(body == null ? "{}" : body).optString("mapKey", null); } catch (Exception e) { mapKey = null; }
+                    if (mapKey == null || !mapKey.matches("[0-9A-Fa-f]{16,64}")) throw new IllegalArgumentException("map key");
+                    c.setRequestProperty("X-Smapp-Key", mapKey);
+                }
+                if (isGet(key)) c.setRequestMethod("GET");
                 else {
                     // Android's HttpURLConnection (OkHttp) accepts PATCH
                     c.setRequestMethod("ride-cancel".equals(key) ? "PATCH" : "POST"); c.setDoOutput(true);
@@ -90,6 +112,13 @@ final class SnappNative {
             finally { if (c != null) c.disconnect(); }
             reply(id, status, text);
         });
+    }
+
+    private static boolean isGet(String key) {
+        switch (key) {
+            case "captcha": case "ride-status": case "ride-events": case "map-search": case "saved-places": case "ride-headsup": case "ride-driver": return true;
+            default: return false;
+        }
     }
 
     private void reply(String id, int status, String text) {

@@ -22,9 +22,21 @@ export function daysText(days) {
 }
 const mealsText = meals => meals.map(m => MEALS[m]).join(' و ');
 
+/** The kind for a place brought from Snapp, from its name («خونه» → home unless one exists, «شرکت» → work…). */
+export function guessKind(name, existing = []) {
+  const n = String(name ?? '');
+  const has = k => existing.some(p => p.kind === k);
+  if (/خ[وُ]*ونه|خانه|منزل/.test(n)) return has('home') ? 'other' : 'home';
+  if (/کار|شرکت|اداره|دفتر/.test(n)) return has('work') ? 'other' : 'work';
+  if (/دانشگاه|دانشکده/.test(n)) return 'uni';
+  if (/مدرسه|دبیرستان/.test(n)) return 'school';
+  if (/باشگاه/.test(n)) return 'gym';
+  return 'other';
+}
+
 export function createPlacesView(ctx) {
-  const { store, actions } = ctx;
-  const S = { edit: null, block: null, message: '', prefDraft: { breakfast: '', lunch: '', dinner: '' } };
+  const { store, actions, api } = ctx;
+  const S = { edit: null, block: null, message: '', prefDraft: { breakfast: '', lunch: '', dinner: '' }, snapp: { status: 'idle', places: [] } };
   const el = h('div', { class: 'view view--places', dataset: { view: 'places' } });
   const body = h('div', { class: 'pl-body' });
   let map = null;
@@ -92,6 +104,37 @@ export function createPlacesView(ctx) {
           h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => startEdit(p) }, 'ویرایش'),
           h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm', 'pl-danger'], 'aria-label': `حذف ${placeLabel(p)}`, onClick: () => { store.removePlace(p.id); say(`«${placeLabel(p)}» حذف شد.`); } }, 'حذف'))))) : h('p', { class: 'empty-state', text: 'هنوز آدرسی ذخیره نشده است.' }),
       S.edit ? editor() : places.length < MAX_PLACES ? h('button', { type: 'button', class: ['cm-btn', 'pl-add'], onClick: () => startEdit(null) }, icon('plus'), h('span', { text: 'افزودن آدرس' })) : null);
+  }
+
+  // ── addresses saved in the linked Snapp account: shown on request, each added only when the person taps it ──
+  async function loadSnappPlaces() {
+    const session = store?.snappSession?.();
+    if (!session || typeof api?.snappSavedPlaces !== 'function' || S.snapp.status === 'loading') return;
+    S.snapp = { status: 'loading', places: [] }; draw();
+    try { const data = await api.snappSavedPlaces(session); S.snapp = { status: 'ok', places: Array.isArray(data?.places) ? data.places : [] }; }
+    catch (e) { S.snapp = { status: e?.status === 401 ? 'expired' : 'error', places: [] }; }
+    draw();
+  }
+  function addSnappPlace(p) {
+    const kind = guessKind(p.name, store.places());
+    const saved = store.savePlace({ kind, title: p.name, lat: p.lat, lon: p.lon, ...(p.address ? { note: p.address } : {}) });
+    say(saved ? `«${p.name}» به آدرس‌های من اضافه شد.` : `حداکثر ${fa(MAX_PLACES)} آدرس می‌شود ذخیره کرد.`);
+  }
+  function snappSection() {
+    if (!store?.snappSession?.() || typeof api?.snappSavedPlaces !== 'function') return null;
+    const mine = store.places(), sn = S.snapp;
+    const known = p => mine.some(m => Math.abs(m.lat - p.lat) < 0.0005 && Math.abs(m.lon - p.lon) < 0.0005);
+    return h('section', { class: 'pl-section pl-snapp', 'aria-labelledby': 'pl-snapp-h' },
+      h('h2', { id: 'pl-snapp-h', text: 'آدرس‌های ذخیره‌شده در اسنپ' }),
+      sn.status === 'idle' ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: loadSnappPlaces }, 'نمایش آدرس‌های اسنپ')
+        : sn.status === 'loading' ? h('p', { class: 'fd-note', role: 'status', text: 'در حال خواندن از اسنپ…' })
+        : sn.status === 'expired' ? h('p', { class: 'fd-note', role: 'alert', text: 'اتصال حساب اسنپ منقضی شده است؛ از پروفایل دوباره وصل شوید.' })
+        : sn.status === 'error' ? h('p', { class: 'fd-note', role: 'alert', text: 'آدرس‌ها از اسنپ نرسید؛ کمی بعد دوباره امتحان کنید.' })
+        : !sn.places.length ? h('p', { class: 'empty-state', text: 'در اسنپ آدرسی ذخیره نشده است.' })
+        : h('ul', { class: 'pl-list' }, sn.places.map(p => h('li', { class: 'pl-item cm-card' },
+          h('div', { class: 'pl-item__text' }, h('b', { text: p.name }), h('small', { text: p.address ?? 'روی نقشه' })),
+          h('div', { class: 'pl-item__actions' }, known(p) ? h('span', { class: 'pl-picked', text: 'در آدرس‌های من هست' })
+            : h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], disabled: mine.length >= MAX_PLACES ? 'true' : null, onClick: () => addSnappPlace(p) }, 'افزودن'))))));
   }
 
   // ── weekly routine ──
@@ -162,7 +205,7 @@ export function createPlacesView(ctx) {
     const scrollKeep = map?.el;
     body.replaceChildren(
       S.message ? h('p', { class: 'pl-message', role: 'status', text: S.message }) : h('p', { class: 'pl-message', role: 'status' }),
-      placesSection(), routineSection());
+      ...[placesSection(), snappSection(), routineSection()].filter(Boolean));
     if (scrollKeep && S.edit) map.redraw?.();
   }
 

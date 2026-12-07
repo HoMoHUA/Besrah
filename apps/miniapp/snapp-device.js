@@ -111,11 +111,91 @@ export const normalizePhone = raw => {
 const uuid = () => globalThis.crypto?.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
 
 /** The api object with Snapp's login and price calls made by the phone itself; candidates stay on the server (OSM). */
+// ── What a linked account adds (read-only): same parsers as packages/core/src/providers/snapp-account.ts. ──
+const acText = (v, n = 140) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, n) : '');
+const acNum = v => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+const acIran = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && lat >= 24 && lat <= 40.5 && lon >= 43.5 && lon <= 64;
+const r5 = x => Math.round(x * 1e5) / 1e5;
+const KIND = {
+  hospital: ['بیمارستان', 'hospital'], university: ['دانشگاه', 'university'], college: ['دانشکده', 'university'], school: ['مدرسه', 'school'],
+  kindergarten: ['مهدکودک', 'school'], clinic: ['درمانگاه', 'clinic'], doctors: ['مطب', 'clinic'], dentist: ['دندان‌پزشکی', 'clinic'],
+  pharmacy: ['داروخانه', 'pharmacy'], police: ['پلیس', 'police'], fire_station: ['آتش‌نشانی', 'fire'], bus_station: ['ایستگاه اتوبوس', 'bus_station'],
+  bus_stop: ['ایستگاه اتوبوس', 'bus_station'], station: ['ایستگاه', 'station'], subway_entrance: ['ورودی مترو', 'station'], aerodrome: ['فرودگاه', 'airport'],
+  place_of_worship: ['مکان مذهبی', 'mosque'], park: ['بوستان', 'park'], garden: ['باغ', 'park'], neighbourhood: ['محله', 'place'], suburb: ['محله', 'place'],
+  quarter: ['محله', 'place'], city: ['شهر', 'place'], town: ['شهر', 'place'], village: ['روستا', 'place'], mall: ['مرکز خرید', 'mall'],
+  marketplace: ['بازار', 'market'], supermarket: ['فروشگاه', 'shop'], hotel: ['هتل', 'hotel'], guest_house: ['اقامتگاه', 'hotel'],
+  restaurant: ['رستوران', 'food'], fast_food: ['فست‌فود', 'food'], cafe: ['کافه', 'food'], bank: ['بانک', 'bank'], atm: ['خودپرداز', 'bank'],
+  fuel: ['جایگاه سوخت', 'fuel'], parking: ['پارکینگ', 'parking'], library: ['کتابخانه', 'library'], museum: ['موزه', 'museum'],
+  cinema: ['سینما', 'cinema'], theatre: ['تئاتر', 'cinema'], townhall: ['شهرداری', 'gov'], courthouse: ['دادگستری', 'gov'], post_office: ['اداره پست', 'post'],
+  sports_centre: ['مجموعه ورزشی', 'sport'], stadium: ['ورزشگاه', 'sport'], office: ['اداره', 'office'], government: ['اداره دولتی', 'gov'],
+};
+const GROUP = { highway: ['خیابان', 'place'], shop: ['فروشگاه', 'shop'], office: ['اداره', 'office'], building: ['ساختمان', 'place'],
+  leisure: ['تفریحی', 'park'], tourism: ['گردشگری', 'museum'], healthcare: ['درمانی', 'clinic'], place: ['محله', 'place'], landuse: ['محدوده', 'place'] };
+export function kindOf(type) {
+  const [group = '', value = ''] = typeof type === 'string' ? type.split(':') : [];
+  const k = KIND[value] ?? GROUP[group] ?? ['مکان', 'place'];
+  return { category: k[0], icon: k[1] };
+}
+const HIDDEN = new Set(['smapp:autocorrection', 'smapp:suggestion']);
+export function parseMapSearch(body, limit = 10) {
+  const out = [];
+  for (const p of (Array.isArray(body?.predictions) ? body.predictions : []).slice(0, 40)) {
+    if (!p || typeof p !== 'object' || HIDDEN.has(p.type)) continue;
+    const lat = acNum(p.location?.latitude), lon = acNum(p.location?.longitude);
+    const name = acText(p.structured_formatting?.main_text, 80) || acText(p.name, 80);
+    if (!name || !acIran(lat, lon)) continue;
+    const gates = [];
+    for (const g of Array.isArray(p.gateways) ? p.gateways.slice(0, 6) : []) {
+      const glat = acNum(g?.location?.latitude), glon = acNum(g?.location?.longitude), gname = acText(g?.name, 60);
+      if (gname && acIran(glat, glon)) gates.push({ name: gname, lat: r5(glat), lon: r5(glon) });
+    }
+    const d = acNum(p.distance);
+    out.push({ name, lat: r5(lat), lon: r5(lon), precision: 'poi', source: 'snapp_map', ...kindOf(p.type),
+      area: acText(p.structured_formatting?.secondary_text, 120) || acText(p.description, 120) || null,
+      distanceM: Number.isFinite(d) && d >= 0 ? Math.round(d) : null, gates });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+export function parseSavedPlaces(body) {
+  const out = [];
+  for (const p of (Array.isArray(body?.data?.places) ? body.data.places : []).slice(0, 30)) {
+    const lat = acNum(p?.location?.lat), lon = acNum(p?.location?.lng), name = acText(p?.name, 32);
+    if (name && acIran(lat, lon)) out.push({ name, lat: r5(lat), lon: r5(lon), address: acText(p.location?.formatted_address, 120) || acText(p.detailed_address, 120) || null });
+  }
+  return out;
+}
+export function parseHeadsup(body) {
+  const d = body?.data?.progress_display ?? body?.data;
+  const title = acText(d?.title, 160), content = acText(d?.content, 300);
+  if (!title && !content) return null;
+  const p = acNum(d?.progress);
+  return { title, content, progress: Number.isFinite(p) && p >= 0 && p <= 100 ? Math.round(p) : null };
+}
+export function parseDriverInfo(body) {
+  const d = body?.data?.driver_info;
+  if (!d || typeof d !== 'object') return null;
+  const r = acNum(d.rating);
+  const badges = (Array.isArray(d.driver_badge?.badges) ? d.driver_badge.badges : []).map(b => acText(b?.title, 40)).filter(Boolean).slice(0, 4);
+  return { rating: Number.isFinite(r) && r > 0 && r <= 5 ? Math.round(r * 10) / 10 : null, rides: acText(d.finish_rides, 20) || null, tenure: acText(d.age, 30) || null, badges };
+}
+const RIDE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
 export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
   let config = null;
   const canRequestRide = (native.version?.() ?? 0) >= 3;
   // Older app builds cannot read the ride's state from the phone; then the server passes it through (session not kept).
   const canTrackRide = (native.version?.() ?? 0) >= 4;
+  // Bridge 5 reads Snapp's map search, saved places, the cancel heads-up and the driver's rating from the phone.
+  const canReadAccount = (native.version?.() ?? 0) >= 5;
+  async function accountGet(key, session, extra = '', body = null) {
+    if (!session?.access) throw fail('unauthenticated', 'unauthorized', 401);
+    const r = await nativeSnapp(native, key, body, session.access, extra);
+    if (r.status === 401 || r.status === 403) throw fail('unauthenticated', 'unauthorized', r.status);
+    if (r.status === 429) throw fail('rate_limited', 'rate_limited', 429);
+    if (r.status < 200 || r.status >= 300 || !r.body) throw fail('server', 'unavailable', r.status);
+    return r.body;
+  }
   const cfg = async () => (config ??= await api.snappConfig());
   const methods = new Map();            // phone -> { method, captchaType } Snapp gave with the code, memory only
   const attestation = c => ({ method: c ? c.type : 'skip', platform: c ? 'captcha' : 'skip' });
@@ -190,6 +270,29 @@ export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
       const st = codeOf(r);
       if (CAPTCHA_REQUIRED[st] || CAPTCHA_WRONG.has(st)) return captchaAnswer(st);
       throw fail(st === 429 ? 'rate_limited' : 'server', st === 429 ? 'rate_limited' : [400, 401, 1012, 1041].includes(st) ? 'wrong_code' : 'unavailable', r.status);
+    },
+    async snappPlaces(session, q, near, signal) {
+      if (!canReadAccount) return api.snappPlaces(session, q, near, signal);
+      const at = near && Number.isFinite(near.lat) && Number.isFinite(near.lon) ? `${near.lat.toFixed(5)},${near.lon.toFixed(5)}` : '';
+      const qs = new URLSearchParams({ language: 'fa', input: String(q).slice(0, 80), ...(at ? { gps_location: at, origin_location: at } : {}) });
+      // The map key comes from Besrah's config (from the environment), as the other Snapp web-app constants do.
+      const mapKey = (await cfg()).mapKey;
+      if (typeof mapKey !== 'string' || !/^[0-9a-f]{16,64}$/i.test(mapKey)) throw fail('server', 'unavailable');
+      return { schemaVersion: 1, source: 'snapp_map', places: parseMapSearch(await accountGet('map-search', session, qs.toString(), { mapKey })) };
+    },
+    async snappSavedPlaces(session, signal) {
+      if (!canReadAccount) return api.snappSavedPlaces(session, signal);
+      return { schemaVersion: 1, places: parseSavedPlaces(await accountGet('saved-places', session)) };
+    },
+    async snappRideHeadsup(session, rideId) {
+      if (!canReadAccount) return api.snappRideHeadsup(session, rideId);
+      if (!RIDE_ID_RE.test(String(rideId ?? ''))) throw fail('server', 'unavailable');
+      return { schemaVersion: 1, headsup: parseHeadsup(await accountGet('ride-headsup', session, String(rideId))) };
+    },
+    async snappRideDriver(session, rideId) {
+      if (!canReadAccount) return api.snappRideDriver(session, rideId);
+      if (!RIDE_ID_RE.test(String(rideId ?? ''))) throw fail('server', 'unavailable');
+      return { schemaVersion: 1, driver: parseDriverInfo(await accountGet('ride-driver', session, String(rideId))) };
     },
     async snappPrice(from, to, session) {
       if (!session) throw fail('server', 'no_shared_session', 503);

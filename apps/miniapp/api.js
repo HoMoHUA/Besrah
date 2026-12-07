@@ -248,6 +248,27 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (data?.status !== 'cancelled') throw new ApiError('server');
       return data;
     },
+    // What a linked account adds (session passed through, not kept): Snapp's map search, saved places, cancel heads-up, driver rating.
+    async snappPlaces(session, q, near, signal) {
+      const data = await post('api/snapp/places/search', { session, q, ...(near ? { near } : {}) }, signal);
+      if (data?.schemaVersion !== 1 || !Array.isArray(data.places) || data.places.length > 12 || data.places.some(p => !p || typeof p.name !== 'string' || !Number.isFinite(p.lat) || !Number.isFinite(p.lon))) throw new ApiError('server');
+      return data;
+    },
+    async snappSavedPlaces(session, signal) {
+      const data = await post('api/snapp/places/saved', { session }, signal);
+      if (data?.schemaVersion !== 1 || !Array.isArray(data.places)) throw new ApiError('server');
+      return data;
+    },
+    async snappRideHeadsup(session, rideId, signal) {
+      const data = await post('api/snapp/ride/headsup', { session, rideId }, signal);
+      if (data?.schemaVersion !== 1) throw new ApiError('server');
+      return data;
+    },
+    async snappRideDriver(session, rideId, signal) {
+      const data = await post('api/snapp/ride/driver', { session, rideId }, signal);
+      if (data?.schemaVersion !== 1) throw new ApiError('server');
+      return data;
+    },
     async snappPrice(from, to, session, signal) {
       const data = await post('api/snapp/price', { from, to, ...(session ? { session } : {}) }, signal);
       if (data?.schemaVersion !== 1 || !Array.isArray(data.services) || (data.session && !validSnappSession(data.session))) throw new ApiError('server');

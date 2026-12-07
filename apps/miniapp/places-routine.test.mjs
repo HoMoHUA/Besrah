@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createStore, sanitizePlace, sanitizeRoutine, MAX_PLACES } from './store.js';
 import { duePrompt, iranDay, showRoutinePrompt } from './ui/routine.js';
 import { daysText, createPlacesView } from './views/places.js';
-import { installFoodDom, flushView, button } from './test-support/food-dom.mjs';
+import { installFoodDom, flushView, button, findAll } from './test-support/food-dom.mjs';
 
 const storage = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k), _m: m }; };
 // Saturday 2026-12-05, 11:00 local time
@@ -101,4 +101,22 @@ test('Besfood opened from the question searches the dish around the saved place,
   assert.match(view.el.textContent, /فاصله‌ها از «شرکت» حساب می‌شود/);
   await button(view.el, 'کباب').dispatch('click'); await flushView();
   assert.equal(requests.at(-1).q, 'کباب');
+});
+
+test('with a linked Snapp the places page lists Snapp’s saved addresses on request and adds one only when tapped', async t => {
+  installFoodDom(t);
+  const store = createStore(storage());
+  store.setSnappSession({ access: 'a'.repeat(40), refresh: 'r'.repeat(30), deviceId: '11111111-2222-4333-8444-555555555555' }, '3747');
+  let asked = 0;
+  const api = { snappSavedPlaces: async s => { asked++; assert.equal(s.access, 'a'.repeat(40)); return { schemaVersion: 1, places: [{ name: 'خونهٔ ما', lat: 36.31, lon: 59.55, address: 'مشهد، خیابان نمونه' }, { name: 'مترو', lat: 36.3, lon: 59.6, address: null }] }; } };
+  const view = createPlacesView({ store, api, actions: { go() {}, back() {} } });
+  view.onShow(); await flushView();
+  assert.equal(asked, 0, 'nothing is read from Snapp before the person asks');
+  await button(view.el, 'نمایش آدرس‌های اسنپ').dispatch('click'); await flushView();
+  assert.match(view.el.textContent, /خونهٔ ما.*مشهد، خیابان نمونه/);
+  assert.equal(store.places().length, 0);
+  const add = findAll(view.el, n => n.tagName === 'button' && n.textContent === 'افزودن');
+  await add[0].dispatch('click'); await flushView();
+  assert.deepEqual(store.places().map(p => [p.kind, p.title, p.note]), [['home', 'خونهٔ ما', 'مشهد، خیابان نمونه']]);
+  assert.match(view.el.textContent, /در آدرس‌های من هست/);
 });

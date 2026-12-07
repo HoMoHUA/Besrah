@@ -12,14 +12,14 @@ const PRICE = { status: 200, data: { ttl: 359, services: [
 ] } };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-function fakeSnapp(script: (url: string, body: any, headers: Record<string, string>) => Response) {
+function fakeSnapp(script: (url: string, body: any, headers: Record<string, string>) => Response, cfg: typeof CFG & { mapKey?: string } = CFG) {
   const calls: Array<{ url: string; body: any; auth: string | undefined }> = [];
   const fetch = (async (url: string, init: RequestInit) => {
     const body = init.body ? JSON.parse(String(init.body)) : null, headers = init.headers as Record<string, string>;
     calls.push({ url, body, auth: headers.Authorization });
     return script(url, body, headers);
   }) as typeof globalThis.fetch;
-  return { calls, client: createSnappClient(CFG, { fetch }) };
+  return { calls, client: createSnappClient(cfg, { fetch }) };
 }
 const memoryService = (s: SnappSession | null) => { let v = s; return { get: () => v, set: (n: SnappSession) => { v = n; }, value: () => v }; };
 const post = (app: ReturnType<typeof buildServer>, url: string, payload: unknown) => app.inject({ method: 'POST', url, payload: payload as object });
@@ -251,5 +251,57 @@ describe('the requested ride: state, Snapp texts, driver, cancel', () => {
     expect((await post(app, '/app/api/snapp/ride/cancel', { session: SESSION, rideId: '../x', state: 1 })).statusCode).toBe(400);
     expect((await post(app, '/app/api/snapp/ride/status', {})).statusCode).toBe(401);
     await app.close();
+  });
+});
+
+import { kindOf, parseDriverInfo, parseHeadsup, parseMapSearch, parseSavedPlaces } from '../../src/providers/snapp-account.js';
+import { DRIVER, HEADSUP, MAP_SEARCH, SAVED_PLACES } from '../fixtures/snapp-account.js';
+
+const MAP_KEY = '0123456789abcdef0123456789abcdef';   // made up; the real one comes from BESRAH_SNAPP_MAP_KEY
+describe('what a linked Snapp account adds (read-only)', () => {
+  it('reads Snapp map search: kind, area, distance and the entrance gates; drops corrections and points outside Iran', () => {
+    const p = parseMapSearch(MAP_SEARCH);
+    expect(p.map(x => x.name)).toEqual(['بیمارستان نمونه', 'ایستگاه نمونه', 'کوچهٔ نمونه']);
+    expect(p[0]).toMatchObject({ category: 'بیمارستان', icon: 'hospital', precision: 'poi', source: 'snapp_map', distanceM: 1675, area: 'مشهد، محله نمونه، نزدیک بولوار الف',
+      gates: [{ name: 'درِ شرقی', lat: 36.29044, lon: 59.59611 }, { name: 'درِ شمالی', lat: 36.29016, lon: 59.5957 }] });
+    expect(p[1]).toMatchObject({ category: 'ایستگاه اتوبوس', area: 'مشهد، خیابان ب', distanceM: 210, gates: [] });
+    expect(p[2].category).toBe('خیابان');
+    expect(kindOf('foo:bar')).toEqual({ category: 'مکان', icon: 'place' });
+  });
+  it('reads saved places, the cancel heads-up and the driver (rating rounded, photo not kept)', () => {
+    expect(parseSavedPlaces(SAVED_PLACES)).toEqual([{ name: 'خونه', lat: 36.31, lon: 59.55, address: 'مشهد، خیابان نمونه' }, { name: 'مترو', lat: 36.3, lon: 59.6, address: 'ورودی شمالی' }]);
+    expect(parseHeadsup(HEADSUP)).toEqual({ title: 'راننده ۷ دقیقهٔ پیش به سمت مبدأ آمده است', content: 'تقریباً ۸ دقیقهٔ دیگر راننده در مبدأ است.', progress: 10 });
+    expect(parseHeadsup({ data: {} })).toBeNull();
+    const d = parseDriverInfo(DRIVER);
+    expect(d).toEqual({ rating: 4.6, rides: 'کمتر از ۱۰۰ سفر', tenure: '۳ سال و ۱۲ ماه', badges: ['ماشین تمیز'] });
+    expect(JSON.stringify(d)).not.toContain('photo');
+  });
+  it('routes pass the session through, need it, and call only Snapp’s fixed addresses', async () => {
+    const { calls, client } = fakeSnapp((url, _b, headers) => url.startsWith('https://api.snappmaps.ir/client-search/v1/v2/place/autocomplete/json?') && headers['X-Smapp-Key'] === MAP_KEY ? json(MAP_SEARCH)
+      : url.endsWith('/api-base/v2/passenger/place') ? json(SAVED_PLACES)
+      : url.endsWith('/api-base/v3/passenger/ride/SNP-1/cancellation-headsup') ? json(HEADSUP)
+      : url.endsWith('/api/v1/passenger/ride/SNP-1/extra-info') ? json(DRIVER) : json({}, 404), { ...CFG, mapKey: MAP_KEY });
+    const app = buildServer({ snapp: { client, service: memoryService(null) } });
+    const s = (await post(app, '/app/api/snapp/places/search', { session: SESSION, q: 'بیمارستان', near: { lat: 36.297, lon: 59.606 } })).json();
+    expect(s.places[0].gates).toHaveLength(2);
+    const u = new URL(calls.at(-1)!.url);
+    expect([u.searchParams.get('input'), u.searchParams.get('gps_location'), calls.at(-1)!.auth]).toEqual(['بیمارستان', '36.29700,59.60600', `Bearer ${SESSION.access}`]);
+    expect((await post(app, '/app/api/snapp/places/saved', { session: SESSION })).json().places).toHaveLength(2);
+    expect((await post(app, '/app/api/snapp/ride/headsup', { session: SESSION, rideId: 'SNP-1' })).json().headsup.progress).toBe(10);
+    expect((await post(app, '/app/api/snapp/ride/driver', { session: SESSION, rideId: 'SNP-1' })).json().driver.rating).toBe(4.6);
+    expect((await post(app, '/app/api/snapp/ride/driver', { session: SESSION, rideId: '../x' })).statusCode).toBe(400);
+    expect((await post(app, '/app/api/snapp/places/search', { session: SESSION, q: 'x' })).statusCode).toBe(400);
+    expect((await post(app, '/app/api/snapp/places/saved', {})).statusCode).toBe(401);
+    // Without the map key in the environment there is no Snapp map search (503), and nothing is sent to Snapp.
+    const bare = fakeSnapp(() => json(MAP_SEARCH));
+    const noKey = buildServer({ snapp: { client: bare.client, service: memoryService(null) } });
+    expect((await post(noKey, '/app/api/snapp/places/search', { session: SESSION, q: 'بیمارستان' })).statusCode).toBe(503);
+    expect(bare.calls).toHaveLength(0);
+  });
+  it('reads the map key from the environment only when it looks like one', async () => {
+    const { configFromEnv } = await import('../../src/providers/snapp.js');
+    const base = { BESRAH_SNAPP_CLIENT_ID: 'a', BESRAH_SNAPP_CLIENT_SECRET: 'b', BESRAH_SNAPP_CAPTCHA_CLIENT: 'c' };
+    expect(configFromEnv({ ...base, BESRAH_SNAPP_MAP_KEY: MAP_KEY })?.mapKey).toBe(MAP_KEY);
+    expect(configFromEnv({ ...base, BESRAH_SNAPP_MAP_KEY: 'x y' })?.mapKey).toBeUndefined();
   });
 });

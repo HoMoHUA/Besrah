@@ -60,6 +60,15 @@ export const durationLabel = seconds => {
   const m = Math.max(1, Math.round(seconds / 60));
   return m < 60 ? `${fa(m)} دقیقه` : `${fa(Math.floor(m / 60))} ساعت${m % 60 ? ` و ${fa(m % 60)} دقیقه` : ''}`;
 };
+// Search results with a linked Snapp account: stations and typed coordinates first, then Snapp's map search (the same search
+// as in Snapp's app, with the gates of large places), then our own place index for anything Snapp did not return.
+const haversineM = (a, b) => { const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2; return 12742000 * Math.asin(Math.min(1, Math.sqrt(x))); };
+export function mergePlaces(snapp = [], own = [], limit = 12) {
+  const first = own.filter(p => p.precision === 'station' || p.precision === 'coordinates');
+  const rest = own.filter(p => !first.includes(p) && !snapp.some(q => haversineM(p, q) < 120));
+  return [...first, ...snapp.slice(0, 8), ...rest].slice(0, limit);
+}
 export const meters = m => (m < 1000 ? `${fa(Math.max(10, Math.round(m / 10) * 10))} متر` : `${fa((m / 1000).toFixed(1).replace('.', '٫'))} کیلومتر`);
 const clock = value => fa(value);
 // replaceChildren stringifies null; keep only real nodes.
@@ -131,7 +140,17 @@ export function createTripView(ctx) {
     const mine = controllers[key], pick = S.pick[key], q = pick.q.trim();
     if (q.length < 2) { pick.status = 'idle'; pick.places = []; drawPick(key); return; }
     pick.status = 'loading'; drawPick(key);
-    try { const data = await api.places(q, mine.signal, searchNear()); if (mine !== controllers[key]) return; pick.places = data.places; pick.status = data.places.length ? 'ok' : 'empty'; pick.geocoder = data.geocoder; pick.coordinates = data.coordinates; }
+    const session = store?.snappSession?.(), near = searchNear();
+    // Snapp's search ranks by the point it is given and, with none, answers for the whole country: always send one.
+    const viaSnapp = session && typeof api.snappPlaces === 'function' ? api.snappPlaces(session, q, snappNear(), mine.signal).catch(() => null) : null;
+    try {
+      const [own, snapp] = await Promise.allSettled([api.places(q, mine.signal, near), viaSnapp]);
+      if (mine !== controllers[key]) return;
+      const sp = snapp.status === 'fulfilled' && Array.isArray(snapp.value?.places) ? snapp.value.places : [];
+      if (own.status === 'rejected' && !sp.length) throw own.reason;
+      const data = own.status === 'fulfilled' ? own.value : { places: [] };
+      pick.places = mergePlaces(sp, data.places); pick.status = pick.places.length ? 'ok' : 'empty'; pick.geocoder = data.geocoder; pick.coordinates = data.coordinates;
+    }
     catch (error) { if (mine !== controllers[key] || error?.kind === 'aborted') return; pick.places = []; pick.status = 'error'; }
     drawPick(key);
   }
@@ -164,8 +183,14 @@ export function createTripView(ctx) {
     lists[key].replaceChildren(...nodes(pick.status === 'loading' ? [h('p', { class: 'fd-note', text: 'در حال جست وجو…' })]
       : pick.status === 'error' ? [h('p', { class: 'fd-note', role: 'alert', text: 'جست وجوی مکان انجام نشد.' })]
       : pick.status === 'empty' ? [h('p', { class: 'fd-note', role: 'status', text: COORDINATE_ERRORS[pick.coordinates] ?? GEOCODER_EMPTY[pick.geocoder] ?? GEOCODER_EMPTY.ok })]
-      : [...pick.places.map(place => h('button', { type: 'button', role: 'option', class: 'tp-place', onClick: () => choose(key, place) },
-        h('b', { text: place.name }), h('span', { text: placeDetail(place) }))),
+      : [...pick.places.map(place => {
+        const row = h('button', { type: 'button', role: 'option', class: 'tp-place', onClick: () => choose(key, place) }, h('b', { text: place.name }), h('span', { text: placeDetail(place) }));
+        if (!Array.isArray(place.gates) || !place.gates.length) return row;
+        // A hospital or campus has several doors far apart: the route can start or end at the right one.
+        return h('div', { class: 'tp-place-wrap' }, row, h('div', { class: 'tp-gates', role: 'group', 'aria-label': `درهای ${place.name}` },
+          h('small', { text: 'ورودی‌ها:' }),
+          ...place.gates.map(g => h('button', { type: 'button', class: 'tp-gate', onClick: () => choose(key, { ...place, name: `${place.name}، ${g.name}`, lat: g.lat, lon: g.lon, gates: [] }) }, g.name))));
+      }),
         // A station match alone can hide why no address came back; say it once, under the list.
         pick.geocoder && pick.geocoder !== 'ok' && pick.geocoder !== 'skipped' && !pick.places.some(p => p.kind === 'address') && GEOCODER_EMPTY[pick.geocoder] && pick.geocoder !== 'no_match'
           ? h('p', { class: 'fd-note', text: GEOCODER_EMPTY[pick.geocoder] }) : null]));
@@ -173,7 +198,7 @@ export function createTripView(ctx) {
   function placeDetail(place) {
     if (place.precision === 'coordinates') return place.nearStation ? `${PRECISION.coordinates}؛ نزدیک ترین ایستگاه: ${place.nearStation.name}، فاصلهٔ هوایی ${meters(place.nearStation.distanceM)}` : PRECISION.coordinates;
     if (place.precision === 'station' && Array.isArray(place.lines) && place.lines.length) return `${PRECISION.station}، خط ${place.lines.map(fa).join(' و ')}`;
-    if (place.precision === 'poi') return [place.category || PRECISION.poi, place.area, Number.isFinite(place.distanceM) ? `${meters(place.distanceM)} از مرکز نقشه` : null].filter(Boolean).join(' · ');
+    if (place.precision === 'poi') return [place.category || PRECISION.poi, place.area, Number.isFinite(place.distanceM) ? `${meters(place.distanceM)} از مرکز نقشه` : null, place.source === 'snapp_map' ? 'نقشهٔ اسنپ' : null].filter(Boolean).join(' · ');
     return PRECISION[place.precision] ?? '';
   }
   function choose(key, place, { auto = false } = {}) {
@@ -452,6 +477,10 @@ export function createTripView(ctx) {
   // The summary repeats the chosen names (the picker blocks hold the originals and stay hidden after their step).
   const chosenCopy = { from: h('p', { class: 'tp-chosen' }), to: h('p', { class: 'tp-chosen' }) };
   // Address search follows the map: looking at another city searches there (the server keeps Mashhad as the default).
+  function snappNear() {
+    const c = map?.center?.();
+    return c && Number.isFinite(c.lat) && Number.isFinite(c.lon) ? { lat: Math.round(c.lat * 1e4) / 1e4, lon: Math.round(c.lon * 1e4) / 1e4 } : { lat: 36.297, lon: 59.606 };
+  }
   function searchNear() {
     const c = map?.center?.();
     if (!c || (c.lat >= 35.9 && c.lat <= 36.7 && c.lon >= 59.0 && c.lon <= 60.2)) return undefined;
