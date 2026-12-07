@@ -98,7 +98,7 @@ export function createSnappLinkCard({ api, store, onLinked = () => {} }) {
 }
 
 /** «قیمت لحظه‌ای اسنپ» block for a trip: at most four bookable services, with where the price came from and when. */
-export function snappPriceBlock(data, { faTime, onFind, search, onRequest } = {}) {
+export function snappPriceBlock(data, { faTime, onFind, search, onRequest, onShow } = {}) {
   const items = (data?.services ?? []).filter(s => s.enabled && Number.isInteger(s.priceToman)).slice(0, 4);
   if (!items.length) return null;
   const when = faTime ? faTime(data.retrievedAt) : '';
@@ -113,7 +113,7 @@ export function snappPriceBlock(data, { faTime, onFind, search, onRequest } = {}
       onRequest && s.id !== 31 ? h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm',
         onClick: () => onRequest(s) }, `درخواست ${s.name}`) : null))),
     h('p', { class: 'fd-note', text: `${data.viaDevice ? 'با حساب اسنپ شما، مستقیم از گوشی' : data.sessionKind === 'user' ? 'با حساب اسنپ شما' : 'استعلام عمومی (برای قیمت با تخفیف‌های خودتان، در پروفایل وارد اسنپ شوید)'}${when ? `، دریافت ${when}` : ''}. قیمت قطعی هنگام درخواست سفر در اسنپ تعیین می‌شود.` }),
-    onFind ? searchPart(search, onFind, onRequest) : null);
+    onFind ? h('div', { class: 'snapp-search' }, snappSearchPart(search, { onFind, onRequest, onShow })) : null);
 }
 
 // Snapp names its boarding gates in English; the ones Mashhad people know get their Persian name, the rest a Persian frame.
@@ -135,20 +135,39 @@ export function snappNearbyBlock(nearby, { onGate } = {}) {
 }
 
 const walk = m => `حدود ${fa(Math.max(10, Math.round(m / 10) * 10))} متر`;
-/** «کمترین قیمت ممکن»: the button, the progress while points are priced, and what was found. */
-function searchPart(search, onFind, onRequest) {
+/** «کمترین قیمت ممکن»: the button, the progress while points are priced, and what was found. Exported so the trip view can
+ * update only this part while the search runs (the rest of the results stays still). */
+export function snappSearchPart(search, { onFind, onRequest, onShow } = {}) {
   if (!search || search.status === 'idle') return h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: onFind }, 'کمترین قیمت ممکن را پیدا کن'));
-  if (search.status === 'running') return h('p', { class: 'tp-status', role: 'status', text: search.total ? `در حال پرسیدن قیمت نقطه‌های نزدیک… ${fa(search.step)} از ${fa(search.total)}` : 'در حال پیدا کردن نقطه‌های نزدیک روی خیابان‌ها…' });
+  if (search.status === 'running') {
+    const pct = search.total ? Math.round((search.step / search.total) * 100) : 4;
+    const fill = h('span');
+    if (fill.style) fill.style.inlineSize = `${Math.max(4, pct)}%`;   // CSSOM, not a style attribute (the CSP blocks those)
+    return h('div', { class: 'snapp-scan', role: 'status', 'aria-live': 'polite' },
+      h('div', { class: 'snapp-scan__bar', 'aria-hidden': 'true' }, fill),
+      h('p', { class: 'snapp-scan__text', text: search.total ? `قیمت نقطه‌های نزدیک را می‌پرسیم… ${fa(search.step)} از ${fa(search.total)}` : 'نقطه‌های نزدیک روی خیابان‌ها را پیدا می‌کنیم…' }),
+      Number.isInteger(search.low) ? h('p', { class: 'snapp-scan__low', text: `ارزان‌ترین تا الان: ${search.low.toLocaleString('fa-IR')} تومان` }) : null);
+  }
   if (search.status === 'error') return h('p', { class: 'fd-note', role: 'status', text: search.message || 'جست‌وجوی قیمت کمتر الان انجام نشد.' });
   const r = search.result, best = r?.best;
-  if (!best || !(best.saving >= 1000) || !(best.pickup || best.dropoff)) return h('p', { class: 'fd-note', role: 'status', text: `از ${fa(r?.tried?.length ?? 0)} قیمت نقطه‌های نزدیک، ارزان‌تر از همین نقطه پیدا نشد.` });
+  if (!best || !(best.saving >= 1000) || !(best.pickup || best.dropoff)) return h('p', { class: 'snapp-scan__none', role: 'status', text: `${fa(r?.tried?.length ?? 0)} نقطهٔ نزدیک را پرسیدیم؛ همین مبدأ و مقصد ارزان‌ترین است.` });
   const service = best.data?.services?.find(s => s.id === 1 && s.enabled);
-  return h('div', { class: 'snapp-best' },
-    h('p', { class: 'snapp-best__price', text: `ارزان‌ترین: ${best.price.toLocaleString('fa-IR')} تومان، ${best.saving.toLocaleString('fa-IR')} تومان کمتر` }),
-    best.pickup ? h('p', { text: `سوار شدن: ${best.pickup.street ? `«${best.pickup.street}»` : 'خیابان کناری'}، ${walk(best.pickup.walkM)} پیاده از مبدأ.` }) : null,
-    best.dropoff ? h('p', { text: `پیاده شدن: ${best.dropoff.street ? `«${best.dropoff.street}»` : 'خیابان کناری'}، ${walk(best.dropoff.walkM)} تا مقصد.` }) : null,
-    h('p', { class: 'fd-note', text: `از ${fa(r.tried.length)} قیمت لحظه‌ای؛ تا چند دقیقه معتبر است.` }),
-    onRequest && service ? h('button', { type: 'button', class: 'cm-btn', onClick: () => onRequest(service, best) }, 'درخواست اسنپ با این نقاط') : null);
+  const row = (label, p, tail) => h('li', { class: 'snapp-best__leg' },
+    h('span', { class: 'snapp-best__dot', 'aria-hidden': 'true' }),
+    h('span', null, h('b', { text: label }), ` ${p.street ? `«${p.street}»` : 'خیابان کناری'}`),
+    h('small', { text: `${walk(p.walkM)} ${tail}` }));
+  return h('div', { class: 'snapp-best', role: 'status' },
+    h('div', { class: 'snapp-best__top' },
+      h('span', { class: 'snapp-best__price', text: `${best.price.toLocaleString('fa-IR')} تومان` }),
+      h('span', { class: 'snapp-best__save', text: `${best.saving.toLocaleString('fa-IR')} تومان ارزان‌تر` })),
+    r.base?.price ? h('p', { class: 'snapp-best__base', text: `قیمت همین مبدأ و مقصد: ${r.base.price.toLocaleString('fa-IR')} تومان` }) : null,
+    h('ul', { class: 'snapp-best__legs' },
+      best.pickup ? row('سوار شوید از', best.pickup, 'پیاده از مبدأ') : null,
+      best.dropoff ? row('پیاده شوید در', best.dropoff, 'تا مقصد') : null),
+    h('p', { class: 'fd-note', text: `از ${fa(r.tried.length)} قیمت لحظه‌ای اسنپ؛ چند دقیقه معتبر است.` }),
+    h('div', { class: 'snapp-best__actions' },
+      onShow ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => onShow(best) }, 'نمایش روی نقشه') : null,
+      onRequest && service ? h('button', { type: 'button', class: 'cm-btn', onClick: () => onRequest(service, best) }, 'درخواست با این نقاط') : null));
 }
 
 const SNAPP_WEB = 'https://app.snapp.taxi/';

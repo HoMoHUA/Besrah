@@ -11,7 +11,7 @@ classes below. `area` is the nearest city, town, suburb or neighbourhood point w
 «دانشگاه آزاد» apart. Usage: build_places.py <iran.osm.pbf> <out.json.gz> [--work DIR]
 Needs the `osmium` Python package (pip install osmium).
 """
-import argparse, gzip, json, math, os, time
+import re, argparse, gzip, json, math, os, time
 from datetime import datetime, timezone
 import osmium
 from osmium.filter import KeyFilter
@@ -40,10 +40,14 @@ PLACE = {'city', 'town', 'village', 'suburb', 'quarter', 'neighbourhood', 'borou
 AREA_PLACE = {'city': 8000, 'town': 5000, 'suburb': 2500, 'quarter': 1500, 'neighbourhood': 1200, 'borough': 3000}
 
 
+FA = re.compile('[\u0600-\u06FF]')
+
+
 def name_of(t):
-    for k in ('name:fa', 'name'):
+    # Search shows Persian names only (owner, 2026-12-07): a place named only in Latin letters is left out.
+    for k in ('name:fa', 'name', 'alt_name:fa', 'official_name:fa'):
         v = t.get(k)
-        if v and v.strip():
+        if v and v.strip() and FA.search(v):
             return ' '.join(v.split())[:80]
     return ''
 

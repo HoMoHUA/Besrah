@@ -17,7 +17,7 @@ export async function cheapestSnapp({ from, to, origins = [], destinations = [],
     const data = await ask({ lat: o.lat, lon: o.lon }, { lat: d.lat, lon: d.lon });
     const price = servicePrice(data, serviceId);
     tried.push({ kind, price });
-    onStep(tried.length, 1 + origins.length + destinations.length);
+    onStep(tried.length, 1 + origins.length + destinations.length, tried.reduce((m, t) => (Number.isInteger(t.price) && (m === null || t.price < m) ? t.price : m), null));
     return { data, price };
   }
   const base = await one(from, to, 'base');

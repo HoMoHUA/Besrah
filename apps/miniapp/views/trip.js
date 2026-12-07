@@ -3,6 +3,7 @@
 // Rahyab: door-to-door trip between two real places. Metro legs come from the timetable model, walk and car legs from a routing
 // service, the two station-entry constants are labelled assumptions. A leg nobody measured is shown as unknown, never as a number.
 // Location is read only after an explicit tap and goes only to this app's server (which asks the routing service for the route).
+import { persianPlaces } from '../persian.js';
 import { h, backButton, icon } from '../ui/dom.js';
 import { canOpenLocationSettings, locationAdvice, openLocationSettings, resolveUserCoords } from '../logic.js';
 import { fa } from '../format.js';
@@ -10,7 +11,7 @@ import { createMapPicker } from '../ui/map-picker.js';
 import { placeRow, placeLabel } from '../ui/places.js';
 import { decodePolyline, followState } from '../ui/polyline.js';
 import { navModel, navState, distanceText, headingOf } from '../ui/nav.js';
-import { snappPriceBlock, snappNearbyBlock, createSnappRequest } from '../ui/snapp-link.js';
+import { snappPriceBlock, snappNearbyBlock, snappSearchPart, createSnappRequest } from '../ui/snapp-link.js';
 import { cheapestSnapp } from '../snapp-search.js';
 import { animateList, registerBottomSheet } from '../ui/libs.js';
 
@@ -152,7 +153,7 @@ export function createTripView(ctx) {
       const sp = snapp.status === 'fulfilled' && Array.isArray(snapp.value?.places) ? snapp.value.places : [];
       if (own.status === 'rejected' && !sp.length) throw own.reason;
       const data = own.status === 'fulfilled' ? own.value : { places: [] };
-      pick.places = mergePlaces(sp, data.places); pick.status = pick.places.length ? 'ok' : 'empty'; pick.geocoder = data.geocoder; pick.coordinates = data.coordinates;
+      pick.places = persianPlaces(mergePlaces(sp, data.places)); pick.status = pick.places.length ? 'ok' : 'empty'; pick.geocoder = data.geocoder; pick.coordinates = data.coordinates;
     }
     catch (error) { if (mine !== controllers[key] || error?.kind === 'aborted') return; pick.places = []; pick.status = 'error'; }
     drawPick(key);
@@ -296,18 +297,43 @@ export function createTripView(ctx) {
   const snappAsk = async (a, b) => { const data = await api.snappPrice(a, b, store?.snappSession?.() ?? null); if (data.session) store.setSnappSession(data.session); return data; };
   async function findCheapest() {
     const trip = S.snappTrip; if (!trip || S.snappSearch?.status === 'running') return;
-    S.snappSearch = { status: 'running', step: 0, total: 0 }; drawOut();
+    S.snappSearch = { status: 'running', step: 0, total: 0 }; drawSearch();
     try {
       const c = await api.snappCandidates(trip.from, trip.to);
       const result = await cheapestSnapp({ from: trip.from, to: trip.to, origins: c.origins.slice(0, 6), destinations: c.destinations.slice(0, 6), ask: snappAsk,
-        isCancelled: () => S.snappTrip !== trip, onStep: (step, total) => { if (S.snappTrip !== trip) return; S.snappSearch = { status: 'running', step, total }; drawOut(); } });
+        isCancelled: () => S.snappTrip !== trip, onStep: (step, total, low) => { if (S.snappTrip !== trip) return; S.snappSearch = { status: 'running', step, total, low }; drawSearch(); } });
       if (S.snappTrip !== trip) return;
       S.snappSearch = { status: 'done', result };
     } catch (error) {
       if (S.snappTrip !== trip) return;
       S.snappSearch = { status: 'error', message: error?.reason === 'no_roads' ? 'نقشهٔ خیابان‌ها برای این جست‌وجو هنوز روی سرور نیست.' : '' };
     }
-    drawOut();
+    drawSearch(); map.redraw?.();
+  }
+  // Only the «کمترین قیمت» part changes while the search runs: rebuilding the whole result list each step made the page flash.
+  const searchHandlers = () => ({ onFind: findCheapest, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null, onShow: showBest });
+  function drawSearch() {
+    const slot = out.querySelector('.snapp-search');
+    if (!slot) { drawOut(); return; }
+    const next = snappSearchPart(S.snappSearch ?? { status: 'idle' }, searchHandlers()), now = slot.firstElementChild;
+    // A running search keeps its bar and texts (the bar then slides instead of jumping); anything else is swapped.
+    if (now?.classList.contains('snapp-scan') && next.classList.contains('snapp-scan')) {
+      now.querySelector('.snapp-scan__bar span').style.inlineSize = next.querySelector('.snapp-scan__bar span').style.inlineSize;
+      now.querySelector('.snapp-scan__text').textContent = next.querySelector('.snapp-scan__text').textContent;
+      const low = next.querySelector('.snapp-scan__low'), oldLow = now.querySelector('.snapp-scan__low');
+      if (low && oldLow) oldLow.textContent = low.textContent; else if (low) now.append(low);
+      return;
+    }
+    slot.replaceChildren(next);
+  }
+  function bestMarks() {
+    const b = S.snappSearch?.status === 'done' ? S.snappSearch.result?.best : null;
+    return b && b.saving >= 1000 ? [b.pickup && { lat: b.pickup.lat, lon: b.pickup.lon, kind: 'alt' }, b.dropoff && { lat: b.dropoff.lat, lon: b.dropoff.lon, kind: 'alt' }] : [];
+  }
+  function showBest(best) {
+    const pts = [best.pickup ?? S.snappTrip?.from, best.dropoff ?? S.snappTrip?.to].filter(Boolean);
+    if (pts.length) { map.fit?.(pts); map.redraw?.(); }
+    openSheet?.(false);
   }
   function requestSnapp(service, suggestion) {
     const trip = S.snappTrip;
@@ -472,7 +498,7 @@ export function createTripView(ctx) {
       r.options.length ? r.options.map((o, i, all) => optionCard(o, r.decision, i, all)) : h('div', { class: 'empty-state' }, h('p', { text: REASONS[r.reason] ?? 'گزینه ای پیدا نشد.' })),
       alternativesBlock(r),
       questionBlock(r.decision),
-      S.snapp?.data ? snappPriceBlock(S.snapp.data, { faTime: t => new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }), search: S.snappSearch ?? { status: 'idle' }, onFind: typeof api.snappCandidates === 'function' ? findCheapest : null, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null }) : S.snapp?.note ? h('p', { class: 'fd-note', role: 'status', text: S.snapp.note }) : null,
+      S.snapp?.data ? snappPriceBlock(S.snapp.data, { faTime: t => new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }), search: S.snappSearch ?? { status: 'idle' }, onFind: typeof api.snappCandidates === 'function' ? findCheapest : null, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null, onShow: showBest }) : S.snapp?.note ? h('p', { class: 'fd-note', role: 'status', text: S.snapp.note }) : null,
       S.snappNearby ? snappNearbyBlock(S.snappNearby, { onGate: g => choose('from', { lat: g.lat, lon: g.lon, name: g.name, precision: 'poi' }) }) : null,
       r.decision?.notes?.length ? h('ul', { class: 'fd-notes' }, r.decision.notes.map(t => h('li', { text: t }))) : null,
       h('ul', { class: 'fd-notes' }, [...(r.disclaimers ?? []), r.routing?.trafficLabel].filter(Boolean).map(t => h('li', { text: t })))));
@@ -644,7 +670,7 @@ export function createTripView(ctx) {
   const map = createMapPicker({
     inline: true, label: 'نقطه', zoom: TRIP_ZOOM.open, focusY: PIN_Y, onLocate: () => locateOnMap(),
     // while navigating only the destination is marked; the person's own dot is the start (as in other map apps)
-    markers: () => [!F.on && S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }, ...(S.snappDriver ? [] : (S.snappNearby?.cars ?? []).map(c => ({ ...c, kind: 'car' })))].flat().filter(Boolean),
+    markers: () => [!F.on && S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }, ...(S.snappDriver ? [] : (S.snappNearby?.cars ?? []).map(c => ({ ...c, kind: 'car' }))), ...bestMarks()].flat().filter(Boolean),
     routes: () => routeLines(),
     live: () => (F.on || F.state?.status === 'arrived' ? (F.fixes.length ? { ...F.fixes.at(-1), heading: headingOf(F.fixes) } : null) : null),
     onInteract: () => { if (F.on) queueMicrotask(drawNav); },
