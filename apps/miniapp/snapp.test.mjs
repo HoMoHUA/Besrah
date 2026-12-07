@@ -171,10 +171,11 @@ test('price block: «کمترین قیمت ممکن» button, progress, and the 
   assert.equal(clicked, 1);
   assert.match(text(snappPriceBlock(user, { onFind() {}, search: { status: 'running', step: 3, total: 13 } })), /۳ از ۱۳/);
   const done = snappPriceBlock(user, { onFind() {}, search: { status: 'done', result: { tried: new Array(13), best: { price: 181000, saving: 19000, pickup: { street: 'ب', walkM: 72 }, dropoff: null } } } });
-  assert.match(text(done), /ارزان‌ترین: ۱۸۱٬۰۰۰ تومان، ۱۹٬۰۰۰ تومان کمتر/);
-  assert.match(text(done), /سوار شدن: «ب»، حدود ۷۰ متر پیاده از مبدأ/);
+  assert.match(text(done), /۱۸۱٬۰۰۰ تومان/); assert.match(text(done), /۱۹٬۰۰۰ تومان ارزان‌تر/);
+  assert.match(text(done), /سوار شوید از «ب»/); assert.match(text(done), /حدود ۷۰ متر پیاده از مبدأ/);
+  assert.match(text(snappPriceBlock(user, { onFind() {}, search: { status: 'running', step: 5, total: 13, low: 170000 } })), /ارزان‌ترین تا الان: ۱۷۰٬۰۰۰ تومان/);
   const none = snappPriceBlock(user, { onFind() {}, search: { status: 'done', result: { tried: new Array(13), best: { price: 200000, saving: 0, pickup: null, dropoff: null } } } });
-  assert.match(text(none), /ارزان‌تر از همین نقطه پیدا نشد/);
+  assert.match(text(none), /همین مبدأ و مقصد ارزان‌ترین است/);
 });
 
 test('in the Android app the phone talks to Snapp itself: captcha, code, session refresh and price, never via the server', async t => {
@@ -460,4 +461,17 @@ test('after a driver accepts, the tracker follows the driver’s position for th
   assert.match(text(), /رسیدن راننده به مبدأ: ۵ دقیقه/);
   await queued.shift()(); await flushView();
   assert.equal(seen.at(-1), null, 'the driver leaves the map when the ride ends');
+});
+
+test('the map and search speak Persian only: Latin-only names are left out or take their Persian alternative', async () => {
+  const { persianPlaces, isPersian } = await import('./persian.js');
+  assert.equal(isPersian('Bank Mellat'), false); assert.equal(isPersian('بانک ملت'), true);
+  const out = persianPlaces([
+    { name: 'Hotel dorsa', lat: 1, lon: 1 },
+    { name: 'vam_resalat', alt: 'وام رسالت', lat: 1, lon: 1 },
+    { name: 'بیمارستان امام رضا', area: 'Ahmadabad', category: 'بیمارستان', gates: [{ name: 'Gate A', lat: 1, lon: 1 }, { name: 'درِ اصلی', lat: 1, lon: 1 }], lat: 1, lon: 1 },
+  ]);
+  assert.deepEqual(out.map(p => p.name), ['وام رسالت', 'بیمارستان امام رضا']);
+  assert.equal(out[1].area, ''); assert.equal(out[1].category, 'بیمارستان');
+  assert.deepEqual(out[1].gates.map(g => g.name), ['ورودی ۱', 'درِ اصلی']);
 });

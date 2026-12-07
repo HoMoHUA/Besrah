@@ -20,7 +20,7 @@ Tile JSON (coordinates are tile-local integers on a 4096 grid, first point absol
 Memory stays small: features are clipped per tile while streaming and written to bucket files (one per zoom-7 tile), then
 each bucket is grouped into tiles on its own.
 """
-import gzip, json, math, os, struct, sys, time
+import re, gzip, json, math, os, struct, sys, time
 from array import array
 import osmium
 from osmium.filter import KeyFilter
@@ -45,10 +45,14 @@ LAYER = {'r': 0, 'l': 1, 'w': 2, 'g': 3, 'p': 4}
 LAYER_KEY = {v: k for k, v in LAYER.items()}
 
 
+FA = re.compile('[\u0600-\u06FF]')
+
+
 def name_of(tags):
-    for k in ('name:fa', 'name'):
+    # The map speaks Persian only (owner, 2026-12-07): a name with no Persian letter is not drawn.
+    for k in ('name:fa', 'name', 'alt_name:fa', 'official_name:fa'):
         v = tags.get(k)
-        if v:
+        if v and FA.search(v):
             return v.strip()[:80]
     return ''
 

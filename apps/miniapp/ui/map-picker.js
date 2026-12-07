@@ -1,3 +1,4 @@
+import { isPersian } from '../persian.js';
 import { h, icon, reducedMotion } from './dom.js';
 import { fa } from '../format.js';
 import { snapToRoute } from './polyline.js';
@@ -36,23 +37,36 @@ function trace(ctx, points) {
  * covered by its parent (zooming in) or its children (zooming out), so the map never flashes blank; zoom buttons, wheel and
  * double-tap animate, and pinch/wheel zoom around the fingers or the cursor.
  */
-// Map badges for named places: a letter people know (H for hospital, P for parking…), a colour per kind, the zoom it
-// starts at, and whether its name is written next to it.
+// Map badges for named places: a small drawn sign (or a Persian letter) per kind, a colour, the zoom it starts at, and whether its
+// name is written next to it. No Latin letters: the map speaks Persian only (owner, 2026-12-07). Signs are 12×12 SVG paths.
+const SIGN = {
+  cross: 'M4.5 1h3v3.5H11v3H7.5V11h-3V7.5H1v-3h3.5z',
+  cap: 'M6 1 0 4l6 3 5-2.5V8h1V4zM2.5 6.3V9c0 1 1.6 2 3.5 2s3.5-1 3.5-2V6.3L6 8z',
+  book: 'M1 2.5C2.8 1.6 4.6 1.6 6 2.6c1.4-1 3.2-1 5-.1V10c-1.8-.9-3.6-.9-5 .1-1.4-1-3.2-1-5-.1z',
+  flame: 'M6 0c.5 2.5 3.5 3.8 3.5 7A3.5 3.5 0 0 1 2.5 7C2.5 5 4 4.2 4 2.8 5.2 3.6 5.6 4.7 5.5 6 6.8 4.5 6.7 2.2 6 0z',
+  columns: 'M6 .5 11 3v1H1V3zM2 5h1.5v4.5H2zm3.25 0h1.5v4.5h-1.5zM8.5 5H10v4.5H8.5zM1 10.5h10V12H1z',
+  train: 'M3 1h6a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2l1.2 1.5H8.6L7.6 10H4.4l-1 1.5H1.8L3 10a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2zm0 2v2.5h6V3zm.5 4.2a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8zm5 0a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z',
+  bus: 'M2.5 1h7A1.5 1.5 0 0 1 11 2.5V9a1 1 0 0 1-1 1v1.2H8.6V10H3.4v1.2H2V10a1 1 0 0 1-1-1V2.5A1.5 1.5 0 0 1 2.5 1zM2.5 3v3h7V3zm.6 4.5a.8.8 0 1 0 0 1.6.8.8 0 0 0 0-1.6zm5.8 0a.8.8 0 1 0 0 1.6.8.8 0 0 0 0-1.6z',
+  bed: 'M1 2h1.5v4.5H11V11H9.5V9h-7v2H1zm3.2 1.4a1.3 1.3 0 1 1 0 2.6 1.3 1.3 0 0 1 0-2.6zM6 3.5h3.5A1.5 1.5 0 0 1 11 5v1H6z',
+  note: 'M1 3h10v6H1zm5 1.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z',
+};
+const signPaths = new Map();
+const signPath = key => { if (!signPaths.has(key)) signPaths.set(key, typeof Path2D === 'function' ? new Path2D(SIGN[key]) : null); return signPaths.get(key); };
 const PLACE_ZOOM = 14.5, PLACE_NAME_ZOOM = 15.5;
 const PLACE_ICON = {
-  H: { glyph: 'H', color: '#D92D20', z: 14.5, named: true }, clinic: { glyph: '+', color: '#E04F5F', z: 16, named: true },
-  pharmacy: { glyph: '+', color: '#12B76A', z: 16.5, named: false }, university: { glyph: 'U', color: '#6941C6', z: 14.5, named: true },
-  school: { glyph: 'S', color: '#7A5AF8', z: 16, named: false }, police: { glyph: '★', color: '#1849A9', z: 14.5, named: true },
-  fire: { glyph: 'F', color: '#C4320A', z: 15, named: true }, gov: { glyph: 'G', color: '#475467', z: 16, named: true },
-  mosque: { glyph: 'م', color: '#087443', z: 15.5, named: true }, rail: { glyph: 'M', color: '#B42318', z: 14.5, named: true },
-  bus: { glyph: 'B', color: '#0086C9', z: 15, named: true }, airport: { glyph: '✈', color: '#155EEF', z: 14.5, named: true },
+  H: { sign: 'cross', color: '#D92D20', z: 14.5, named: true }, clinic: { sign: 'cross', color: '#E04F5F', z: 16, named: true },
+  pharmacy: { sign: 'cross', color: '#12B76A', z: 16.5, named: false }, university: { sign: 'cap', color: '#6941C6', z: 14.5, named: true },
+  school: { sign: 'book', color: '#7A5AF8', z: 16, named: false }, police: { glyph: '★', color: '#1849A9', z: 14.5, named: true },
+  fire: { sign: 'flame', color: '#C4320A', z: 15, named: true }, gov: { sign: 'columns', color: '#475467', z: 16, named: true },
+  mosque: { glyph: 'م', color: '#087443', z: 15.5, named: true }, rail: { sign: 'train', color: '#B42318', z: 14.5, named: true },
+  bus: { sign: 'bus', color: '#0086C9', z: 15, named: true }, airport: { glyph: '✈', color: '#155EEF', z: 14.5, named: true },
   mall: { glyph: '◆', color: '#DD2590', z: 15, named: true }, cart: { glyph: '◆', color: '#C11574', z: 16, named: true },
-  bank: { glyph: '$', color: '#B54708', z: 16.5, named: false }, fuel: { glyph: '⛽', color: '#344054', z: 15.5, named: true },
-  hotel: { glyph: 'h', color: '#0E9384', z: 16, named: true }, museum: { glyph: '◉', color: '#B93815', z: 15, named: true },
+  bank: { sign: 'note', color: '#B54708', z: 16.5, named: false }, fuel: { glyph: '⛽', color: '#344054', z: 15.5, named: true },
+  hotel: { sign: 'bed', color: '#0E9384', z: 16, named: true }, museum: { glyph: '◉', color: '#B93815', z: 15, named: true },
   park: { glyph: '♣', color: '#3B7C0F', z: 15, named: true }, sport: { glyph: '◎', color: '#4E5BA6', z: 16, named: true },
   food: { glyph: '•', color: '#E62E05', z: 17, named: false }, cinema: { glyph: '▶', color: '#7839EE', z: 16, named: true },
-  library: { glyph: 'L', color: '#5925DC', z: 16.5, named: false }, post: { glyph: '✉', color: '#B54708', z: 16.5, named: false },
-  parking: { glyph: 'P', color: '#155EEF', z: 16.5, named: false }, shop: { glyph: '•', color: '#667085', z: 17.5, named: false },
+  library: { sign: 'book', color: '#5925DC', z: 16.5, named: false }, post: { glyph: '✉', color: '#B54708', z: 16.5, named: false },
+  parking: { glyph: 'پ', color: '#155EEF', z: 16.5, named: false }, shop: { glyph: '•', color: '#667085', z: 17.5, named: false },
   office: { glyph: '•', color: '#667085', z: 17.5, named: false },
 };
 export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, routes = null, live = null, onInteract = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5 }) {
@@ -97,11 +111,29 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     return `${fa(lat.toFixed(5))}، ${fa(lon.toFixed(5))}`;
   };
   const observe = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+  // While the map moves the pin lifts (its shadow stays on the point), and settles when the map stops.
+  let movingEl = null;
   const touch = () => {
     interacting = true;
+    movingEl?.classList.add('is-moving');
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { interacting = false; schedule(); }, 160);
+    idleTimer = setTimeout(() => { interacting = false; if (!fling) movingEl?.classList.remove('is-moving'); schedule(); }, 160);
   };
+  // A flick keeps the map gliding and slowing down, as in other map apps (velocity in CSS px per ms, from the last moves).
+  let fling = 0, velocity = { x: 0, y: 0 };
+  const stopFling = () => { if (fling) cancelAnimationFrame(fling); fling = 0; };
+  function startFling() {
+    let v = { ...velocity }, last = performance.now();
+    if (Math.hypot(v.x, v.y) < 0.15) return;
+    const step = now => {
+      const dt = Math.min(48, now - last); last = now;
+      move(v.x * dt, v.y * dt);
+      const k = Math.pow(0.94, dt / 16); v = { x: v.x * k, y: v.y * k };
+      fling = Math.hypot(v.x, v.y) > 0.02 ? requestAnimationFrame(step) : 0;
+      if (!fling) touch();
+    };
+    fling = requestAnimationFrame(step);
+  }
 
   function schedule() {
     if (active && !frame) frame = requestAnimationFrame(() => { frame = 0; draw(); });
@@ -222,8 +254,10 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
         ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2);
         ctx.fillStyle = meta.color; ctx.fill();
         ctx.lineWidth = 2; ctx.strokeStyle = color('--surface'); ctx.stroke();
-        ctx.fillStyle = '#fff'; ctx.font = `bold 11px ${style.fontFamily}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(meta.glyph, x, y + 0.5);
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const sign = meta.sign && signPath(meta.sign);
+        if (sign) { ctx.save(); ctx.translate(x - 5, y - 5); ctx.scale(10 / 12, 10 / 12); ctx.fill(sign, 'evenodd'); ctx.restore(); }
+        else { ctx.font = `bold 11px ${style.fontFamily}`; ctx.fillText(meta.glyph ?? '•', x, y + 0.5); }
         let w = 10;
         if (named && names < 35 && meta.named) {
           ctx.font = `11px ${style.fontFamily}`;
@@ -382,10 +416,9 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       const point = projectMapPoint(dot);
       if (dot.kind === 'car') { drawCar(context, point.x * world - x0, point.y * world - y0, dot.bearing, color); continue; }
       if (dot.kind === 'driver') { drawDriver(context, point.x * world - x0, point.y * world - y0, dot.bearing, color); continue; }
-      context.beginPath();
-      context.arc(point.x * world - x0, point.y * world - y0, 7, 0, Math.PI * 2);
-      context.fillStyle = color(dot.kind === 'from' ? '--map-from' : dot.kind === 'to' ? '--map-to' : '--map-previous');
-      context.fill(); context.stroke();
+      const fill = color(dot.kind === 'from' ? '--map-from' : dot.kind === 'to' ? '--map-to' : dot.kind === 'alt' ? '--map-alt' : '--map-previous');
+      if (dot.kind === 'from' || dot.kind === 'to') drawEnd(context, point.x * world - x0, point.y * world - y0, dot.kind, fill, color('--surface') || '#fff');
+      else { context.beginPath(); context.arc(point.x * world - x0, point.y * world - y0, 7, 0, Math.PI * 2); context.fillStyle = fill; context.fill(); context.stroke(); }
     }
     // A blank tile at the pin has no coverage even when an adjacent tile contains data.
     const at = cache.get(`${tileZoom}/${Math.floor(center.x * n)}/${Math.floor(center.y * n)}`);
@@ -395,6 +428,25 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     if (status.textContent !== message) status.textContent = message;
     status.hidden = !message;
     retry.hidden = loading || !unavailable;
+  }
+
+  /** The trip's two ends: the origin a ringed dot on the ground, the destination a pin standing on its point (a soft shadow under both). */
+  function drawEnd(ctx, x, y, kind, fill, surface) {
+    ctx.save();
+    ctx.fillStyle = '#0003'; ctx.beginPath(); ctx.ellipse(x, y + 1, 6, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+    if (kind === 'from') {
+      ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fillStyle = surface; ctx.shadowColor = '#0004'; ctx.shadowBlur = 6; ctx.fill();
+      ctx.shadowBlur = 0; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill();
+    } else {
+      // a teardrop 26px tall whose tip is the point
+      ctx.translate(x, y); ctx.shadowColor = '#0004'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+      ctx.beginPath(); ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(-3, -8, -10, -12, -10, -19); ctx.arc(0, -19, 10, Math.PI, 0); ctx.bezierCurveTo(10, -12, 3, -8, 0, 0);
+      ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+      ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; ctx.lineWidth = 2; ctx.strokeStyle = surface; ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, -19, 4, 0, Math.PI * 2); ctx.fillStyle = surface; ctx.fill();
+    }
+    ctx.restore();
   }
 
   /** A free car around the pickup: a small dot with a short pointer for its heading (the person's own driver is drawn larger). */
@@ -546,13 +598,13 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     const scale = size / EXTENT;
     if (zoom >= 15) {
       for (const [, name, ...runs] of tile.r ?? []) {
-        if (!tile.n[name]) continue;
+        if (!isPersian(tile.n[name])) continue;
         const run = runs.reduce((a, b) => a.length >= b.length ? a : b);
         if (run.length >= 4) labels.push([tile.n[name], left + (run[0] + run[2] / 2) * scale, top + (run[1] + run[3] / 2) * scale, 5]);
       }
     }
     for (const [rank, name, x, y] of tile.p ?? []) {
-      if (tile.n[name]) labels.push([tile.n[name], left + x * scale, top + y * scale, rank]);
+      if (isPersian(tile.n[name])) labels.push([tile.n[name], left + x * scale, top + y * scale, rank]);
     }
   }
 
@@ -576,6 +628,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
 
   /** Animated zoom by `delta` levels around `at` (CSS pixels from the centre; the centre if omitted). */
   function changeZoom(delta, at = null) {
+    stopFling();
     target = clamp(Math.round((target + delta) * 4) / 4, MIN_ZOOM, MAX_ZOOM);
     anchor = at;
     setConfirm(true);
@@ -591,7 +644,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   canvas.addEventListener('pointerdown', event => {
     if (pointers.size >= 2 || (event.button ?? 0) !== 0) return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, t: Date.now(), x0: event.clientX, y0: event.clientY });
-    touchedAt = Date.now(); onInteract?.();
+    touchedAt = Date.now(); onInteract?.(); stopFling(); velocity = { x: 0, y: 0 };
     canvas.setPointerCapture?.(event.pointerId);
     target = zoom; anchor = null;   // a finger stops any zoom animation where it is
   });
@@ -602,8 +655,13 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     pointers.set(event.pointerId, next);
     if (pointers.size === 1) {
       move(previous.x - next.x, previous.y - next.y);
+      const now = performance.now(), dt = Math.max(1, now - (previous.at ?? now - 16));
+      const vx = (previous.x - next.x) / dt, vy = (previous.y - next.y) / dt;
+      velocity = { x: velocity.x * 0.4 + vx * 0.6, y: velocity.y * 0.4 + vy * 0.6 };
+      pointers.set(event.pointerId, { ...next, at: now });
       return;
     }
+    velocity = { x: 0, y: 0 };
     const second = [...pointers.entries()].find(([id]) => id !== event.pointerId)[1];
     const before = Math.hypot(previous.x - second.x, previous.y - second.y);
     const after = Math.hypot(next.x - second.x, next.y - second.y);
@@ -620,7 +678,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     if (!p || pointers.size) return;
     // Double-tap zooms in one level around the tap, as on other map apps.
     const now = Date.now(), still = Math.hypot(event.clientX - p.x0, event.clientY - p.y0) < 10 && now - p.t < 300;
-    if (!still) { lastTap = null; return; }
+    if (!still) { lastTap = null; if (performance.now() - (p.at ?? 0) < 80) startFling(); return; }
     if (lastTap && now - lastTap.t < 320 && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 30) {
       lastTap = null;
       changeZoom(1, fromCentre(event));
@@ -652,16 +710,17 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   }, text);
   const locateBtn = onLocate ? h('button', { type: 'button', class: ['cm-icon-btn', 'tp-map__locate'], 'aria-label': 'موقعیت من', onClick: () => onLocate() },
     icon('location_north_up_right_circle_fill')) : null;
-  const credit = h('a', { class: 'tp-map__credit', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' }, '© OpenStreetMap');
+  const credit = h('a', { class: 'tp-map__credit', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' }, '© مشارکت‌کنندگان اُپن‌استریت‌مپ');
   const actionsRow = h('div', { class: ['fd-actions', inline && 'tp-map__actions'] }, ...confirms, retry);
   const el = h('div', { class: ['tp-map', inline && 'tp-map--inline'] },
     inline ? null : h('header', { class: 'tp-map__head' }, h('h2', { id: 'trip-map-title', text: `انتخاب ${label}` }),
       h('button', { type: 'button', class: 'cm-icon-btn', 'aria-label': 'بستن نقشه', onClick: onClose }, icon('xmark'))),
     inline ? null : h('p', { class: 'fd-note', text: 'نقشه را جابه‌جا کنید تا نشانگر روی نقطهٔ دلخواه قرار بگیرد.' }),
-    h('div', { class: 'tp-map__viewport' }, canvas, h('span', { class: 'tp-map__pin', 'aria-hidden': 'true' }), overlay,
+    h('div', { class: 'tp-map__viewport' }, canvas, h('span', { class: 'tp-map__shadow', 'aria-hidden': 'true' }), h('span', { class: 'tp-map__pin', 'aria-hidden': 'true' }), overlay,
       h('div', { class: 'tp-map__zoom' }, locateBtn, zoomControl(1, '+', 'بزرگ‌نمایی'), zoomControl(-1, '−', 'کوچک‌نمایی')),
       inline ? status : null, inline ? credit : null, inline ? actionsRow : null),
     inline ? null : credit, inline ? null : status, inline ? null : actionsRow);
+  movingEl = el;
   return {
     el,
     /** The confirm buttons, in the order of `choices`. */
@@ -695,6 +754,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     stop() {
       if (!active) return;
       active = false;
+      stopFling();
       clearTimeout(idleTimer);
       observe?.disconnect();
       window.removeEventListener('resize', schedule);
