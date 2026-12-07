@@ -305,3 +305,21 @@ describe('what a linked Snapp account adds (read-only)', () => {
     expect(configFromEnv({ ...base, BESRAH_SNAPP_MAP_KEY: 'x y' })?.mapKey).toBeUndefined();
   });
 });
+
+describe('the accepted driver’s live position', () => {
+  it('reads Snapp’s driver-location (locations.snapp.site v4) and passes it through; 404 means no position yet', async () => {
+    const { parseDriverLocation } = await import('../../src/providers/snapp-account.js');
+    expect(parseDriverLocation({ data: { location: { lat: 36.29, lng: 59.61, bearing: 271.6, accuracy: 5, timestamp: 1796618700 }, eta: { formatted: '۵ دقیقه' } } }))
+      .toEqual({ lat: 36.29, lon: 59.61, bearing: 272, eta: '۵ دقیقه', timestamp: 1796618700 });
+    expect(parseDriverLocation({ data: { location: { lat: 48.8, lng: 2.3 } } })).toBeNull();
+    let n = 0;
+    const { calls, client } = fakeSnapp((url, _b, headers) => (url === 'https://locations.snapp.site/v4/passenger/ride/SNP-2/driver-location' && headers['X-Fallback'] === 'false'
+      ? (n++ ? json({}, 404) : json({ data: { location: { lat: 36.29, lng: 59.61, bearing: 90 }, eta: { formatted: '۳ دقیقه' } } })) : json({}, 500)));
+    const app = buildServer({ snapp: { client, service: memoryService(null) } });
+    expect((await post(app, '/app/api/snapp/ride/driver-location', { session: SESSION, rideId: 'SNP-2' })).json()).toEqual({ schemaVersion: 1, location: { lat: 36.29, lon: 59.61, bearing: 90, eta: '۳ دقیقه', timestamp: null } });
+    expect(calls[0].auth).toBe(`Bearer ${SESSION.access}`);
+    expect((await post(app, '/app/api/snapp/ride/driver-location', { session: SESSION, rideId: 'SNP-2' })).json()).toEqual({ schemaVersion: 1, location: null });
+    expect((await post(app, '/app/api/snapp/ride/driver-location', { session: SESSION, rideId: 'a/b' })).statusCode).toBe(400);
+    expect((await post(app, '/app/api/snapp/ride/driver-location', { rideId: 'SNP-2' })).statusCode).toBe(401);
+  });
+});

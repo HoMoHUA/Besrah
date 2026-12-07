@@ -380,6 +380,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     for (const dot of dots) {
       if (!Number.isFinite(dot?.lat) || !Number.isFinite(dot?.lon)) continue;
       const point = projectMapPoint(dot);
+      if (dot.kind === 'driver') { drawDriver(context, point.x * world - x0, point.y * world - y0, dot.bearing, color); continue; }
       context.beginPath();
       context.arc(point.x * world - x0, point.y * world - y0, 7, 0, Math.PI * 2);
       context.fillStyle = color(dot.kind === 'from' ? '--map-from' : dot.kind === 'to' ? '--map-to' : '--map-previous');
@@ -393,6 +394,25 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     if (status.textContent !== message) status.textContent = message;
     status.hidden = !message;
     retry.hidden = loading || !unavailable;
+  }
+
+  /** A Snapp driver: a larger dot in the ride colour with a white ring and, when Snapp gives a heading, a pointer ahead of it. */
+  function drawDriver(ctx, x, y, bearing, color) {
+    const fill = color('--map-driver') || color('--accent') || '#0e8a86';
+    ctx.save();
+    if (Number.isFinite(bearing)) {
+      const a = (bearing - 90) * Math.PI / 180;
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(a) * 19, y + Math.sin(a) * 19);
+      ctx.lineTo(x + Math.cos(a + 0.55) * 11, y + Math.sin(a + 0.55) * 11);
+      ctx.lineTo(x + Math.cos(a - 0.55) * 11, y + Math.sin(a - 0.55) * 11);
+      ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.restore();
   }
 
   /** Route lines: a white casing, the coloured line (walking is dashed), and a glowing head that runs along the whole trip. */

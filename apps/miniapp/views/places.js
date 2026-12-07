@@ -72,7 +72,7 @@ export function createPlacesView(ctx) {
   function editor() {
     const e = S.edit;
     if (!map) {
-      map = createMapPicker({ inline: true, label: 'آدرس', zoom: 15, start: e.lat ? e : undefined, onLocate: useHere,
+      map = createMapPicker({ inline: true, label: 'آدرس', zoom: 17, start: e.lat ? e : undefined, onLocate: useHere,
         choices: [{ text: 'تأیید این نقطه', name: 'آدرس', onPick: p => { Object.assign(S.edit, { lat: p.lat, lon: p.lon, picked: true }); S.message = 'نقطه انتخاب شد؛ حالا «ذخیرهٔ آدرس» را بزنید.'; draw(); } }] });
     }
     const title = h('input', { class: 'fd-input', type: 'text', maxlength: '32', placeholder: `نام (مثلاً ${PLACE_KINDS[e.kind]} یا «شرکت»)`, 'aria-label': 'نام آدرس', value: e.title });

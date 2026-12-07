@@ -31,7 +31,7 @@ final class NativeBridge {
     }
 
     @JavascriptInterface
-    public int version() { return 5; }   // 4: ride status and cancel; 5: Snapp map search, saved places, cancel heads-up, driver rating
+    public int version() { return 5; }   // 4: ride status and cancel; 5: Snapp map search, saved places, cancel heads-up, driver rating and live position
 
     @JavascriptInterface
     public boolean liveNotifications() { return TripNotifier.liveCapsuleEnabled(activity); }

@@ -23,6 +23,7 @@ final class SnappNative {
     // Snapp's map place search; its key (public in Snapp's web app) comes from Besrah's /snapp/config with the page's request
     private static final String MAP_SEARCH = "https://api.snappmaps.ir/client-search/v1/v2/place/autocomplete/json";
     private static final String RIDE_ID = "[A-Za-z0-9_-]{1,64}";
+    private static final String LOCATIONS = "https://locations.snapp.site";
     private static final String UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36";
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
     private final WebView web;
@@ -53,6 +54,10 @@ final class SnappNative {
             case "ride-driver":
                 if (extra == null || !extra.matches(RIDE_ID)) return null;
                 return API + "/v1/passenger/ride/" + extra + "/extra-info";
+            // GET: the accepted driver's live position and arrival time
+            case "ride-driver-location":
+                if (extra == null || !extra.matches(RIDE_ID)) return null;
+                return LOCATIONS + "/v4/passenger/ride/" + extra + "/driver-location";
             case "otp": return OAUTH + "/v3/mutotp";
             case "verify": return OAUTH + "/v3/mutotp/auth";
             case "refresh": return OAUTH + "/v2/auth";
@@ -79,6 +84,7 @@ final class SnappNative {
                 c.setRequestProperty("Referer", "https://app.snapp.taxi/");
                 c.setRequestProperty("locale", "fa-IR");
                 if (bearer != null && !bearer.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + bearer);
+                if ("ride-driver-location".equals(key)) c.setRequestProperty("X-Fallback", "false");
                 if ("ride".equals(key) || key.startsWith("ride-")) {
                     c.setRequestProperty("App-Version", "pwa");
                     c.setRequestProperty("x-app-name", "passenger-pwa");
@@ -116,7 +122,7 @@ final class SnappNative {
 
     private static boolean isGet(String key) {
         switch (key) {
-            case "captcha": case "ride-status": case "ride-events": case "map-search": case "saved-places": case "ride-headsup": case "ride-driver": return true;
+            case "captcha": case "ride-status": case "ride-events": case "map-search": case "saved-places": case "ride-headsup": case "ride-driver": case "ride-driver-location": return true;
             default: return false;
         }
     }

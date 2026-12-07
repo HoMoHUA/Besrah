@@ -69,6 +69,9 @@ export function mergePlaces(snapp = [], own = [], limit = 12) {
   const rest = own.filter(p => !first.includes(p) && !snapp.some(q => haversineM(p, q) < 120));
   return [...first, ...snapp.slice(0, 8), ...rest].slice(0, limit);
 }
+// Street-level camera, as in Snapp and Neshan (owner 2026-12-07: the map opened too far out, at the whole city):
+// opening the map, then the person's own position or a saved address, close enough to read street names and place badges.
+export const TRIP_ZOOM = Object.freeze({ open: 16, here: 17 });
 export const meters = m => (m < 1000 ? `${fa(Math.max(10, Math.round(m / 10) * 10))} متر` : `${fa((m / 1000).toFixed(1).replace('.', '٫'))} کیلومتر`);
 const clock = value => fa(value);
 // replaceChildren stringifies null; keep only real nodes.
@@ -253,7 +256,7 @@ export function createTripView(ctx) {
     let ok = false;
     try {
       const c = await resolveUserCoords(globalThis.window?.Telegram?.WebApp);
-      S.from = { lat: Math.round(c.latitude * 1e5) / 1e5, lon: Math.round(c.longitude * 1e5) / 1e5, name: 'موقعیت من', precision: 'gps' }; S.locating = 'ok'; ok = true; map?.recenter(S.from, 15);
+      S.from = { lat: Math.round(c.latitude * 1e5) / 1e5, lon: Math.round(c.longitude * 1e5) / 1e5, name: 'موقعیت من', precision: 'gps' }; S.locating = 'ok'; ok = true; map?.recenter(S.from, TRIP_ZOOM.here);
     } catch (error) { S.locating = ['denied', 'timeout'].includes(error?.kind) ? error.kind : 'unavailable'; if (S.locating === 'denied') S.denials = (S.denials ?? 0) + 1; }
     S.result = null; S.status = 'idle'; drawChosen(); drawLocate(); drawOut(); drawSubmit(); drawOrigin();
     return ok;
@@ -316,8 +319,15 @@ export function createTripView(ctx) {
       fromName: suggestion?.pickup?.street || (suggestion?.pickup ? 'مبدأ پیشنهادی' : S.from?.name),
       toName: suggestion?.dropoff?.street || (suggestion?.dropoff ? 'مقصد پیشنهادی' : S.to?.name),
       onClose: () => sheet.close(),
+      // The accepted driver on Besrah's map: the first position frames the driver and the pickup, later ones only move the car.
+      onDriverLocation: loc => {
+        const first = loc && !S.snappDriver;
+        S.snappDriver = loc;
+        if (first) map.fit([loc, from]);
+        map.redraw();
+      },
     });
-    sheet.open(request.el, { labelledBy: 'snapp-request-title', onClosed: request.close });
+    sheet.open(request.el, { labelledBy: 'snapp-request-title', onClosed: () => { request.close(); S.snappDriver = null; map.redraw(); } });
     request.quote();
   }
 
@@ -621,9 +631,9 @@ export function createTripView(ctx) {
     map.pulseRoute();
   }
   const map = createMapPicker({
-    inline: true, label: 'نقطه', zoom: 13, focusY: PIN_Y, onLocate: () => locateOnMap(),
+    inline: true, label: 'نقطه', zoom: TRIP_ZOOM.open, focusY: PIN_Y, onLocate: () => locateOnMap(),
     // while navigating only the destination is marked; the person's own dot is the start (as in other map apps)
-    markers: () => [!F.on && S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }].filter(Boolean),
+    markers: () => [!F.on && S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }].filter(Boolean),
     routes: () => routeLines(),
     live: () => (F.on || F.state?.status === 'arrived' ? (F.fixes.length ? { ...F.fixes.at(-1), heading: headingOf(F.fixes) } : null) : null),
     onInteract: () => { if (F.on) queueMicrotask(drawNav); },
@@ -642,7 +652,7 @@ export function createTripView(ctx) {
   const pickPlace = (key, p) => {
     if (key === 'from') S.gps = false;
     choose(key, { lat: p.lat, lon: p.lon, name: placeLabel(p), precision: 'coordinates' }, { auto: true });
-    map.recenter(p, 15);
+    map.recenter(p, TRIP_ZOOM.here);
   };
   function drawPlaces() {
     const has = typeof store?.places === 'function' && store.places().length > 0;

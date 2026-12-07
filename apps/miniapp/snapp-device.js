@@ -179,6 +179,15 @@ export function parseDriverInfo(body) {
   const badges = (Array.isArray(d.driver_badge?.badges) ? d.driver_badge.badges : []).map(b => acText(b?.title, 40)).filter(Boolean).slice(0, 4);
   return { rating: Number.isFinite(r) && r > 0 && r <= 5 ? Math.round(r * 10) / 10 : null, rides: acText(d.finish_rides, 20) || null, tenure: acText(d.age, 30) || null, badges };
 }
+/** The accepted driver's live position: same as parseDriverLocation in snapp-account.ts. */
+export function parseDriverLocation(body) {
+  const d = body?.data ?? body, l = d?.location;
+  const lat = acNum(l?.lat), lon = acNum(l?.lng);
+  if (!acIran(lat, lon)) return null;
+  const b = acNum(l?.bearing), t = acNum(l?.timestamp);
+  return { lat: r5(lat), lon: r5(lon), bearing: Number.isFinite(b) && b >= 0 && b <= 360 ? Math.round(b) : null,
+    eta: acText(d?.eta?.formatted, 40) || null, timestamp: Number.isFinite(t) && t > 0 ? t : null };
+}
 const RIDE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
@@ -288,6 +297,15 @@ export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
       if (!canReadAccount) return api.snappRideHeadsup(session, rideId);
       if (!RIDE_ID_RE.test(String(rideId ?? ''))) throw fail('server', 'unavailable');
       return { schemaVersion: 1, headsup: parseHeadsup(await accountGet('ride-headsup', session, String(rideId))) };
+    },
+    async snappDriverLocation(session, rideId) {
+      if (!canReadAccount) return api.snappDriverLocation(session, rideId);
+      if (!session?.access || !RIDE_ID_RE.test(String(rideId ?? ''))) throw fail('server', 'unavailable');
+      const r = await nativeSnapp(native, 'ride-driver-location', null, session.access, String(rideId));
+      if (r.status === 401 || r.status === 403) throw fail('unauthenticated', 'unauthorized', r.status);
+      if (r.status === 404 || r.status === 204) return { schemaVersion: 1, location: null };
+      if (r.status < 200 || r.status >= 300) throw fail('server', 'unavailable', r.status);
+      return { schemaVersion: 1, location: parseDriverLocation(r.body) };
     },
     async snappRideDriver(session, rideId) {
       if (!canReadAccount) return api.snappRideDriver(session, rideId);

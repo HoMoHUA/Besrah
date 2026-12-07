@@ -12,7 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { clientKey, createWindowLimiter } from '../journey-beta/limits.js';
 import { createRoadIndex, loadRoads, pickupCandidates, type RoadIndex } from '../geo/pickup.js';
-import { SNAPP_MAP_SEARCH, parseDriverInfo, parseHeadsup, parseMapSearch, parseSavedPlaces, type CancelHeadsup, type DriverInfo, type SnappMapPlace, type SnappSavedPlace } from './snapp-account.js';
+import { SNAPP_LOCATIONS, SNAPP_MAP_SEARCH, parseDriverInfo, parseDriverLocation, type DriverLocation, parseHeadsup, parseMapSearch, parseSavedPlaces, type CancelHeadsup, type DriverInfo, type SnappMapPlace, type SnappSavedPlace } from './snapp-account.js';
 
 export const SNAPP_SOURCE = 'snapp_live';
 const API = 'https://app.snapp.taxi/api';
@@ -257,6 +257,15 @@ export function createSnappClient(cfg: SnappConfig, opts: { fetch?: typeof fetch
     async driverInfo(s: SnappSession, rideId: string): Promise<DriverInfo | null> {
       return parseDriverInfo(await this.account(s, `${API}/v1/passenger/ride/${encodeURIComponent(rideId)}/extra-info`));
     },
+    /** The accepted driver's live position (null before Snapp has one). */
+    async driverLocation(s: SnappSession, rideId: string): Promise<DriverLocation | null> {
+      const r = await call(`${SNAPP_LOCATIONS}/v4/passenger/ride/${encodeURIComponent(rideId)}/driver-location`, { method: 'GET', headers: headers({ Authorization: `Bearer ${s.access}`, 'X-Fallback': 'false' }) });
+      if (r.status === 401 || r.status === 403) throw new SnappError('unauthorized');
+      if (r.status === 429) throw new SnappError('limited');
+      if (r.status === 404 || r.status === 204) return null;
+      if (r.status < 200 || r.status >= 300) throw new SnappError('upstream');
+      return parseDriverLocation(r.body);
+    },
     async price(s: SnappSession, from: Point, to: Point): Promise<PriceResult> {
       const r = await call(`${API}/v3/price`, { method: 'POST', headers: headers({ Authorization: `Bearer ${s.access}` }), body: JSON.stringify({
         points: [{ lat: String(from.lat), lng: String(from.lon) }, { lat: String(to.lat), lng: String(to.lon) }], price_ride_recom: false, options: {}, locale: 'fa', os: 6, version: 0 }) });
@@ -466,6 +475,16 @@ export function registerSnapp(app: FastifyInstance, opts: { config?: SnappConfig
     if (!rideIdOk(b.rideId)) return bad(reply);
     return { schemaVersion: 1, headsup: await client!.cancelHeadsup(s, b.rideId) };
   }));
+  app.post('/app/api/snapp/ride/driver-location', { bodyLimit: 4096 }, async (req, reply) => {
+    // Polled every few seconds during the ride, so it has the ride-status limit, not the account one.
+    noStore(reply);
+    if (!client) return reply.code(503).send({ error: 'not_configured' });
+    const b = req.body as { session?: unknown; rideId?: unknown } | null;
+    if (!b || !validSession(b.session)) return reply.code(401).send({ error: 'personal_session_required' });
+    if (!rideIdOk(b.rideId)) return bad(reply);
+    if (!rideLimit.allow(clientKey(req) + ':loc')) return reply.code(429).header('Retry-After', '5').send({ error: 'rate_limited' });
+    try { return { schemaVersion: 1, location: await client.driverLocation(b.session, b.rideId) }; } catch (e) { return fail(reply, e); }
+  });
   app.post('/app/api/snapp/ride/driver', { bodyLimit: 4096 }, (req, reply) => withAccount(req, reply, async (s, b) => {
     if (!rideIdOk(b.rideId)) return bad(reply);
     return { schemaVersion: 1, driver: await client!.driverInfo(s, b.rideId) };

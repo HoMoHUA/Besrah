@@ -88,8 +88,10 @@ not return (duplicates within 120 m are dropped). Without a linked account nothi
 
 ## Seen but not built (candidates)
 
-1. **Live driver position** (`locations.snapp.site v4/passenger/ride/{id}/driver-location`, header `X-Fallback`) on Besrah's
-   map after acceptance. This needs one more test ride to check the shape.
+1. ~~Live driver position~~: **built** (owner 2026-12-07). `GET locations.snapp.site/v4/passenger/ride/{id}/driver-location`
+   (header `X-Fallback: false`) → `data{location{lat,lng,bearing,accuracy,timestamp},eta{formatted},state,ride_id}`, as read from
+   Snapp's web app. It is polled with the ride status while a driver has the ride and drawn on the trip map, with Snapp's
+   arrival time in the tracker. The shape is read from the bundle; it will be confirmed on the next ride.
 2. **Ride history → personal Snapp price model.** The owner's last 30 rides (17 finished) show the same 3.4 km trip at
    92,000 to 175,000 toman depending on the hour (late night cheapest, early evening most expensive). This could feed a
    per-person "Snapp is cheaper at …" hint. Only if the owner wants it, and the history would stay on the device.

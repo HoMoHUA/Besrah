@@ -3,7 +3,7 @@
 //  - Snapp's map place search (the same search as in Snapp's app: OSM-based, with entrance gates of large places),
 //  - the account's saved places, to bring into «آدرس‌های من»,
 //  - before cancelling: Snapp's heads-up (how far the driver has come),
-//  - after a driver accepts: the driver's rating and finished rides.
+//  - after a driver accepts: the driver's rating and finished rides, and the driver's live position and arrival time.
 // Pure parsers; the calls are in snapp.ts (server pass-through) and apps/miniapp/snapp-device.js (from the phone).
 
 // Snapp's map search key is public in its web app (VITE_API_SMAPP_KEY) but, like the other web-app constants, comes from the
@@ -99,4 +99,21 @@ export function parseDriverInfo(body: any): DriverInfo | null {
   const r = num(d.rating);
   const badges = (Array.isArray(d.driver_badge?.badges) ? d.driver_badge.badges : []).map((b: any) => text(b?.title, 40)).filter(Boolean).slice(0, 4);
   return { rating: Number.isFinite(r) && r > 0 && r <= 5 ? Math.round(r * 10) / 10 : null, rides: text(d.finish_rides, 20) || null, tenure: text(d.age, 30) || null, badges };
+}
+
+/** Snapp's live driver position host (its web app's "murche" client) and path. */
+export const SNAPP_LOCATIONS = 'https://locations.snapp.site';
+export interface DriverLocation { lat: number; lon: number; /** degrees clockwise from north, when Snapp gives it */ bearing: number | null; /** Snapp's own words («۵ دقیقه») */ eta: string | null; timestamp: number | null }
+/**
+ * GET locations.snapp.site/v4/passenger/ride/{id}/driver-location → data{ location{ lat, lng, bearing, accuracy, timestamp }, eta{ formatted }, state, ride_id }
+ * (as Snapp's web app reads it; it polls every `location_interval` seconds). null when Snapp has no position (yet).
+ */
+export function parseDriverLocation(body: any): DriverLocation | null {
+  const d = body?.data ?? body;
+  const l = d?.location;
+  const lat = num(l?.lat), lon = num(l?.lng);
+  if (!inIran(lat, lon)) return null;
+  const b = num(l?.bearing), t = num(l?.timestamp);
+  return { lat: round5(lat), lon: round5(lon), bearing: Number.isFinite(b) && b >= 0 && b <= 360 ? Math.round(b) : null,
+    eta: text(d?.eta?.formatted, 40) || null, timestamp: Number.isFinite(t) && t > 0 ? t : null };
 }

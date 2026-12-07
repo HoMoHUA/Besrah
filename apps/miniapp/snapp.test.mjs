@@ -435,3 +435,29 @@ test('Snapp’s saved places: kind guessed from the name', async () => {
   assert.deepEqual(['خونهٔ ما', 'شرکت', 'دانشگاه فردوسی', 'مترو'].map(n => guessKind(n)), ['home', 'work', 'uni', 'other']);
   assert.equal(guessKind('خونه ۲', [{ kind: 'home' }]), 'other');
 });
+
+test('after a driver accepts, the tracker follows the driver’s position for the map and shows Snapp’s arrival time; stopping clears it', async t => {
+  installFoodDom(t);
+  const { rideTracker } = await import('./ui/snapp-link.js');
+  const { parseDriverLocation } = await import('./snapp-device.js');
+  assert.deepEqual(parseDriverLocation({ data: { location: { lat: 36.29, lng: 59.61, bearing: 271.6, timestamp: 1796618700 }, eta: { formatted: '۵ دقیقه' }, state: 2 } }),
+    { lat: 36.29, lon: 59.61, bearing: 272, eta: '۵ دقیقه', timestamp: 1796618700 });
+  assert.equal(parseDriverLocation({ data: { location: null } }), null);
+  const phases = [
+    { phase: 'searching', state: 1, rideId: 'r3', driver: null, messages: [] },
+    { phase: 'accepted', state: 2, rideId: 'r3', driver: { name: 'رضا', vehicle: null, plateImage: null }, messages: [] },
+    { phase: 'finished', state: 5, rideId: 'r3', driver: null, messages: [] },
+  ];
+  let asked = 0;
+  const api = { snappRideStatus: async () => phases.shift(), snappDriverLocation: async (_s, id) => { asked++; assert.equal(id, 'r3'); return { schemaVersion: 1, location: { lat: 36.29, lon: 59.61, bearing: 90, eta: '۵ دقیقه' } }; } };
+  const seen = [], queued = [];
+  const tr = rideTracker({ api, store: { snappSession: () => SESSION }, setTimer: fn => { queued.push(fn); return 1; }, clearTimer: () => {}, onDriverLocation: l => seen.push(l) });
+  const text = () => findAll(tr.el, () => true).map(n => n.textContent).join(' ');
+  tr.start(); await flushView();
+  assert.equal(asked, 0, 'no position while searching');
+  await queued.shift()(); await flushView();
+  assert.equal(asked, 1); assert.deepEqual(seen.at(-1), { lat: 36.29, lon: 59.61, bearing: 90, eta: '۵ دقیقه', phase: 'accepted' });
+  assert.match(text(), /رسیدن راننده به مبدأ: ۵ دقیقه/);
+  await queued.shift()(); await flushView();
+  assert.equal(seen.at(-1), null, 'the driver leaves the map when the ride ends');
+});
