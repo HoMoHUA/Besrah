@@ -6,6 +6,7 @@ import { h } from './dom.js';
 import { fa } from '../format.js';
 import { keepFocus, otpDigits, otpField, phoneDigits } from './otp.js';
 import { RIDE_DONE, cancelStep } from '../snapp-device.js';
+import { spending } from '../snapp-insights.js';
 
 const ERRORS = {
   bad_phone: 'شمارهٔ همراه درست نیست؛ مثلاً ۰۹۱۲۱۲۳۴۵۶۷.',
@@ -17,7 +18,7 @@ const ERRORS = {
 };
 const faDigits = s => String(s).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 
-export function createSnappLinkCard({ api, store, onLinked = () => {} }) {
+export function createSnappLinkCard({ api, store, insights = null, onLinked = () => {} }) {
   // captchaFor: which step the captcha answers. A captcha asked at the code check is sent back with the same code; it must
   // never request a new SMS code (that loops: new code -> captcha -> new code ...).
   const S = { step: 'phone', phone: '', code: '', captcha: null, captchaFor: 'otp', wrongCaptcha: false, busy: false, message: '' };
@@ -58,13 +59,27 @@ export function createSnappLinkCard({ api, store, onLinked = () => {} }) {
     S.busy = false; draw();
   }
 
+  // Rating, debt, discount codes, points and the last month's rides, asked once the account is linked (snapp-insights.js).
+  const acctBox = h('div', { class: 'snapp-acct-box' });
+  let acct = null;
+  function drawAcct() { acctBox.replaceChildren(snappAccountBlock(acct, { spend: acct?.rides ? spending(acct.rides, Date.now()) : null })); }
+  function loadAcct(force = false) {
+    if (!insights || !store.snappSession?.()) return;
+    const have = insights.peek();
+    if (have && !force) { acct = { status: 'ok', ...have }; drawAcct(); }
+    else { acct = acct?.summary ? acct : { status: 'loading' }; drawAcct(); }
+    insights.load(force).then(c => { if (c) { acct = { status: 'ok', ...c }; drawAcct(); } })
+      .catch(e => { if (e?.kind === 'unauthenticated') { store.setSnappSession(null); S.message = 'اتصال اسنپ منقضی شد؛ دوباره وارد شوید.'; draw(); return; } if (!acct?.summary) { acct = { status: 'error' }; drawAcct(); } });
+  }
+
   function draw() {
     const link = store.snappLink?.();
     const kids = [h('h2', { class: 'about-card__title', id: 'pf-snapp', text: 'حساب اسنپ' })];
     if (link) {
-      kids.push(h('p', { class: 'pf-state', text: `وصل است (شمارهٔ …${faDigits(link.phoneHint)}).` }),
+      if (insights && !acct) loadAcct();
+      kids.push(h('p', { class: 'pf-state', text: `وصل است (شمارهٔ …${faDigits(link.phoneHint)}).` }), insights ? acctBox : null,
         h('p', { class: 'fd-note', text: 'قیمت سفر با حساب خود شما از اسنپ پرسیده می‌شود. بسراه سفر ثبت نمی‌کند و پرداختی انجام نمی‌دهد.' }),
-        h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { store.setSnappSession(null); S.message = 'اتصال اسنپ از این دستگاه برداشته شد.'; draw(); } }, 'قطع اتصال')));
+        h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { store.setSnappSession(null); acct = null; S.message = 'اتصال اسنپ از این دستگاه برداشته شد.'; draw(); } }, 'قطع اتصال')));
     } else {
       kids.push(h('p', { class: 'fd-note', text: 'با ورود به اسنپ خودتان، قیمت لحظه‌ای سفر با تخفیف‌های حساب شما زیر گزینه‌های سفر نمایش داده می‌شود و می‌توانید کمترین قیمت ممکن را برای همان مبدأ و مقصد پیدا کنید. برای ارسال درخواست سفر باید آن را جداگانه تأیید کنید. وضعیت سفر و پرداخت در اسنپ است. نشست اسنپ فقط روی همین دستگاه می‌ماند و در سرور ذخیره نمی‌شود.' }));
       if (api.deviceSnapp) kids.push(h('p', { class: 'fd-note', text: 'در برنامهٔ بِسراه، شماره و کد مستقیم از گوشی شما به اسنپ می‌رود و از سرور بسراه نمی‌گذرد.' }));
@@ -91,7 +106,7 @@ export function createSnappLinkCard({ api, store, onLinked = () => {} }) {
       }
     }
     if (S.message) kids.push(h('p', { class: 'tp-status', role: 'status', text: S.message }));
-    keepFocus(el, () => el.replaceChildren(...kids));
+    keepFocus(el, () => el.replaceChildren(...kids.filter(Boolean)));
   }
   draw();
   return { el, draw };
@@ -383,4 +398,58 @@ export function createSnappRequest({ api, store, service, from, to, fromName, to
     flexiBox, message, trackerSlot, h('div', { class: 'fd-actions' }, confirm,
       h('a', { class: 'cm-btn cm-btn--ghost', href: SNAPP_WEB, target: '_blank', rel: 'noopener noreferrer' }, 'ادامه در اسنپ')));
   return { el, quote, close() { closed = true; controller.abort(); tracker?.stop(); } };
+}
+
+// ── The person's own Snapp account (Profile) and «usual price» (trip), from snapp-insights.js ──
+const faNum = v => Number(v).toLocaleString('fa-IR');
+const tomanFa = v => `${faNum(Math.round(v))} تومان`;
+/** Profile, under «حساب اسنپ»: rating and badges, debt, unseen discount codes, club points and the last 30 days of rides. */
+export function snappAccountBlock(state, { spend } = {}) {
+  if (!state || state.status === 'loading') return h('p', { class: 'fd-note snapp-acct__wait', role: 'status', text: 'وضعیت حساب اسنپ را می‌پرسیم…' });
+  if (state.status === 'error') return h('p', { class: 'fd-note', role: 'status', text: 'وضعیت حساب اسنپ الان دریافت نشد.' });
+  const s = state.summary ?? {}, rows = [];
+  const row = (label, value, note = null, cls = null) => rows.push(h('li', { class: ['snapp-acct__row', cls].filter(Boolean) }, h('span', { class: 'snapp-acct__label', text: label }), h('b', { text: value }), note && h('small', { text: note })));
+  if (s.rating?.score != null) row('امتیاز شما در اسنپ', `${faNum(s.rating.score)} از ۵`, s.rating.badges?.length ? s.rating.badges.map(b => `«${b}»`).join('، ') : null);
+  if (s.debt) row('بدهی', s.debt.toman > 0 ? tomanFa(s.debt.toman) : 'ندارید', s.debt.banned ? 'تا پرداخت آن، اسنپ سفر تازه ثبت نمی‌کند.' : null, s.debt.toman > 0 ? 'snapp-acct__row--warn' : null);
+  if (s.vouchers) row('کد تخفیف دیده‌نشده', s.vouchers.count > 0 ? `${fa(s.vouchers.count)} کد` : 'ندارید', s.vouchers.count > 0 ? 'در بخش «کدهای تخفیف» اپ اسنپ' : null);
+  if (s.points != null) row('امتیاز باشگاه اسنپ', faNum(s.points));
+  if (spend) row('سفرهای ۳۰ روز گذشته', spend.count ? `${fa(spend.count)} سفر، ${tomanFa(spend.toman)}` : 'سفری نبوده', spend.cancelled ? `${fa(spend.cancelled)} درخواست لغوشده یا بی‌راننده` : null);
+  if (!rows.length) return h('p', { class: 'fd-note', role: 'status', text: 'اسنپ برای این حساب چیزی برنگرداند.' });
+  return h('ul', { class: 'snapp-acct', 'aria-label': 'وضعیت حساب اسنپ' }, rows);
+}
+/** Trip: what the person paid before for about the same pickup and drop-off, next to today's price. */
+export function snappUsualBlock(usual, nowToman = null) {
+  if (!usual) return null;
+  const diff = Number.isFinite(nowToman) && usual.medianToman > 0 ? Math.round(((nowToman - usual.medianToman) / usual.medianToman) * 100) : null;
+  const cmp = diff === null ? null : Math.abs(diff) < 5 ? 'قیمت الان همان حدود همیشه است.' : diff > 0 ? `قیمت الان حدود ${fa(diff)}٪ گران‌تر از همیشه است.` : `قیمت الان حدود ${fa(-diff)}٪ ارزان‌تر از همیشه است.`;
+  const range = usual.lowToman !== usual.highToman ? `قبلاً از ${tomanFa(usual.lowToman)} تا ${tomanFa(usual.highToman)} بوده است.` : null;
+  return h('div', { class: ['snapp-usual', diff !== null && diff >= 15 ? 'snapp-usual--high' : null].filter(Boolean), role: 'note' },
+    h('p', { class: 'snapp-usual__main' }, h('span', { text: 'معمولاً برای همین مسیر ' }), h('b', { text: tomanFa(usual.medianToman) }), h('span', { text: ` پرداخته‌اید (${fa(usual.count)} سفر قبلی).` })),
+    (cmp || range) && h('p', { class: 'snapp-usual__sub', text: [cmp, range].filter(Boolean).join(' ') }));
+}
+
+// ── One search across Snapp's services (Snappfood, SnappMarket, SnappShop, Snapp Pay), in بسخرید ──
+const VENTURE_ORDER = ['FOOD', 'EXPRESS', 'SHOP', 'PAY'];
+/** Results grouped by service, cheapest first in each; ads are marked, never hidden. */
+export function snappSuperResults(data, { onOpen, query = '' } = {}) {
+  const items = Array.isArray(data?.items) ? data.items : [];
+  if (!items.length) return h('div', { class: 'empty-state' }, h('p', { text: query ? `در سرویس‌های اسنپ برای «${query}» چیزی پیدا نشد.` : 'در سرویس‌های اسنپ چیزی پیدا نشد.' }));
+  const groups = new Map();
+  for (const i of items) { if (!groups.has(i.venture)) groups.set(i.venture, { name: i.ventureName, items: [] }); groups.get(i.venture).items.push(i); }
+  const order = [...groups.keys()].sort((a, b) => (VENTURE_ORDER.indexOf(a) + 99) % 99 - (VENTURE_ORDER.indexOf(b) + 99) % 99);
+  const cheapest = items.reduce((m, i) => (i.priceToman < m.priceToman ? i : m), items[0]);
+  return h('div', { class: 'snapp-super' },
+    h('p', { class: 'fd-count', role: 'status', text: `${fa(items.length)} نتیجه از ${fa(groups.size)} سرویس اسنپ؛ ارزان‌ترین: ${tomanFa(cheapest.priceToman)} در ${cheapest.ventureName}` }),
+    ...order.map(k => { const g = groups.get(k); return h('section', { class: 'snapp-super__group', 'aria-label': g.name },
+      h('h3', { class: 'snapp-super__title' }, h('span', { text: g.name }), h('small', { text: `${fa(g.items.length)} مورد` })),
+      h('ul', { class: 'snapp-super__list' }, [...g.items].sort((a, b) => a.priceToman - b.priceToman).map(i => h('li', null,
+        h('button', { type: 'button', class: 'snapp-super__item', disabled: i.url ? null : 'true', onClick: () => i.url && onOpen?.(i.url) },
+          h('span', { class: 'snapp-super__name' }, h('b', { text: i.title }), (i.vendor || i.delivery) && h('small', { text: [i.vendor, i.delivery && `ارسال ${/\d/.test(i.delivery) && !/تومان/.test(i.delivery) ? tomanFa(Number(i.delivery.replace(/\D/g, ''))) : i.delivery}`].filter(Boolean).join(' · ') })),
+          h('span', { class: 'snapp-super__price' },
+            i.oldPriceToman && h('s', { text: tomanFa(i.oldPriceToman) }),
+            h('b', { text: tomanFa(i.priceToman) }),
+            i.discountPct ? h('span', { class: 'cm-badge', text: `${fa(i.discountPct)}٪` }) : null,
+            i.badge ? h('span', { class: 'cm-badge', text: i.badge }) : null,
+            i.ad ? h('span', { class: 'cm-badge', text: 'تبلیغ' }) : null)))))); }),
+    h('p', { class: 'fd-note', text: 'قیمت‌ها همان چیزی است که اسنپ همین الان برای موقعیت شما نشان داد؛ با زدن هر مورد، صفحهٔ همان سرویس باز می‌شود.' }));
 }

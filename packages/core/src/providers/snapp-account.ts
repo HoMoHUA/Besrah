@@ -161,3 +161,77 @@ export function parseNearby(body: any, at: { lat: number; lon: number }): Nearby
   return { services: services.sort((x, y) => x.nearestM - y.nearestM), cars: cars.slice(0, 40).map(({ m, ...c }: any) => c),
     area: gates.length && text(a?.name, 80) ? { name: text(a.name, 80), gates } : null };
 }
+
+// ── The person's own Snapp account beyond rides (verified 2026-12-07 with the owner's session) ──
+const intOf = (v: unknown) => { const n = num(typeof v === 'string' ? v.replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06f0)).replace(/[,٬\s]/g, '') : v); return Number.isFinite(n) ? Math.round(n) : null; };
+
+export interface SnappAccountSummary {
+  /** passenger rating as Snapp shows it (e.g. 4.7) and the badges («وقت‌شناس»…) */
+  rating: { score: number | null; badges: string[] } | null;
+  /** cancellation fees and other debt, in toman; banned when Snapp blocks new rides until it is paid */
+  debt: { toman: number; banned: boolean } | null;
+  /** discount codes and rewards the person has not opened yet */
+  vouchers: { count: number; discount: number; reward: number } | null;
+  /** Snapp Club points */
+  points: number | null;
+}
+/** GET api-base/v1/passenger/rating → data{rating:"4.7", badges[{title}]} */
+export function parseRating(body: any): SnappAccountSummary['rating'] {
+  const d = body?.data; if (!d) return null;
+  const score = num(d.rating);
+  const badges = Array.isArray(d.badges) ? d.badges.slice(0, 6).map((b: any) => text(b?.name ?? b?.title, 40)).filter(Boolean) : [];
+  return { score: Number.isFinite(score) && score >= 0 && score <= 5 ? Math.round(score * 10) / 10 : null, badges };
+}
+/** GET api-base/api/v1/passenger/totaldebt → data{total (rial), banned} */
+export function parseDebt(body: any): SnappAccountSummary['debt'] {
+  const d = body?.data; if (!d) return null;
+  const rial = intOf(d.total_v2?.numeric_price ?? d.total);
+  return rial === null ? null : { toman: Math.max(0, Math.round(rial / 10)), banned: d.banned === true };
+}
+/** GET api-base/v2/passenger/user/voucher/unseen → data{count, discount_count, reward_count} */
+export function parseVouchers(body: any): SnappAccountSummary['vouchers'] {
+  const d = body?.data; if (!d) return null;
+  const c = intOf(d.count); if (c === null) return null;
+  return { count: Math.max(0, c), discount: Math.max(0, intOf(d.discount_count) ?? 0), reward: Math.max(0, intOf(d.reward_count) ?? 0) };
+}
+/** GET api-loyalty/v1/user/point → data{point} */
+export const parsePoints = (body: any): number | null => { const p = intOf(body?.data?.point); return p === null || p < 0 ? null : p; };
+
+/** One past ride, with no names, addresses or driver: what the person paid between two points, and when. */
+export interface SnappPastRide { at: string; finished: boolean; service: string; priceToman: number | null; from: { lat: number; lon: number }; to: { lat: number; lon: number } }
+/** GET api-base/v2/passenger/ride/history?page=N → data.rides[{latest_ride_status (5 finished, 6 cancelled), final_price (rial), origin{lat,lng}, destination{lat,lng}, created_at, service_type{type}}] (15 a page) */
+export function parseHistory(body: any): SnappPastRide[] | null {
+  const rides = body?.data?.rides; if (!Array.isArray(rides)) return null;
+  const out: SnappPastRide[] = [];
+  for (const r of rides.slice(0, 30)) {
+    const fl = num(r?.origin?.lat), fo = num(r?.origin?.lng), tl = num(r?.destination?.lat), to = num(r?.destination?.lng);
+    const at = typeof r?.created_at === 'string' && !Number.isNaN(Date.parse(r.created_at)) ? new Date(r.created_at).toISOString() : null;
+    if (!at || !inIran(fl, fo) || !inIran(tl, to) || r?.is_delivery === true) continue;
+    const rial = intOf(r.final_price ?? r.price?.numeric_price);
+    out.push({ at, finished: r.latest_ride_status === 5, service: text(r?.service_type?.type, 6) || '1', priceToman: rial && rial > 0 ? Math.round(rial / 10) : null,
+      from: { lat: round5(fl), lon: round5(fo) }, to: { lat: round5(tl), lon: round5(to) } });
+  }
+  return out;
+}
+
+// ── One search across Snapp's services (Snappfood, SnappMarket, SnappShop, Snapp Pay) ──
+export interface SnappSuperItem { venture: string; ventureName: string; title: string; priceToman: number; oldPriceToman: number | null; discountPct: number;
+  vendor: string; ratings: number; delivery: string; badge: string; ad: boolean; url: string | null }
+const SUPER_HOSTS = /^(?:[a-z0-9-]+\.)*(?:snappfood\.ir|snapp\.market|snappshop\.ir|snapppay\.ir|snapp\.ir|snapp\.taxi)$/;
+const safeUrl = (u: unknown) => { try { const x = new URL(String(u)); return x.protocol === 'https:' && SUPER_HOSTS.test(x.hostname) ? x.toString().slice(0, 600) : null; } catch { return null; } };
+/** POST superapp/homepage/v1/search/ventures {location{lat,long}, keyword, query_id} → mixed{ventures_info[{venture_slug, venture_name}], search_items[…]}; prices in toman */
+export function parseSuperSearch(body: any): { ventures: Array<{ slug: string; name: string }>; items: SnappSuperItem[] } | null {
+  const m = body?.mixed ?? body?.data?.mixed; if (!m || !Array.isArray(m.search_items)) return null;
+  const ventures = (Array.isArray(m.ventures_info) ? m.ventures_info : []).slice(0, 10).map((v: any) => ({ slug: text(v?.venture_slug, 20), name: text(v?.venture_name, 30) })).filter((v: any) => v.slug && v.name);
+  const nameOf = new Map(ventures.map((v: any) => [v.slug, v.name]));
+  const items: SnappSuperItem[] = [];
+  for (const i of m.search_items.slice(0, 80)) {
+    const price = intOf(i?.price_after_discount ?? i?.price), old = intOf(i?.price), title = text(i?.title, 120), venture = text(i?.venture_slug, 20);
+    if (!title || !venture || price === null || price <= 0) continue;
+    const disc = intOf(i?.discount) ?? 0;
+    items.push({ venture, ventureName: (nameOf.get(venture) as string) ?? venture, title, priceToman: price, oldPriceToman: old !== null && old > price ? old : null,
+      discountPct: disc > 0 && disc < 100 ? disc : 0, vendor: text(i?.vendor_name, 80), ratings: Math.max(0, intOf(i?.number_of_rate) ?? 0),
+      delivery: text(i?.delivery_price, 30), badge: text(i?.badge_text, 30), ad: i?.is_ad === true, url: safeUrl(i?.referral_url) });
+  }
+  return { ventures, items };
+}

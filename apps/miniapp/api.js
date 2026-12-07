@@ -264,6 +264,16 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (data?.schemaVersion !== 1) throw new ApiError('server');
       return data;
     },
+    async snappAccountSummary(session, pages = 0, signal) {
+      const data = await post('api/snapp/account/summary', { session, pages }, signal);
+      if (data?.schemaVersion !== 1 || !data.summary || !Array.isArray(data.rides)) throw new ApiError('server');
+      return data;
+    },
+    async snappSuperSearch(session, q, at, signal) {
+      const data = await post('api/snapp/super-search', { session, q, at: { lat: at.lat, lon: at.lon } }, signal);
+      if (data?.schemaVersion !== 1 || !Array.isArray(data.items)) throw new ApiError('server');
+      return data;
+    },
     async snappNearby(session, at, signal) {
       const data = await post('api/snapp/nearby', { session, at: { lat: at.lat, lon: at.lon } }, signal);
       if (data?.schemaVersion !== 1 || (data.nearby !== null && !Array.isArray(data.nearby?.services))) throw new ApiError('server');

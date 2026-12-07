@@ -1548,3 +1548,36 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .snapp-near__list small { grid-column: 1 / -1; }
 .snapp-near__gates { display: grid; gap: 6px; }
 .snapp-price__surge { color: var(--danger, #b3261e); font-weight: 700; display: block; }
+
+/* The person's own Snapp account (Profile) */
+.snapp-acct { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.snapp-acct__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 12px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); }
+.snapp-acct__label { color: var(--muted, var(--ink)); font: 500 13px var(--font-sans); }
+.snapp-acct__row b { font: 700 14px var(--font-sans); }
+.snapp-acct__row small { grid-column: 1 / -1; color: var(--muted, var(--ink)); font: 500 12px var(--font-sans); line-height: 1.7; }
+.snapp-acct__row--warn { background: color-mix(in srgb, var(--danger, #b3261e) 9%, var(--surface-2)); }
+.snapp-acct__row--warn b { color: var(--danger, #b3261e); }
+.snapp-acct__wait { margin: 4px 0 0; }
+
+/* «معمولاً برای همین مسیر …» under the Snapp price */
+.snapp-usual { margin: 0 14px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); display: grid; gap: 2px; }
+.snapp-usual p { margin: 0; line-height: 1.8; }
+.snapp-usual__main { font: 500 14px var(--font-sans); }
+.snapp-usual__sub { color: var(--muted, var(--ink)); font: 500 12.5px var(--font-sans); }
+.snapp-usual--high { border-color: color-mix(in srgb, var(--danger, #b3261e) 40%, var(--line)); }
+
+/* «همهٔ اسنپ» in بسخرید: one search across Snappfood, SnappMarket, SnappShop and Snapp Pay */
+.snapp-super { display: grid; gap: 14px; }
+.snapp-super__group { display: grid; gap: 6px; }
+.snapp-super__title { margin: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font: 700 15px var(--font-sans); }
+.snapp-super__title small { color: var(--muted, var(--ink)); font: 500 12px var(--font-sans); }
+.snapp-super__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.snapp-super__item { inline-size: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: inherit; text-align: start; font: inherit; cursor: pointer; }
+.snapp-super__item:disabled { cursor: default; opacity: .8; }
+.snapp-super__item:active:not(:disabled) { background: var(--surface-2); }
+.snapp-super__name { display: grid; gap: 2px; min-inline-size: 0; }
+.snapp-super__name b { font: 600 14px var(--font-sans); line-height: 1.6; overflow-wrap: anywhere; }
+.snapp-super__name small { color: var(--muted, var(--ink)); font: 500 12px var(--font-sans); }
+.snapp-super__price { display: grid; justify-items: end; gap: 2px; white-space: nowrap; }
+.snapp-super__price b { font: 700 14px var(--font-sans); }
+.snapp-super__price s { color: var(--muted, var(--ink)); font: 500 11.5px var(--font-sans); }

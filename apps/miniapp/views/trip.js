@@ -11,7 +11,8 @@ import { createMapPicker } from '../ui/map-picker.js';
 import { placeRow, placeLabel } from '../ui/places.js';
 import { decodePolyline, followState } from '../ui/polyline.js';
 import { navModel, navState, distanceText, headingOf } from '../ui/nav.js';
-import { snappPriceBlock, snappNearbyBlock, snappSearchPart, createSnappRequest } from '../ui/snapp-link.js';
+import { snappPriceBlock, snappNearbyBlock, snappSearchPart, snappUsualBlock, createSnappRequest } from '../ui/snapp-link.js';
+import { usualPrice } from '../snapp-insights.js';
 import { cheapestSnapp } from '../snapp-search.js';
 import { animateList, registerBottomSheet } from '../ui/libs.js';
 
@@ -132,7 +133,7 @@ function legRow(leg) {
 }
 
 export function createTripView(ctx) {
-  const { actions, api, store, sheet } = ctx;
+  const { actions, api, store, sheet, snappInsights } = ctx;
   const S = { step: 'from', gps: true, from: null, to: null, time: '', result: null, status: 'idle', locating: 'idle', pick: { from: { q: '', status: 'idle', places: [] }, to: { q: '', status: 'idle', places: [] } } };
   let timers = { from: 0, to: 0 }, controllers = { from: null, to: null }, tripController = null;
   const el = h('div', { class: 'view view--trip', dataset: { view: 'trip' } });
@@ -366,8 +367,17 @@ export function createTripView(ctx) {
       S.snappNearby = data.nearby; map.redraw?.(); drawOut();
     } catch { /* the price stands without the cars */ }
   }
+  // What the person paid before for about the same trip (their own Snapp history, classic service), next to today's price.
+  async function loadUsual(from, to, mine) {
+    if (!snappInsights) return;
+    try {
+      const c = await snappInsights.load();
+      if (mine !== snappController || !c) return;
+      S.snappUsual = usualPrice(c.rides, from, to, { service: '1' }); if (S.snappUsual) drawOut();
+    } catch { /* the price stands without it */ }
+  }
   async function snappPrice(from, to) {
-    S.snapp = null; S.snappSearch = null; S.snappNearby = null; S.snappTrip = { from, to };
+    S.snapp = null; S.snappSearch = null; S.snappNearby = null; S.snappUsual = null; S.snappTrip = { from, to };
     if (typeof api.snappPrice !== 'function') return;
     snappController?.abort?.(); snappController = typeof AbortController === 'function' ? new AbortController() : null; const mine = snappController;
     const session = store?.snappSession?.() ?? null;
@@ -377,6 +387,7 @@ export function createTripView(ctx) {
       if (data.session) store.setSnappSession(data.session);
       S.snapp = { data };
       loadNearby(from, session, mine);
+      loadUsual(from, to, mine);
     } catch (error) {
       if (mine !== snappController || error?.kind === 'aborted') return;
       if (session && error?.status === 401) { store.setSnappSession(null); S.snapp = { note: 'اتصال حساب اسنپ منقضی شد؛ در پروفایل دوباره وارد شوید.' }; }
@@ -499,6 +510,7 @@ export function createTripView(ctx) {
       alternativesBlock(r),
       questionBlock(r.decision),
       S.snapp?.data ? snappPriceBlock(S.snapp.data, { faTime: t => new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }), search: S.snappSearch ?? { status: 'idle' }, onFind: typeof api.snappCandidates === 'function' ? findCheapest : null, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null, onShow: showBest }) : S.snapp?.note ? h('p', { class: 'fd-note', role: 'status', text: S.snapp.note }) : null,
+      S.snappUsual ? snappUsualBlock(S.snappUsual, S.snapp?.data?.services?.find(s => s.id === 1 && s.enabled)?.priceToman ?? null) : null,
       S.snappNearby ? snappNearbyBlock(S.snappNearby, { onGate: g => choose('from', { lat: g.lat, lon: g.lon, name: g.name, precision: 'poi' }) }) : null,
       r.decision?.notes?.length ? h('ul', { class: 'fd-notes' }, r.decision.notes.map(t => h('li', { text: t }))) : null,
       h('ul', { class: 'fd-notes' }, [...(r.disclaimers ?? []), r.routing?.trafficLabel].filter(Boolean).map(t => h('li', { text: t })))));

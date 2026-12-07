@@ -33,6 +33,7 @@ import { createSavedView } from './views/saved.js';
 import { isLive } from './services.js';
 import { askRoute } from './ask.js';
 import { withDeviceSnapp } from './snapp-device.js';
+import { createSnappInsights } from './snapp-insights.js';
 import { createSnappPay } from './snapppay.js';
 import { isSupported, lineLabel } from './format.js';
 
@@ -304,7 +305,10 @@ const actions = {
 
 // Personal Snapp Pay. Login, refresh and barcode issuance use the Besrah server.
 const snappPay = typeof api.snappPayLogin === 'function' ? createSnappPay({ api, store }) : null;
-const ctx = { state, store, serviceStore, actions, api, sheet, snappPay };
+// The person's own Snapp account (rating, debt, discount codes, past rides): memory only, shared by Profile, trip and بسخرید.
+const snappInsights = createSnappInsights({ api, store });
+store.subscribe?.(key => { if (key === 'snapp' && !store.snappSession?.()) snappInsights.clear(); });
+const ctx = { state, store, serviceStore, actions, api, sheet, snappPay, snappInsights };
 views.home = createHomeView(ctx);
 views.metro = createMetroView(ctx);
 views.bus = createBusView(ctx);

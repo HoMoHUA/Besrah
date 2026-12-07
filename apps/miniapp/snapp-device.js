@@ -225,6 +225,68 @@ export function parseNearby(body, at) {
   return { services: services.sort((x, y) => x.nearestM - y.nearestM), cars: cars.slice(0, 40).map(({ m, ...c }) => c),
     area: gates.length && acText(a?.name, 80) ? { name: acText(a.name, 80), gates } : null };
 }
+/* Same as the account parsers in snapp-account.ts (rating, debt, vouchers, points, history, super-app search). */
+const intOf = v => { const n = acNum(typeof v === 'string' ? v.replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06f0)).replace(/[,٬\s]/g, '') : v); return Number.isFinite(n) ? Math.round(n) : null; };
+
+/** GET api-base/v1/passenger/rating → data{rating:"4.7", badges[{title}]} */
+export function parseRating(body) {
+  const d = body?.data; if (!d) return null;
+  const score = acNum(d.rating);
+  const badges = Array.isArray(d.badges) ? d.badges.slice(0, 6).map((b) => acText(b?.name ?? b?.title, 40)).filter(Boolean) : [];
+  return { score: Number.isFinite(score) && score >= 0 && score <= 5 ? Math.round(score * 10) / 10 : null, badges };
+}
+/** GET api-base/api/v1/passenger/totaldebt → data{total (rial), banned} */
+export function parseDebt(body) {
+  const d = body?.data; if (!d) return null;
+  const rial = intOf(d.total_v2?.numeric_price ?? d.total);
+  return rial === null ? null : { toman: Math.max(0, Math.round(rial / 10)), banned: d.banned === true };
+}
+/** GET api-base/v2/passenger/user/voucher/unseen → data{count, discount_count, reward_count} */
+export function parseVouchers(body) {
+  const d = body?.data; if (!d) return null;
+  const c = intOf(d.count); if (c === null) return null;
+  return { count: Math.max(0, c), discount: Math.max(0, intOf(d.discount_count) ?? 0), reward: Math.max(0, intOf(d.reward_count) ?? 0) };
+}
+/** GET api-loyalty/v1/user/point → data{point} */
+export const parsePoints = body => { const p = intOf(body?.data?.point); return p === null || p < 0 ? null : p; };
+
+/** GET api-base/v2/passenger/ride/history?page=N → past rides without names, addresses or drivers (status 5 finished, 6 cancelled; price in rial). */
+export function parseHistory(body) {
+  const rides = body?.data?.rides; if (!Array.isArray(rides)) return null;
+  const out = [];
+  for (const r of rides.slice(0, 30)) {
+    const fl = acNum(r?.origin?.lat), fo = acNum(r?.origin?.lng), tl = acNum(r?.destination?.lat), to = acNum(r?.destination?.lng);
+    const at = typeof r?.created_at === 'string' && !Number.isNaN(Date.parse(r.created_at)) ? new Date(r.created_at).toISOString() : null;
+    if (!at || !acIran(fl, fo) || !acIran(tl, to) || r?.is_delivery === true) continue;
+    const rial = intOf(r.final_price ?? r.price?.numeric_price);
+    out.push({ at, finished: r.latest_ride_status === 5, service: acText(r?.service_type?.type, 6) || '1', priceToman: rial && rial > 0 ? Math.round(rial / 10) : null,
+      from: { lat: r5(fl), lon: r5(fo) }, to: { lat: r5(tl), lon: r5(to) } });
+  }
+  return out;
+}
+const SUPER_HOSTS = /^(?:[a-z0-9-]+\.)*(?:snappfood\.ir|snapp\.market|snappshop\.ir|snapppay\.ir|snapp\.ir|snapp\.taxi)$/;
+const safeUrl = u => { try { const x = new URL(String(u)); return x.protocol === 'https:' && SUPER_HOSTS.test(x.hostname) ? x.toString().slice(0, 600) : null; } catch { return null; } };
+/** POST superapp/homepage/v1/search/ventures → one search across Snappfood, SnappMarket, SnappShop and Snapp Pay (prices in toman). */
+export function parseSuperSearch(body) {
+  const m = body?.mixed ?? body?.data?.mixed; if (!m || !Array.isArray(m.search_items)) return null;
+  const ventures = (Array.isArray(m.ventures_info) ? m.ventures_info : []).slice(0, 10).map(v => ({ slug: acText(v?.venture_slug, 20), name: acText(v?.venture_name, 30) })).filter(v => v.slug && v.name);
+  const nameOf = new Map(ventures.map(v => [v.slug, v.name]));
+  const items = [];
+  for (const i of m.search_items.slice(0, 80)) {
+    const price = intOf(i?.price_after_discount ?? i?.price), old = intOf(i?.price), title = acText(i?.title, 120), venture = acText(i?.venture_slug, 20);
+    if (!title || !venture || price === null || price <= 0) continue;
+    const disc = intOf(i?.discount) ?? 0;
+    items.push({ venture, ventureName: nameOf.get(venture) ?? venture, title, priceToman: price, oldPriceToman: old !== null && old > price ? old : null,
+      discountPct: disc > 0 && disc < 100 ? disc : 0, vendor: acText(i?.vendor_name, 80), ratings: Math.max(0, intOf(i?.number_of_rate) ?? 0),
+      delivery: acText(i?.delivery_price, 30), badge: acText(i?.badge_text, 30), ad: i?.is_ad === true, url: safeUrl(i?.referral_url) });
+  }
+  return { ventures, items };
+}
+
+/** One past ride, with no names, addresses or driver: what the person paid between two points, and when. */
+
+// ── One search across Snapp's services (Snappfood, SnappMarket, SnappShop, Snapp Pay) ──
+
 const RIDE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
@@ -235,6 +297,7 @@ export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
   // Bridge 5 reads Snapp's map search, saved places, the cancel heads-up and the driver's rating from the phone.
   const canReadAccount = (native.version?.() ?? 0) >= 5;
   const canNearby = (native.version?.() ?? 0) >= 6;   // 6: Snapp's pickup pin (cars around, boarding gates)
+  const canInsights = (native.version?.() ?? 0) >= 7; // 7: rating, debt, vouchers, points, ride history, super-app search
   async function accountGet(key, session, extra = '', body = null) {
     if (!session?.access) throw fail('unauthenticated', 'unauthorized', 401);
     const r = await nativeSnapp(native, key, body, session.access, extra);
@@ -344,6 +407,29 @@ export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
       if (r.status === 404 || r.status === 204) return { schemaVersion: 1, location: null };
       if (r.status < 200 || r.status >= 300) throw fail('server', 'unavailable', r.status);
       return { schemaVersion: 1, location: parseDriverLocation(r.body) };
+    },
+    async snappAccountSummary(session, pages = 0, signal) {
+      if (!canInsights) return api.snappAccountSummary(session, pages, signal);
+      if (!session?.access) throw fail('server', 'unavailable');
+      const get = async (key, parse, extra = '') => {
+        const r = await nativeSnapp(native, key, null, session.access, extra);
+        if (r.status === 401 || r.status === 403) throw fail('unauthenticated', 'unauthorized', r.status);
+        return r.status >= 200 && r.status < 300 ? parse(r.body) : null;
+      };
+      const [rating, debt, vouchers, points] = await Promise.all([get('rating', parseRating), get('debt', parseDebt), get('vouchers', parseVouchers), get('points', parsePoints)]);
+      const n = Math.max(0, Math.min(4, Number(pages) || 0)), hist = [];
+      for (let i = 1; i <= n; i++) hist.push(...((await get('history', parseHistory, String(i))) ?? []));
+      return { schemaVersion: 1, summary: { rating, debt, vouchers, points }, rides: hist };
+    },
+    async snappSuperSearch(session, q, at, signal) {
+      if (!canInsights) return api.snappSuperSearch(session, q, at, signal);
+      if (!session?.access || !Number.isFinite(at?.lat) || !Number.isFinite(at?.lon)) throw fail('server', 'unavailable');
+      const id = uuid();
+      const r = await nativeSnapp(native, 'super-search', { location: { lat: at.lat, long: at.lon }, keyword: String(q).slice(0, 60), query_id: id }, session.access);
+      if (r.status === 401 || r.status === 403) throw fail('unauthenticated', 'unauthorized', r.status);
+      const parsed = r.status >= 200 && r.status < 300 ? parseSuperSearch(r.body) : null;
+      if (!parsed) throw fail('server', 'unavailable', r.status);
+      return { schemaVersion: 1, ...parsed };
     },
     async snappNearby(session, at, signal) {
       if (!canNearby) return api.snappNearby(session, at, signal);

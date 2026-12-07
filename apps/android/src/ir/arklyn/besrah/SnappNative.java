@@ -60,6 +60,16 @@ final class SnappNative {
                 return LOCATIONS + "/v4/passenger/ride/" + extra + "/driver-location";
             // POST: Snapp's pickup pin, the cars around a point and a gated area's boarding gates
             case "nearby": return LOCATIONS + "/v1/passenger/pin/service";
+            // GET: the person's own account (rating, debt, unseen discount codes, club points) and ride history (`extra` = page)
+            case "rating": return API + "/api-base/v1/passenger/rating";
+            case "debt": return API + "/api-base/api/v1/passenger/totaldebt";
+            case "vouchers": return API + "/api-base/v2/passenger/user/voucher/unseen";
+            case "points": return API + "/api-loyalty/v1/user/point";
+            case "history":
+                if (extra == null || !extra.matches("[1-9][0-9]?")) return null;
+                return API + "/api-base/v2/passenger/ride/history?page=" + extra;
+            // POST: one search across Snapp's services (food, supermarket, SnappShop, Snapp Pay) near a point
+            case "super-search": return API + "/superapp/homepage/v1/search/ventures";
             case "otp": return OAUTH + "/v3/mutotp";
             case "verify": return OAUTH + "/v3/mutotp/auth";
             case "refresh": return OAUTH + "/v2/auth";
@@ -124,7 +134,7 @@ final class SnappNative {
 
     private static boolean isGet(String key) {
         switch (key) {
-            case "captcha": case "ride-status": case "ride-events": case "map-search": case "saved-places": case "ride-headsup": case "ride-driver": case "ride-driver-location": return true;
+            case "captcha": case "ride-status": case "ride-events": case "map-search": case "saved-places": case "ride-headsup": case "ride-driver": case "ride-driver-location": case "rating": case "debt": case "vouchers": case "points": case "history": return true;
             default: return false;
         }
     }
