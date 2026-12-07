@@ -17,6 +17,8 @@ import { $, h, icon, reducedMotion } from './ui/dom.js';
 import { bridgeHaptics, init, lensTabs, morph, setToastHost, toast } from './ui/hm7.js';
 import { createAboutView } from './views/about.js';
 import { createProfileView } from './views/profile.js';
+import { createPlacesView } from './views/places.js';
+import { showRoutinePrompt } from './ui/routine.js';
 import { createFavouritesView } from './views/favourites.js';
 import { createHomeView } from './views/home.js';
 import { createServicesView, roadmapList } from './views/services.js';
@@ -34,7 +36,7 @@ import { withDeviceSnapp } from './snapp-device.js';
 import { createSnappPay } from './snapppay.js';
 import { isSupported, lineLabel } from './format.js';
 
-const TITLES = { home: 'خانه', metro: 'بسراه', bus: 'اتوبوس', food: 'بسفود', trip: 'نقشه و مسیر', shop: 'بسپی', saved: 'ذخیره ها', services: 'سرویس ها', favourites: 'ایستگاه های من', settings: 'تنظیمات', profile: 'پروفایل', about: 'درباره' };
+const TITLES = { home: 'خانه', metro: 'بسراه', bus: 'اتوبوس', food: 'بسفود', trip: 'نقشه و مسیر', shop: 'بسپی', saved: 'ذخیره ها', services: 'سرویس ها', favourites: 'ایستگاه های من', settings: 'تنظیمات', profile: 'پروفایل', places: 'آدرس‌ها و برنامهٔ هفتگی', about: 'درباره' };
 const navigation = createNavigation();
 try { history.replaceState({ besrahRoute: 'home', besrahIndex: 0 }, ''); } catch { /* embedded browser */ }
 
@@ -315,6 +317,7 @@ views.services = createServicesView(ctx);
 views.favourites = createFavouritesView(ctx);
 views.about = createAboutView(ctx);
 views.profile = createProfileView(ctx);
+views.places = createPlacesView(ctx);
 // Besrah is one service with two tabs; both views get the same switcher under their header.
 for (const id of ['metro']) {
   views[id].el.querySelector('.metro-head')?.after(segmented({ tabs: TRANSPORT_TABS, active: id, label: 'بخش های بسراه', onSelect: tab => actions.swap(tab) }));
@@ -363,3 +366,9 @@ bridgeHaptics(tg);
 tg.setBack(null);
 window.addEventListener('pageshow', () => syncTelegramColors());
 loadStations();
+// The weekly routine's one question («ناهار امروز را با خودتان آورده‌اید؟»), shortly after the app opens and when the person
+// comes back to it later in the day. Answered or dismissed, it does not come back for that meal today.
+let routineAsk = null;
+const askRoutine = () => { if (!routineAsk?.el?.isConnected && !document.hidden) routineAsk = showRoutinePrompt({ store, actions }); };
+setTimeout(askRoutine, 1200);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(askRoutine, 600); });

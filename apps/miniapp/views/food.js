@@ -2,6 +2,7 @@
 // Location is only ever read after an explicit tap, rounded to ~100 m and sent only to this app's own server to sort one search.
 import { openVendorApp } from '../ui/app-link.js';
 import { h, backButton, backLink } from '../ui/dom.js';
+import { placeRow } from '../ui/places.js';
 import { canOpenLocationSettings, locationAdvice, normalize, openLocationSettings, resolveUserCoords } from '../logic.js';
 import { fa } from '../format.js';
 
@@ -104,9 +105,17 @@ export function createFoodView(ctx) {
     S.nearState = 'locating'; draw();
     try {
       const c = await resolveUserCoords(globalThis.window?.Telegram?.WebApp);
-      S.near = { lat: c.latitude, lon: c.longitude }; S.nearState = 'ok'; S.sort = S.sort === 'relevance' && !S.q.trim() ? 'distance' : S.sort;
+      S.near = { lat: c.latitude, lon: c.longitude }; S.nearState = 'ok'; S.place = null; S.sort = S.sort === 'relevance' && !S.q.trim() ? 'distance' : S.sort;
     } catch (error) { S.near = null; S.nearState = ['denied', 'timeout'].includes(error?.kind) ? error.kind : 'unavailable'; if (S.nearState === 'denied') S.denials = (S.denials ?? 0) + 1; if (S.sort === 'distance') S.sort = 'relevance'; }
     run(true);
+  }
+
+  // A saved address (خانه، محل کار…) as «where I am»: no position is read; its point sorts this one search.
+  function usePlace(p, { rerun = true } = {}) {
+    S.place = { id: p.id ?? null, title: p.title };
+    S.near = { lat: p.lat, lon: p.lon }; S.nearState = 'ok';
+    if (S.sort === 'relevance' && !S.q.trim()) S.sort = 'distance';
+    if (rerun) run(true);
   }
 
   async function openVendor(id) {
@@ -128,38 +137,26 @@ export function createFoodView(ctx) {
     return h('button', { type: 'button', class: ['cm-chip', 'fd-chip', extra], 'aria-pressed': String(pressed), onClick }, label);
   }
 
+  // The weekly routine lives on its own page (آدرس‌ها و برنامهٔ هفتگی): places, days, meals and preferred dishes. Here only
+  // a door to it, with what is planned for today when there is something.
   function weeklyPlan() {
-    if (!store?.mealPlan || !store?.setMealPlanEntry) return null;
-    const entries = store.mealPlan();
-    return h('section', { class:'cm-card fd-week-plan', 'aria-label':'برنامه هفتگی غذا' },
-      h('button', {type:'button',class:['cm-btn','cm-btn--ghost','cm-btn--sm'],
-        'aria-expanded':String(S.planOpen),onClick:()=>{S.planOpen=!S.planOpen;draw();}},
-        S.planOpen ? 'بستن برنامهٔ هفتگی من' : 'برنامهٔ هفتگی من'),
-      S.planOpen ? h('div', {class:'fd-week-plan__body'},
-        h('p', {class:'fd-note',text:'این فقط برنامهٔ انتخاب دسته غذاست، نه سفارش یا اشتراک خودکار. خودتان روز و وعده را انتخاب می‌کنید؛ هیچ موقعیت یا تاریخچه‌ای ثبت نمی‌شود.'}),
-        h('div', {class:'fd-row',role:'group','aria-label':'روز هفته'},
-          WEEK_DAYS.map((name,day)=>chip(name,S.planDay===day,()=>{S.planDay=day;draw();}))),
-        h('div', {class:'fd-row',role:'group','aria-label':'وعده'},
-          MEALS.map(([id,label])=>chip(label,S.planSlot===id,()=>{S.planSlot=id;draw();}))),
-        h('div', {class:'fd-row',role:'group','aria-label':'نوع غذا برای وعده'},
-          PLAN_VERTICALS.map(([id,label])=>chip(label,S.planVertical===id,()=>{S.planVertical=id;draw();}))),
-        h('button', {type:'button',class:'cm-btn',onClick:()=>{
-          store.setMealPlanEntry({day:S.planDay,slot:S.planSlot,vertical:S.planVertical});draw();
-        }}, 'ثبت انتخاب در برنامه'),
-        entries.length ? h('ul', {class:'fd-notes'},
-          entries.map(entry=>h('li', {class:'fd-week-plan__entry'},
-            h('span',{text:`${WEEK_DAYS[entry.day]} · ${MEALS.find(m=>m[0]===entry.slot)?.[1] ?? 'وعده'} · ${PLAN_VERTICALS.find(v=>v[0]===entry.vertical)?.[1] ?? 'دسته'}`}),
-            h('button', {type:'button',class:['cm-btn','cm-btn--sm'],onClick:()=>{
-              S.q='';input.value='';S.vertical=entry.vertical;S.fromVerticalProfile=false;S.planOpen=false;run(true);
-            }},'جست‌وجوی گزینه‌ها'),
-            h('button', {type:'button',class:['cm-btn','cm-btn--ghost','cm-btn--sm'],
-              onClick:()=>{store.removeMealPlanEntry(entry.day,entry.slot);draw();}},'حذف')
-          ))) : h('p', {class:'fd-note',text:'هنوز وعده‌ای برای هفته انتخاب نشده است.'})
-      ) : null);
+    if (typeof store?.routine !== 'function') return null;
+    const r = store.routine(), places = store.places?.() ?? [], day = (new Date().getDay() + 1) % 7;
+    const today = r.blocks.filter(b => b.days.includes(day)).map(b => {
+      const p = places.find(x => x.id === b.placeId);
+      return p ? `${b.meals.map(m => ({ breakfast: 'صبحانه', lunch: 'ناهار', dinner: 'شام' })[m]).join(' و ')} در «${p.title}»` : null;
+    }).filter(Boolean);
+    return h('section', { class: 'cm-card fd-week-plan', 'aria-label': 'برنامهٔ هفتگی غذا' },
+      h('p', { class: 'fd-note', text: today.length ? `امروز: ${today.join('؛ ')}` : r.blocks.length ? 'امروز در برنامهٔ هفتگی شما وعده‌ای نیست.' : 'بگویید کدام روزها کجا هستید و چه غذاهایی را ترجیح می‌دهید تا بسراه سر وقت بپرسد.' }),
+      h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => actions.go('places') }, 'برنامهٔ هفتگی من'));
   }
 
   function controls() {
     return h('div', { class: 'fd-controls' },
+      placeRow({ store, current: S.place?.id ?? (S.near && S.nearState === 'ok' ? 'gps' : null), onPlace: p => usePlace(p), onGps: locate, gpsLabel: S.near && !S.place ? 'به روزرسانی موقعیت من' : 'نزدیک من',
+        busy: S.nearState === 'locating', onManage: typeof store?.places === 'function' ? () => actions.go('places') : null, label: 'غذا برای کجا؟' }),
+      S.alts?.length > 1 ? h('div', { class: 'fd-row', role: 'group', 'aria-label': 'ترجیح‌های شما' },
+        S.alts.map(a => chip(a, S.q.trim() === a, () => { S.q = a; input.value = a; S.view = 'items'; run(true); }))) : null,
       h('div', { class: 'fd-row fd-verticals', role: 'group', 'aria-label': 'نوع فروشگاه' },
         VERTICALS.map(([id, label]) => chip(label, S.vertical === id, () => {
           S.vertical = id; S.fromVerticalProfile = false; run(true);
@@ -174,13 +171,12 @@ export function createFoodView(ctx) {
         chip('غذاها، ارزان‌ترین اول', S.view === 'items', () => { S.view = 'items'; if (S.sort === 'relevance' || S.sort === 'rating') S.sort = 'price'; run(true); }),
         chip('فروشگاه‌ها', S.view === 'vendors', () => { S.view = 'vendors'; run(true); })) : null,
       h('div', { class: 'fd-row', role: 'group', 'aria-label': 'مرتب سازی' },
-        SORTS.filter(([k]) => (k !== 'distance' || S.near) && (!itemView() || k === 'price' || k === 'distance')).map(([k, label]) => chip(label, sortNow() === k, () => { S.sort = k; run(true); })),
-        h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm', 'fd-locate'], disabled: S.nearState === 'locating' ? 'true' : null, onClick: locate },
-          S.nearState === 'locating' ? 'در حال دریافت موقعیت…' : S.near ? 'به روزرسانی موقعیت من' : 'نزدیک من')),
+        SORTS.filter(([k]) => (k !== 'distance' || S.near) && (!itemView() || k === 'price' || k === 'distance')).map(([k, label]) => chip(label, sortNow() === k, () => { S.sort = k; run(true); }))),
       ['denied', 'timeout', 'unavailable'].includes(S.nearState) ? h('p', { class: 'fd-note', role: 'status', text: `${locationAdvice(S.nearState, { repeated: (S.denials ?? 0) > 1, inTelegram: Boolean(globalThis.window?.Telegram?.WebApp?.initData) })} جست وجو بدون فاصله ادامه دارد.` }) : null,
       S.nearState === 'denied' && (S.denials ?? 0) > 1 && canOpenLocationSettings(globalThis.window?.Telegram?.WebApp)
         ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => openLocationSettings(globalThis.window?.Telegram?.WebApp) }, 'باز کردن تنظیمات موقعیت') : null,
-      S.nearState === 'ok' ? h('p', { class: 'fd-note', text: 'موقعیت شما فقط برای مرتب سازی همین جست وجو به سرور بسراه فرستاده می شود (با دقت حدود ۱۰۰ متر) و ذخیره نمی شود.' }) : null,
+      S.nearState === 'ok' && S.place ? h('p', { class: 'fd-note', text: `فاصله‌ها از «${S.place.title}» حساب می‌شود؛ این آدرس فقط روی همین گوشی ذخیره است.` }) : null,
+      S.nearState === 'ok' && !S.place ? h('p', { class: 'fd-note', text: 'موقعیت شما فقط برای مرتب سازی همین جست وجو به سرور بسراه فرستاده می شود (با دقت حدود ۱۰۰ متر) و ذخیره نمی شود.' }) : null,
       h('div', { class: 'fd-quick', role: 'group', 'aria-label': 'پیشنهاد جست وجو' }, QUICK.map(q => h('button', { type: 'button', class: 'fd-quick__item', onClick: () => { S.q = q; input.value = q; if (S.fromVerticalProfile) { S.vertical = 'all'; S.fromVerticalProfile = false; } run(true); } }, q))),
       weeklyPlan());
   }
@@ -346,8 +342,19 @@ export function createFoodView(ctx) {
         }
         changed = true;
       }
+      // From the weekly routine's question: the saved place, the person's preferred dishes for that meal, cheapest first.
+      if (options?.place && Number.isFinite(options.place.lat) && Number.isFinite(options.place.lon)) { usePlace(options.place, { rerun: false }); changed = true; }
+      if (options?.view === 'items' || options?.view === 'vendors') { S.view = options.view; changed = true; }
+      if (Number.isInteger(options?.budget)) { S.budget = options.budget; S.fromProfile = false; changed = true; }
+      if (Array.isArray(options?.alternatives)) S.alts = options.alternatives.filter(x => typeof x === 'string' && x.trim()).slice(0, 6);
+      // A saved address picked earlier in any section is where food is looked for (no position is read for it).
+      if (!S.near && !options?.place && typeof store?.activePlace === 'function') {
+        const p = store.place?.(store.activePlace());
+        if (p) { usePlace(p, { rerun: false }); changed = true; }
+      }
       if (options?.near && S.nearState !== 'locating') { locate(); return; }
       if (changed) run(true);
+      else draw();   // places or the routine may have changed on another page
     },
     onHide() { controller?.abort(); clearTimeout(timer); },
   };

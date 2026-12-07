@@ -18,23 +18,17 @@ test('weekly categories require an explicit action and never save GPS or inferre
   assert.doesNotMatch(JSON.stringify([...mem._m.values()]),/\blat\b|\blon\b|latitude|history|orderId/);
   store.clearMealPlan();assert.deepEqual(createStore(mem).mealPlan(),[]);
 });
-test('weekly meal plan leads to a category search, NOT an automatic checkout',async t=>{
+test('Besfood shows today\'s routine and opens the weekly routine page, never an automatic order',async t=>{
   installFoodDom(t);
-  const store=createStore(storage()),requests=[];
-  const api={foodSearch:async params=>{
-    requests.push(params);
-    return {vendors:[],total:0,offset:0,limit:10,notes:[],snapshot:{capturedTo:null,stale:true}};
-  }};
-  const view=createFoodView({api,store,actions:{go(){}}});
+  const store=createStore(storage()),went=[];
+  const api={foodSearch:async()=>({vendors:[],total:0,offset:0,limit:10,notes:[],snapshot:{capturedTo:null,stale:true}})};
+  const view=createFoodView({api,store,actions:{go:(v,o)=>went.push([v,o])}});
   view.onShow();await flushView();
+  assert.match(view.el.textContent,/بگویید کدام روزها کجا هستید/);
   await button(view.el,'برنامهٔ هفتگی من').dispatch('click');
-  assert.match(view.el.textContent,/نه سفارش یا اشتراک خودکار/);
-  await button(view.el,'مواد اولیه').dispatch('click');
-  await button(view.el,'ثبت انتخاب در برنامه').dispatch('click');
-  assert.deepEqual(store.mealPlan(),[{day:0,slot:'lunch',vertical:'grocery'}]);
-  await button(view.el,'جست‌وجوی گزینه‌ها').dispatch('click');await flushView();
-  assert.equal(requests.at(-1).vertical,'grocery');
-  await button(view.el,'برنامهٔ هفتگی من').dispatch('click');
-  await button(view.el,'حذف').dispatch('click');
-  assert.deepEqual(store.mealPlan(),[]);
+  assert.deepEqual(went.at(-1),['places',undefined]);
+  const place=store.savePlace({kind:'work',title:'شرکت',lat:36.31,lon:59.55});
+  store.setRoutine({blocks:[{placeId:place.id,days:[0,1,2,3,4,5,6],meals:['lunch']}]});
+  view.onShow();await flushView();
+  assert.match(view.el.textContent,/امروز: ناهار در «شرکت»/);
 });

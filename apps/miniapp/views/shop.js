@@ -2,6 +2,7 @@
 // Prices are what the page declared at the observation time; never live, never "cheapest on the market". Stock, shipping and
 // warranty/colour differences stay unknown, and a seller with several different prices is shown unresolved instead of guessed.
 import { h, backButton, backLink } from '../ui/dom.js';
+import { placeRow } from '../ui/places.js';
 import { fa } from '../format.js';
 import { createSnappPayBarcode, createSnappPayLinkCard, snappPayAccountBlock, snappPayErrorText } from '../ui/snapppay-link.js';
 import { productCard as spayProductCard, storeChip, branchCard } from '../ui/snapppay-cards.js';
@@ -112,7 +113,7 @@ export function createShopView(ctx) {
   async function locateAndRunNear() {
     if (!globalThis.navigator?.geolocation) { S.near = { ...S.near, status: 'error', message: 'این دستگاه موقعیت را نمی‌دهد.' }; draw(); return; }
     S.near = { ...S.near, status: 'locating', message: '' }; draw();
-    navigator.geolocation.getCurrentPosition(p => { S.near.at = { lat: Math.round(p.coords.latitude * 1e5) / 1e5, lon: Math.round(p.coords.longitude * 1e5) / 1e5 }; runNear(); },
+    navigator.geolocation.getCurrentPosition(p => { S.near.place = null; S.near.at = { lat: Math.round(p.coords.latitude * 1e5) / 1e5, lon: Math.round(p.coords.longitude * 1e5) / 1e5 }; runNear(); },
       () => { S.near = { ...S.near, status: 'error', message: 'موقعیت خوانده نشد؛ اجازهٔ موقعیت را بدهید و دوباره بزنید.' }; draw(); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
   }
   async function runNear() {
@@ -260,9 +261,15 @@ export function createShopView(ctx) {
   // «مسیر» opens the trip planner with the branch as destination (the planner covers Mashhad today).
   const canRoute = w => w.lat >= 35.9 && w.lat <= 36.7 && w.lon >= 59.0 && w.lon <= 60.2;
   const onRoute = (w, b) => actions.go?.('trip', { to: { lat: w.lat, lon: w.lon, name: [b.name, w.branch].filter(Boolean).join('، ').slice(0, 80) } });
-  function nearResults() {
+  // A saved address (خانه، محل کار…) instead of the phone's position: nothing is read, the shops are found around it.
+  function usePlace(p) { S.near = { ...S.near, at: { lat: p.lat, lon: p.lon }, place: { id: p.id, title: p.title } }; runNear(); }
+  function nearResults() { const out = nearInner(); const row = nearPlaceRow(); return row ? h('div', null, row, out) : out; }
+  let nearPlaceRow = () => null;
+  function nearInner() {
     if (!linked()) return linkPrompt();
+    if (!S.near.at && typeof store?.place === 'function') { const p = store.place(store.activePlace?.()); if (p) S.near = { ...S.near, at: { lat: p.lat, lon: p.lon }, place: { id: p.id, title: p.title } }; }
     const n = S.near;
+    nearPlaceRow = () => (typeof store?.places === 'function' && store.places().length ? placeRow({ store, current: n.place?.id ?? (n.at ? 'gps' : null), onPlace: usePlace, onManage: () => actions.go('places'), label: 'فروشگاه‌های نزدیک کجا؟' }) : null);
     const locate = h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: 'cm-btn', disabled: n.status === 'locating' || n.status === 'loading' ? 'true' : null, onClick: locateAndRunNear }, n.at ? 'به‌روزرسانی موقعیت' : 'فروشگاه‌های حضوری نزدیک من'));
     if (n.status === 'locating') return h('div', null, locate, h('p', { class: 'tp-status', role: 'status', text: 'در حال خواندن موقعیت…' }));
     if (!n.at) return h('div', { class: 'empty-state' }, h('p', { text: 'خرید حضوری با اسنپ‌پی پیش‌پرداخت ندارد؛ بارکد پرداخت را به صندوقدار نشان می‌دهید. برای دیدن نزدیک‌ترین فروشگاه‌ها موقعیت‌تان را بدهید؛ موقعیت فقط برای همین جست‌وجو خوانده می‌شود.' }), n.message ? h('p', { class: 'fd-note', role: 'status', text: n.message }) : null, locate);

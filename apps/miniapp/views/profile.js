@@ -212,6 +212,17 @@ export function createProfileView(ctx) {
         h('span', {}, h('strong', { text: 'درباره، منبع داده و حریم خصوصی' }), h('span', { text: 'هر عدد با منشأش؛ چه چیزی کجا می رود.' })), icon('chevron_left')));
   }
 
+  // Saved addresses and the weekly routine have their own page; here a summary and the door to it.
+  function placesCard() {
+    if (typeof store?.places !== 'function') return null;
+    const places = store.places(), r = store.routine();
+    const summary = places.length ? `${fa(places.length)} آدرس: ${places.map(p => p.title).join('، ')}` : 'هنوز آدرسی ذخیره نشده است (مثل خانه یا محل کار).';
+    return card('pf-places', 'آدرس‌ها و برنامهٔ هفتگی',
+      note(summary),
+      note(r.blocks.length ? `برنامهٔ هفتگی: ${fa(r.blocks.length)} ردیف${r.ask ? '؛ پرسش روزانهٔ غذا روشن است.' : '.'}` : 'با برنامهٔ هفتگی، بسراه سر وقت می‌پرسد غذا همراه دارید یا نه.'),
+      h('button', { type: 'button', class: 'cm-btn', onClick: () => actions.go('places') }, places.length ? 'مدیریت آدرس‌ها و برنامه' : 'افزودن آدرس'));
+  }
+
   function reminderCard() {
     if (!reminders?.hasReminder()) return null;
     const status = reminders.status();
@@ -230,7 +241,7 @@ export function createProfileView(ctx) {
   body.append(...[top, snappCard?.el, snappPayCard?.el, rest].filter(Boolean));
   function draw() {
     top.replaceChildren(...[S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard()].filter(Boolean));
-    rest.replaceChildren(...[reminderCard(), codeCard(), prefsCard(), savedCard(), privacyCard()].filter(Boolean));
+    rest.replaceChildren(...[placesCard(), reminderCard(), codeCard(), prefsCard(), savedCard(), privacyCard()].filter(Boolean));
   }
   el.append(h('header', { class: 'view__head' }, h('p', { class: 'eyebrow', text: 'PROFILE' }), h('h1', { class: 'view__title', text: 'پروفایل' }), h('p', { class: 'view__sub', text: 'ترجیحات و حساب شما؛ همه چیز اختیاری است.' })), body);
   draw();
