@@ -43,9 +43,19 @@ export interface TapsiService {
   defaultStep?: number;
 }
 export interface TapsiPrice { ttlS: number; services: TapsiService[] }
+export interface TapsiNearby {
+  /** free Tapsi cars and motorbikes around the point, nearest first (no driver ids) */
+  cars: Array<{ lat: number; lon: number; bearing: number | null; vehicle: 'car' | 'moto' }>;
+  count: number;
+  nearestM: number | null;
+}
 export interface TapsiClient {
   preview(session: TapsiSession, from: Point, to: Point): Promise<TapsiPrice>;
   refresh(session: TapsiSession): Promise<TapsiSession>;
+  /** `POST v2/location/drivers`: the cars Tapsi's own map shows around the pickup */
+  drivers?(session: TapsiSession, at: Point): Promise<TapsiNearby>;
+  /** `POST v2/location/origin|destination`: the street address Tapsi shows under its pin (reverse geocoding) */
+  address?(session: TapsiSession, at: Point, kind: 'origin' | 'destination'): Promise<string | null>;
 }
 type Point = { lat: number; lon: number };
 
@@ -54,6 +64,35 @@ const NAMES: Record<string, string> = {
   INTER_CITY: 'تپسی بین‌شهری', VIP_INTER_CITY: 'تپسی بین‌شهری (شرایط دلخواه)',
 };
 const GROUPS: Record<string, TapsiService['group']> = { CAR: 'car', MOTO_TAXI: 'moto', DELIVERY: 'delivery' };
+
+const metres = (a: Point, b: Point) => {
+  const k = Math.PI / 180, x = (b.lon - a.lon) * k * Math.cos(((a.lat + b.lat) / 2) * k), y = (b.lat - a.lat) * k;
+  return Math.round(Math.hypot(x, y) * 6_371_000);
+};
+/** Tapsi's `location/drivers` answer -> free cars and motorbikes near the point (at most 40, nearest first); null if malformed. */
+export function parseDrivers(body: unknown, at: Point): TapsiNearby | null {
+  const list = (body as { data?: { nearDrivers?: unknown } } | null)?.data?.nearDrivers;
+  if (!Array.isArray(list)) return null;
+  const cars: Array<TapsiNearby['cars'][number] & { m: number }> = [];
+  for (const d of list.slice(0, 80) as any[]) {
+    const lat = Number(d?.location?.latitude), lon = Number(d?.location?.longitude), b = Number(d?.location?.bearing);
+    if (d?.available === false || !Number.isFinite(lat) || !Number.isFinite(lon) || lat < 24 || lat > 40.5 || lon < 43.5 || lon > 64) continue;
+    const vehicle = d?.vehicleType === 'MOTORCYCLE' ? 'moto' : d?.vehicleType === 'CAR' ? 'car' : null;
+    if (!vehicle) continue;
+    cars.push({ lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, bearing: Number.isFinite(b) && b >= 0 && b <= 360 ? Math.round(b) : null, vehicle, m: metres(at, { lat, lon }) });
+  }
+  cars.sort((a, b) => a.m - b.m);
+  const top = cars.slice(0, 40);
+  return { cars: top.map(({ m, ...c }) => c), count: top.length, nearestM: top.length ? top[0].m : null };
+}
+
+/** Tapsi's reverse-geocoding answer -> the short address («ابتدای پیروزی، بلوار سرافرازان، …»), or null. */
+export function parseAddress(body: unknown): string | null {
+  const p = (body as { data?: { place?: { shortAddress?: unknown; address?: unknown } } } | null)?.data?.place;
+  const raw = typeof p?.shortAddress === 'string' && p.shortAddress.trim() ? p.shortAddress : typeof p?.address === 'string' ? p.address : '';
+  const text = raw.replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140);
+  return text || null;
+}
 
 /** Tapsi's preview answer -> the services Besrah shows; null when the answer has no services. */
 export function parsePreview(body: unknown): TapsiPrice | null {
@@ -129,6 +168,30 @@ export function createTapsiClient({ fetch: fetchFn = globalThis.fetch, timeoutMs
       if (!parsed) throw new TapsiError('upstream');
       return parsed;
     },
+    async drivers(session, at) {
+      const res = await call(`${API}/v2/location/drivers`, {
+        method: 'POST',
+        headers: { ...common, 'content-type': 'application/json', 'x-authorization': session.accessToken },
+        body: JSON.stringify({ location: { latitude: at.lat, longitude: at.lon } }),
+      });
+      if (res.status === 401 || res.status === 403) throw new TapsiError('unauthorized');
+      if (res.status === 429) throw new TapsiError('limited');
+      if (!res.ok) throw new TapsiError('upstream');
+      const parsed = parseDrivers(await res.json().catch(() => null), at);
+      if (!parsed) throw new TapsiError('upstream');
+      return parsed;
+    },
+    async address(session, at, kind) {
+      const res = await call(`${API}/v2/location/${kind}`, {
+        method: 'POST',
+        headers: { ...common, 'content-type': 'application/json', 'x-authorization': session.accessToken },
+        body: JSON.stringify({ location: { latitude: at.lat, longitude: at.lon } }),
+      });
+      if (res.status === 401 || res.status === 403) throw new TapsiError('unauthorized');
+      if (res.status === 429) throw new TapsiError('limited');
+      if (!res.ok) throw new TapsiError('upstream');
+      return parseAddress(await res.json().catch(() => null));
+    },
     async refresh(session) {
       const res = await call(TOKEN, {
         method: 'POST',
@@ -196,18 +259,19 @@ export function registerTapsi(app: FastifyInstance, opts: { client?: TapsiClient
   };
 
   // The shared session: when a call is refused after another call already refreshed the pair, the new pair is simply used.
-  async function sharedPreview(c: TapsiClient, from: Point, to: Point): Promise<TapsiPrice> {
+  async function sharedCall<T>(c: TapsiClient, run: (s: TapsiSession) => Promise<T>): Promise<T> {
     const used = service.get();
     if (!used) throw new TapsiError('unauthorized');
-    try { return await c.preview(used, from, to); }
+    try { return await run(used); }
     catch (e) {
       if (!(e instanceof TapsiError) || e.kind !== 'unauthorized') throw e;
       const current = service.get();
-      if (current && current.accessToken !== used.accessToken) return c.preview(current, from, to);
+      if (current && current.accessToken !== used.accessToken) return run(current);
       refreshing ??= c.refresh(used).then(fresh => { service.set(fresh); return fresh; }).finally(() => { refreshing = null; });
-      return c.preview(await refreshing, from, to);
+      return run(await refreshing);
     }
   }
+  const sharedPreview = (c: TapsiClient, from: Point, to: Point) => sharedCall(c, s => c.preview(s, from, to));
 
   app.post('/app/api/tapsi/price', { bodyLimit: 4096 }, async (req, reply) => {
     reply.header('Cache-Control', 'no-store').header('X-Content-Type-Options', 'nosniff');
@@ -230,6 +294,63 @@ export function registerTapsi(app: FastifyInstance, opts: { client?: TapsiClient
       cache.set(key, { at: now(), ttlMs: Math.min(result.ttlS, 45) * 1000, result });
       if (cache.size > 2000) cache.delete(cache.keys().next().value!);
       return answer(result, 'shared', null, now());
+    } catch (e) { return fail(reply, e, true); }
+  });
+
+  // Tapsi cars around the pickup, as on Tapsi's own map. The person's session when sent, else the shared one; the shared
+  // answer is kept ~20 s per ~110 m cell so many people looking at the same corner cost Tapsi one call.
+  const nearLimit = createWindowLimiter(30, 60_000, clock), nearCache = new Map<string, { at: number; result: TapsiNearby }>();
+  app.post('/app/api/tapsi/nearby', { bodyLimit: 4096 }, async (req, reply) => {
+    reply.header('Cache-Control', 'no-store').header('X-Content-Type-Options', 'nosniff');
+    if (!client?.drivers) return reply.code(503).send({ error: 'not_configured' });
+    if (!nearLimit.allow(clientKey(req))) return reply.code(429).header('Retry-After', '10').send({ error: 'rate_limited' });
+    const b = req.body as { at?: unknown; session?: unknown } | null;
+    if (!validPoint(b?.at)) return reply.code(400).send({ error: 'bad_point' });
+    const at = b!.at as Point;
+    const drivers = client.drivers.bind(client);
+    if (b?.session !== undefined) {
+      if (!validTapsiSession(b.session)) return reply.code(400).send({ error: 'bad_session' });
+      const s = b.session;
+      try { return { schemaVersion: 1, nearby: await drivers(s, at) }; }
+      catch (e) {
+        if (!(e instanceof TapsiError) || e.kind !== 'unauthorized') return fail(reply, e, false);
+        try { const fresh = await client.refresh(s); return { schemaVersion: 1, nearby: await drivers(fresh, at), session: fresh }; }
+        catch (e2) { return fail(reply, e2, false); }
+      }
+    }
+    const key = cell(at), hit = nearCache.get(key);
+    if (hit && now() - hit.at < 20_000) return { schemaVersion: 1, nearby: hit.result };
+    if (!service.get()) return reply.code(503).send({ error: 'no_shared_session' });
+    if (!sharedGlobal.allow('all')) return reply.code(429).header('Retry-After', '20').send({ error: 'rate_limited' });
+    try {
+      const result = await sharedCall(client, s => drivers(s, at));
+      nearCache.set(key, { at: now(), result });
+      if (nearCache.size > 2000) nearCache.delete(nearCache.keys().next().value!);
+      return { schemaVersion: 1, nearby: result };
+    } catch (e) { return fail(reply, e, true); }
+  });
+
+  // The street under the map pin («کجا هستید؟» shows it instead of coordinates). Always the shared session: an address is
+  // not personal. Kept a day per ~11 m cell; a burst of map moves is capped per person and overall.
+  const addrLimit = createWindowLimiter(60, 60_000, clock), addrGlobal = createWindowLimiter(240, 60_000, clock);
+  const addrCache = new Map<string, { at: number; text: string | null }>();
+  app.post('/app/api/tapsi/address', { bodyLimit: 1024 }, async (req, reply) => {
+    reply.header('Cache-Control', 'no-store').header('X-Content-Type-Options', 'nosniff');
+    if (!client?.address) return reply.code(503).send({ error: 'not_configured' });
+    const b = req.body as { at?: unknown; kind?: unknown } | null;
+    if (!validPoint(b?.at)) return reply.code(400).send({ error: 'bad_point' });
+    const at = b!.at as Point, kind = b?.kind === 'destination' ? 'destination' : 'origin';
+    const key = `${kind}:${at.lat.toFixed(4)},${at.lon.toFixed(4)}`, hit = addrCache.get(key);
+    if (hit && now() - hit.at < 86_400_000) return { schemaVersion: 1, address: hit.text };
+    if (!addrLimit.allow(clientKey(req))) return reply.code(429).header('Retry-After', '5').send({ error: 'rate_limited' });
+    if (!service.get()) return reply.code(503).send({ error: 'no_shared_session' });
+    if (!addrGlobal.allow('all')) return reply.code(429).header('Retry-After', '5').send({ error: 'rate_limited' });
+    const address = client.address.bind(client);
+    try {
+      const text = await sharedCall(client, s => address(s, at, kind));
+      addrCache.set(key, { at: now(), text });
+      if (addrCache.size > 20_000) addrCache.delete(addrCache.keys().next().value!);
+      return { schemaVersion: 1, address: text };
     } catch (e) { return fail(reply, e, true); }
   });
 }

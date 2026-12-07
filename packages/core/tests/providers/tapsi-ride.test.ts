@@ -42,7 +42,11 @@ describe('Tapsi ride answers', () => {
     expect(parseRide(REQUESTED)).toMatchObject({ rideId: RIDE, phase: 'searching', priceToman: 77000, code: 'TP30-4H5IJ8GBLU', statusText: 'در حال پیدا کردن نزدیک‌ترین سفیر برای شما هستیم', driver: null, expiresAt: new Date(1796662034221).toISOString() });
     const a = parseRide(ACCEPTED)!;
     expect(a.phase).toBe('accepted');
-    expect(a.driver).toEqual({ name: 'علی رضایی', phone: '09121234567', vehicle: 'پراید سفید', plate: '۱۵ ت ۱۱۶ - ایران ۱۲', lat: 36.337, lon: 59.52, bearing: 344.6 });
+    expect(a.driver).toEqual({ name: 'علی رضایی', phone: '09121234567', vehicle: 'پراید سفید', plate: '۱۵ ت ۱۱۶ - ایران ۱۲', plateParts: { first: '۱۵', letter: 'ت', second: '۱۱۶', province: '۱۲', moto: false }, photo: null, lat: 36.337, lon: 59.52, bearing: 344.6 });
+    const withPhoto = parseRide({ data: { ride: { ...ACCEPTED.data.ride, driver: { ...ACCEPTED.data.ride.driver, profile: { ...ACCEPTED.data.ride.driver.profile, pictureUrl: 'https://cdn.tapsi.cab/p/1.jpg' } } } } })!;
+    expect(withPhoto.driver!.photo).toBe('https://cdn.tapsi.cab/p/1.jpg');
+    const elsewhere = parseRide({ data: { ride: { ...ACCEPTED.data.ride, driver: { ...ACCEPTED.data.ride.driver, profile: { ...ACCEPTED.data.ride.driver.profile, pictureUrl: 'https://evil.example/p.jpg' } } } } })!;
+    expect(elsewhere.driver!.photo).toBeNull();
     expect(a.driverEtaMin).toBe(4);
     expect(a.statusText).toBe('سفیر در راه است');
     for (const [s, p] of [['DRIVER_ARRIVED', 'arrived'], ['ON_BOARD', 'boarded'], ['FINISHED', 'finished'], ['CANCELED', 'cancelled'], ['DRIVER_NOT_FOUND', 'no_driver'], ['SOMETHING_NEW', 'unknown']])

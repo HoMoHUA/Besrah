@@ -8,15 +8,15 @@ import { h, backButton, icon } from '../ui/dom.js';
 import { canOpenLocationSettings, locationAdvice, openLocationSettings, resolveUserCoords } from '../logic.js';
 import { fa } from '../format.js';
 import { createMapPicker } from '../ui/map-picker.js';
-import { placeRow, placeLabel } from '../ui/places.js';
+import { placeRow, placeLabel, PLACE_ICONS } from '../ui/places.js';
 import { decodePolyline, followState } from '../ui/polyline.js';
 import { navModel, navState, distanceText, headingOf, arrowGlyph } from '../ui/nav.js';
-import { tapsiPriceBlock } from '../ui/tapsi-link.js';
+import { createRidePicker } from '../ui/ride-picker.js';
 import { createTapsiRequest } from '../ui/tapsi-ride.js';
 import { createRideTogether } from '../ui/ride-together.js';
 import { BRANDS, brandMark, openRideApp } from '../ui/ride-brand.js';
 import { createBusStopPanel } from '../ui/bus-stop.js';
-import { snappPriceBlock, snappNearbyBlock, snappSearchPart, snappUsualBlock, createSnappRequest } from '../ui/snapp-link.js';
+import { snappNearbyBlock, snappSearchPart, snappUsualBlock, createSnappRequest } from '../ui/snapp-link.js';
 import { usualPrice } from '../snapp-insights.js';
 import { cheapestSnapp } from '../snapp-search.js';
 import { animateList, registerBottomSheet } from '../ui/libs.js';
@@ -478,13 +478,13 @@ export function createTripView(ctx) {
     if (pts.length) { map.fit?.(pts); map.redraw?.(); }
     openSheet?.(false);
   }
-  function requestSnapp(service, suggestion, { together = false } = {}) {
+  function requestSnapp(service, suggestion, { together = false, step = undefined, autoSend = false } = {}) {
     const trip = S.snappTrip;
     if (!sheet || !trip || !S.result) return;
     const from = suggestion?.pickup ?? trip.from;
     const to = suggestion?.dropoff ?? trip.to;
     const request = createSnappRequest({
-      api, store, service, from, to, together,
+      api, store, service, from, to, together, step, autoSend, onPhase: ridePhase('snapp', from),
       fromName: suggestion?.pickup?.street || (suggestion?.pickup ? 'مبدأ پیشنهادی' : S.from?.name),
       toName: suggestion?.dropoff?.street || (suggestion?.dropoff ? 'مقصد پیشنهادی' : S.to?.name),
       onClose: () => sheet.close(),
@@ -496,8 +496,8 @@ export function createTripView(ctx) {
         map.redraw();
       },
     });
-    sheet.open(request.el, { labelledBy: 'snapp-request-title', onClosed: () => { request.close(); S.snappDriver = null; map.redraw(); } });
-    request.quote();
+    sheet.open(request.el, { labelledBy: 'snapp-request-title', onClosed: () => { request.close(); S.snappDriver = null; S.rideSearch = null; map.redraw(); } });
+    if (!autoSend) request.quote();
   }
 
   // Cars around the pickup (Snapp's own pin service): a few seconds after the price, never blocking it.
@@ -533,11 +533,22 @@ export function createTripView(ctx) {
       if (mine !== tapsiController) return;
       if (data.session) store.setTapsiSession(data.session);
       S.tapsi = { data, trip: { from, to } };
+      loadTapsiNearby(from, mine);
     } catch (error) {
       if (mine !== tapsiController || error?.kind === 'aborted') return;
       S.tapsi = null;   // no shared session, outside Tapsi's cities or Tapsi unreachable: the page simply shows no Tapsi block
     }
     drawOut();
+  }
+  // Tapsi's free cars around the pickup, beside Snapp's, each in its own colour.
+  async function loadTapsiNearby(from, mine) {
+    if (typeof api.tapsiNearby !== 'function') return;
+    try {
+      const data = await api.tapsiNearby(from, mine?.signal, store?.tapsiSession?.() ?? null);
+      if (mine !== tapsiController) return;
+      if (data.session) store.setTapsiSession(data.session);
+      S.tapsiNearby = data.nearby; map.redraw?.();
+    } catch { /* the prices stand without the cars */ }
   }
   async function snappPrice(from, to) {
     S.snapp = null; S.snappSearch = null; S.snappScan = null; S.snappNearby = null; S.snappUsual = null; S.snappTrip = { from, to };
@@ -569,7 +580,7 @@ export function createTripView(ctx) {
     }
     tripController?.abort(); tripController = new AbortController(); const mine = tripController;
     snappController?.abort(); snappController = null; S.snappTrip = null;
-    tapsiController?.abort?.(); tapsiController = null; S.tapsi = null;
+    tapsiController?.abort?.(); tapsiController = null; S.tapsi = null; S.tapsiNearby = null;
     // A new route while navigating keeps the old line on the map until the new one arrives.
     if (!keepNav) { S.status = 'loading'; S.result = null; drawOut(); drawSubmit(); }
     try {
@@ -665,20 +676,40 @@ export function createTripView(ctx) {
     const trip = S.snappTrip ?? S.tapsi?.trip;
     if (!S.result || !trip) return null;
     const faTime = t => new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' });
-    const snappBlock = S.snapp?.data ? snappPriceBlock(S.snapp.data, { faTime, search: S.snappSearch ?? { status: 'idle' }, mini: S.snappScan && S.snappSearch && S.snappSearch.status !== 'error' ? scanBox : null, onMore: findCheapest, onFind: typeof api.snappCandidates === 'function' ? findCheapest : null, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null, onShow: showBest })
-      : S.snapp?.note ? h('section', { class: ['cm-card', 'ride-card', 'ride-card--snapp'], 'aria-label': 'اسنپ' }, h('header', { class: 'ride-head' }, brandMark('snapp'), h('h3', { class: 'snapp-price__title', text: 'اسنپ' })), h('p', { class: 'fd-note', role: 'status', text: S.snapp.note })) : null;
-    const canTapsi = sheet && typeof api.tapsiRequest === 'function' && store?.tapsiSession?.() && S.tapsi?.data?.sessionKind === 'user';
-    const tapsiBlock = S.tapsi?.data ? tapsiPriceBlock(S.tapsi.data, { snapp: S.snapp?.data ?? null, trip: S.tapsi.trip, faTime, onOpen: openExternal, onRequest: canTapsi ? requestTapsi : null }) : null;
+    const canSnapp = Boolean(sheet && typeof api.snappRequest === 'function' && api.snappRequestAvailable !== false && store?.snappSession?.() && S.snapp?.data);
+    const canTapsi = Boolean(sheet && typeof api.tapsiRequest === 'function' && store?.tapsiSession?.() && S.tapsi?.data?.sessionKind === 'user');
     const classic = S.snapp?.data?.services?.find(v => v.id === 1 && v.enabled && Number.isInteger(v.priceToman));
-    const together = classic && S.tapsi?.data && sheet && typeof api.snappRequest === 'function' && store?.snappSession?.();
-    const logo = name => h('img', { src: BRANDS[name].logo, alt: '', width: 20, height: 20 });
+    // One list, as in ride apps: both providers' services, cheapest first; the chosen one is requested with one button.
+    S.ridePick ??= {};
+    const picker = createRidePicker({
+      snapp: S.snapp?.data ?? null, tapsi: S.tapsi?.data ?? null, state: S.ridePick,
+      can: p => (p === 'snapp' ? canSnapp : canTapsi),
+      onRequest: (row, i) => (row.provider === 'snapp' ? requestSnapp(row.service, null, { step: row.stepOf(i), autoSend: true }) : requestTapsi(row.service, { step: row.stepOf(i), autoSend: true })),
+      onOpenApp: p => openRideApp(p, { from: trip.from, to: trip.to, label: S.to?.name ?? '' }),
+      onTogether: classic && S.tapsi?.data && canSnapp ? () => requestTogether(classic) : null,
+      onLink: () => actions.go('profile'),
+    });
+    // Snapp's «کمترین قیمت ممکن» (moving the pickup a few steps) stays available under the list, unchanged.
+    const snappExtra = S.snapp?.data && typeof api.snappCandidates === 'function'
+      ? h('div', { class: 'snapp-search' }, ...(S.snappScan && S.snappSearch && S.snappSearch.status !== 'idle' && S.snappSearch.status !== 'error' ? [scanBox] : []),
+        snappSearchPart(S.snappSearch ?? { status: 'idle' }, { onFind: findCheapest, onRequest: canSnapp ? requestSnapp : null, onShow: showBest, onMore: findCheapest })) : null;
+    const note = S.snapp?.note && !S.snapp?.data ? h('p', { class: 'fd-note', role: 'status', text: S.snapp.note }) : null;
+    const whose = [S.snapp?.data?.viaDevice ? 'اسنپ مستقیم از گوشی شما' : S.snapp?.data?.sessionKind === 'user' ? 'با حساب اسنپ شما' : null, S.tapsi?.data?.sessionKind === 'user' ? 'با حساب تپسی شما' : null].filter(Boolean);
+    const when = [S.snapp?.data?.retrievedAt, S.tapsi?.data?.retrievedAt].filter(Boolean).map(t => Date.parse(t)).sort().at(-1);
     return h('section', { class: 'ride-section', 'aria-labelledby': 'tp-rides' },
       h('h2', { class: 'ride-section__title', id: 'tp-rides', text: 'تاکسی اینترنتی' }),
-      h('div', { class: 'ride-section__actions' },
-        h('button', { type: 'button', class: ['cm-btn', 'ride-btn--snapp'], onClick: () => openRideApp('snapp', { from: trip.from, to: trip.to, label: S.to?.name ?? '' }) }, logo('snapp'), 'باز کردن در اسنپ'),
-        together ? h('button', { type: 'button', class: ['cm-btn', 'ride-btn--both'], onClick: () => requestTogether(classic) }, logo('snapp'), logo('tapsi'), 'اسنپ و تپسی با هم') : null),
-      h('p', { class: 'fd-note', text: '«باز کردن در اسنپ» اپ اسنپ را با همین مقصد باز می‌کند (مثل «باز کردن با اسنپ» در تلگرام).' }),
-      snappBlock, tapsiBlock);
+      picker?.el ?? null, note, snappExtra,
+      when ? h('p', { class: 'fd-note', text: `قیمت‌ها همین الان${Number.isFinite(when) ? ` (${faTime(when)})` : ''} از خود ${[S.snapp?.data && 'اسنپ', S.tapsi?.data && 'تپسی'].filter(Boolean).join(' و ')} گرفته شده${whose.length ? ` (${whose.join('، ')})` : ''}؛ قیمت قطعی هنگام درخواست تعیین می‌شود.` }) : null);
+  }
+  // While a driver is sought, rings spread from the pickup in the provider's colour and the free cars stay on the map.
+  function ridePhase(brand, from) {
+    return phase => {
+      const on = phase === 'searching';
+      if (on === Boolean(S.rideSearch)) return;
+      S.rideSearch = on ? { lat: from.lat, lon: from.lon, brand } : null;
+      if (on) map.recenter?.(from, Math.max(15, TRIP_ZOOM.here ?? 15), { animate: true });
+      map.redraw();
+    };
   }
   // The driver of a Tapsi ride (or of whichever side of «both at once» won) on Besrah's map, like Snapp's.
   function followDriver(from) {
@@ -689,12 +720,12 @@ export function createTripView(ctx) {
       map.redraw();
     };
   }
-  function requestTapsi(service) {
+  function requestTapsi(service, { step = null, autoSend = false } = {}) {
     const trip = S.tapsi?.trip;
     if (!sheet || !trip || !S.result) return;
-    const request = createTapsiRequest({ api, store, service, from: trip.from, to: trip.to, fromName: S.from?.name, toName: S.to?.name, onClose: () => sheet.close(), onDriverLocation: followDriver(trip.from) });
-    sheet.open(request.el, { labelledBy: 'tapsi-request-title', onClosed: () => { request.close(); S.snappDriver = null; map.redraw(); } });
-    request.quote();
+    const request = createTapsiRequest({ api, store, service, from: trip.from, to: trip.to, fromName: S.from?.name, toName: S.to?.name, onClose: () => sheet.close(), onDriverLocation: followDriver(trip.from), step, autoSend, onPhase: ridePhase('tapsi', trip.from) });
+    sheet.open(request.el, { labelledBy: 'tapsi-request-title', onClosed: () => { request.close(); S.snappDriver = null; S.rideSearch = null; map.redraw(); } });
+    if (!autoSend) request.quote();
   }
   // In a hurry. With both accounts linked: one sheet, one confirm for both, and the slower request is withdrawn on its own.
   // With Snapp only: Tapsi opens on the same trip in its own app (one tap there), and Snapp's request sheet opens here.
@@ -902,6 +933,44 @@ export function createTripView(ctx) {
     if (!o) return [];
     return o.legs.filter(l => typeof l.path === 'string').map(l => ({ kind: l.type === 'walk' ? 'walk' : l.type === 'car' ? 'car' : l.type === 'bus' ? 'bus' : 'metro', points: decodePolyline(l.path) })).filter(l => l.points.length > 1);
   }
+  // The street under the pin, as ride apps show it in the search box («ابتدای پیروزی، بلوار سرافرازان…»): read from Tapsi's
+  // reverse geocoding once the map stops; «در حال جست‌وجو…» while it moves. Never coordinates.
+  const PIN = { text: '', status: 'idle', at: null, seq: 0 };
+  let pinTimer = 0;
+  function pinName(label) { return PIN.status === 'ok' && PIN.text ? PIN.text : `${label} روی نقشه`; }
+  function drawPinAddress() {
+    const text = PIN.status === 'moving' || PIN.status === 'loading' ? 'در حال جست‌وجو…' : PIN.status === 'ok' ? PIN.text : '';
+    if (typeof addrBox !== 'undefined') {
+      addrText.textContent = text || (S.step === 'to' ? 'جست‌وجوی مقصد' : 'جست‌وجوی مبدأ');
+      addrBox.classList.toggle('is-busy', PIN.status === 'moving' || PIN.status === 'loading');
+      addrBox.classList.toggle('is-empty', !text);
+      addrBox.hidden = S.step === 'done';
+    }
+    for (const key of ['from', 'to']) {
+      const input = inputs[key];
+      if (!input) continue;
+      input.placeholder = text || (key === 'from' ? 'جست‌وجوی مبدأ' : 'جست‌وجوی مقصد');
+      input.classList.toggle('tp-input--address', Boolean(PIN.status === 'ok' && PIN.text));
+    }
+  }
+  function pinMoved() {
+    if (S.step === 'done') return;
+    clearTimeout(pinTimer); PIN.seq++; PIN.status = 'moving'; drawPinAddress();
+  }
+  function readPinAddress(point) {
+    if (S.step === 'done' || typeof api.tapsiAddress !== 'function' || !point) { PIN.status = 'idle'; drawPinAddress(); return; }
+    clearTimeout(pinTimer);
+    const seq = ++PIN.seq, kind = S.step === 'to' ? 'destination' : 'origin';
+    PIN.status = 'loading'; drawPinAddress();
+    pinTimer = setTimeout(async () => {
+      try {
+        const text = await api.tapsiAddress(point, kind);
+        if (seq !== PIN.seq) return;
+        PIN.text = text ?? ''; PIN.status = text ? 'ok' : 'idle'; PIN.at = point;
+      } catch { if (seq === PIN.seq) { PIN.status = 'idle'; PIN.text = ''; } }
+      drawPinAddress();
+    }, 150);
+  }
   function showRoute() {
     const pts = routeLines().flatMap(l => l.points);
     if (S.from) pts.push(S.from); if (S.to) pts.push(S.to);
@@ -913,14 +982,16 @@ export function createTripView(ctx) {
     // Metro stations (M) and every bus stop, tappable: the station's board or the stop's live arrivals open over the map.
     transit: { busStops: true, stations: () => ctx.state?.get?.().stations ?? [], onStation: st => (actions?.stationSheet ?? actions?.openStation)?.(st.name), onBusStop: openBusStop },
     // while navigating only the destination is marked; the person's own dot is the start (as in other map apps)
-    markers: () => [!F.on && S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }, ...(S.snappDriver ? [] : (S.snappNearby?.cars ?? []).map(c => ({ ...c, kind: 'car' }))), ...bestMarks()].flat().filter(Boolean),
+    markers: () => [S.rideSearch && { ...S.rideSearch, kind: 'radar' }, !F.on && S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }, ...(S.snappDriver ? [] : (S.snappNearby?.cars ?? []).map(c => ({ ...c, kind: 'car', brand: 'snapp' }))), ...(S.snappDriver ? [] : (S.tapsiNearby?.cars ?? []).slice(0, 25).map(c => ({ ...c, kind: 'car', brand: 'tapsi' }))), ...bestMarks()].flat().filter(Boolean),
     routes: () => routeLines(),
     live: () => (F.on || F.state?.status === 'arrived' ? (F.fixes.length ? { ...F.fixes.at(-1), heading: headingOf(F.fixes) } : null) : null),
     onInteract: () => { if (F.on) queueMicrotask(drawNav); },
     overlay: pinTag,
+    onMove: () => pinMoved(),
+    onSettle: point => readPinAddress(point),
     choices: [
-      { text: 'تأیید مبدأ', name: 'مبدأ روی نقشه', onPick: point => { S.gps = false; choose('from', point, { auto: true }); } },
-      { text: 'تأیید مقصد', name: 'مقصد روی نقشه', onPick: point => choose('to', point, { auto: true }) },
+      { text: 'تأیید مبدأ', name: () => pinName('مبدأ'), onPick: point => { S.gps = false; choose('from', point, { auto: true }); } },
+      { text: 'تأیید مقصد', name: () => pinName('مقصد'), onPick: point => choose('to', point, { auto: true }) },
     ],
   });
   const [confirmFrom, confirmTo] = map.buttons;
@@ -934,7 +1005,17 @@ export function createTripView(ctx) {
     choose(key, { lat: p.lat, lon: p.lon, name: placeLabel(p), precision: 'coordinates' }, { auto: true });
     map.recenter(p, TRIP_ZOOM.here);
   };
+  // Saved places as chips right under the search box (Tapsi's خانه / محل کار row), for the current step.
+  const placeSlotsHead = h('div', { class: 'tp-chips', hidden: true });
+  function drawHeadPlaces() {
+    const list = typeof store?.places === 'function' ? store.places() : [];
+    const key = S.step === 'to' ? 'to' : 'from';
+    placeSlotsHead.replaceChildren(...list.slice(0, 8).map(p => h('button', { type: 'button', class: 'tp-chip', onClick: () => pickPlace(key, p) },
+      icon(PLACE_ICONS[p.kind] ?? 'pin_fill'), h('span', { text: placeLabel(p) }))));
+    placeSlotsHead.hidden = S.step === 'done' || !list.length;
+  }
   function drawPlaces() {
+    drawHeadPlaces();
     const has = typeof store?.places === 'function' && store.places().length > 0;
     for (const key of ['from', 'to']) {
       placeSlots[key].replaceChildren(...(has ? [placeRow({ store: key === 'from' ? store : { places: () => store.places() }, current: null, onPlace: p => pickPlace(key, p),
@@ -943,7 +1024,7 @@ export function createTripView(ctx) {
     }
   }
 
-  const stepHint = h('p', { class: 'tp-step-hint', role: 'status' });
+  const stepHint = h('h2', { class: 'tp-step-hint', role: 'status' });
   const backToFrom = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => setStep('from') }, 'تغییر مبدأ');
   const backToTo = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => setStep('to') }, 'تغییر مقصد');
   const swapBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm', 'tp-swap'], 'aria-label': 'جابه جایی مبدأ و مقصد', onClick: () => { [S.from, S.to] = [S.to, S.from]; S.gps = !S.from && S.gps; S.result = null; S.status = 'idle'; drawChosen(); drawOut(); drawSubmit(); drawOrigin(); map.redraw(); } }, '⇅ جابه جایی');
@@ -962,13 +1043,21 @@ export function createTripView(ctx) {
     fromBlock.hidden = step !== 'from'; toBlock.hidden = step !== 'to';
     summary.hidden = step !== 'done'; submit.hidden = step !== 'done';
     locateNote.hidden = step !== 'from';
-    stepHint.textContent = step === 'from' ? (S.to ? `مقصد: ${S.to.name}. حالا مبدأ را روی نقشه بگذارید، جست‌وجو کنید یا «از جای فعلی خودم» را بزنید.` : 'نقشه را جابه‌جا کنید تا سنجاق روی مبدأ بنشیند، یا مبدأ را جست‌وجو کنید.')
-      : step === 'to' ? 'حالا مقصد را روی نقشه بگذارید یا جست‌وجو کنید.' : '';
+    // As in ride apps: one question per step, the street under the pin in the search box, no instructions to read.
+    stepHint.textContent = step === 'from' ? 'کجا هستید؟' : step === 'to' ? 'به کجا می‌روید؟' : '';
     stepHint.hidden = !stepHint.textContent;
+    map.setBusStops?.(step === 'done');
+    if (typeof placeSlotsHead !== 'undefined') drawHeadPlaces();
+    if (typeof addrBox !== 'undefined') drawPinAddress();
     drawChosen(); map.redraw();
+    if (step !== 'done') readPinAddress(map.center?.());
   }
 
-  form.append(stepHint, fromBlock, locateNote, settingsBtn, toBlock, summary, submit);
+  // The search box of the step: shows the street under the pin; a tap opens the card on the real search field.
+  const addrText = h('span', { class: 'tp-addr__text' });
+  const addrBox = h('button', { type: 'button', class: 'tp-addr', onClick: () => { openSheet(true); setTimeout(() => inputs[S.step === 'to' ? 'to' : 'from']?.focus?.(), 60); } },
+    icon('magnifyingglass'), addrText);
+  form.append(fromBlock, locateNote, settingsBtn, toBlock, summary, submit);
   // The page does not scroll: the map fills the screen and everything else lives in this card over it (as in Snapp).
   // The step's confirm button sits on top of the card; the card scrolls inside and can be pulled open for the results.
   const stepActions = h('div', { class: ['fd-actions', 'tp-step-actions'] }, confirmFrom, confirmTo);
@@ -979,7 +1068,7 @@ export function createTripView(ctx) {
   // fully open. Until the element is defined (or if the module fails) CSS keeps it a plain scrolling card.
   const sheet_ = h('bottom-sheet', { class: 'tp-bsheet', 'nested-scroll': '', tabindex: '-1', 'aria-label': 'مبدأ، مقصد و گزینه‌های سفر' },
     h('div', { slot: 'snap', class: 'tp-snap tp-snap--top top' }), h('div', { slot: 'snap', class: 'tp-snap tp-snap--mid initial' }), h('div', { slot: 'snap', class: 'tp-snap tp-snap--low' }),
-    h('div', { slot: 'header', class: 'tp-bsheet__head' }, grip, stepActions), sheetBody);
+    h('div', { slot: 'header', class: 'tp-bsheet__head' }, grip, stepHint, addrBox, placeSlotsHead, stepActions), sheetBody);
   registerBottomSheet();
   // Snap indices run from the bottom (0) to the top; the sheet reports where the finger left it.
   const SNAP_LOW = 0, SNAP_MID = 1, SNAP_TOP = 2;

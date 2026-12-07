@@ -55,7 +55,8 @@ test('building the view and showing it never read location or call the network',
 test('searching a place posts the text in a JSON body (never a URL) and picking sets the point', async t => {
   const { view, requests } = setup(t);
   await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی');
-  const req = requests[0];
+  const req = requests.find(r => r.url === 'api/places');
+  for (const r of requests) assert.doesNotMatch(r.url, /36\.|59\./, 'no coordinate in any URL (the pin address is read by POST too)');
   assert.equal(req.url, 'api/places'); assert.equal(req.init.method, 'POST'); assert.deepEqual(req.body, { q: 'فردوسی' });
   assert.match(text(view), /نقطه تقریبی/);
   assert.equal(button(view.el, 'مسیر را پیدا کن').disabled, true, 'a destination is still missing');
@@ -340,7 +341,8 @@ test('a destination from a shop or vendor moves the map there, clears the old tr
   assert.match(text(view), /شریعتی/);
   view.onShow({ to: { lat: 36.2881, lon: 59.6157, name: 'ساعت رضا، شعبهٔ شهدا' } }); await flushView();
   assert.doesNotMatch(text(view), /مترو از شریعتی/, 'the earlier trip is gone');
-  assert.match(text(view), /مقصد: ساعت رضا، شعبهٔ شهدا/);
+  assert.match(text(view), /ساعت رضا، شعبهٔ شهدا/);
+  assert.match(text(view), /کجا هستید؟/);
   assert.equal(button(view.el, 'تأیید مبدأ').hidden, false, 'the origin is asked next');
   view.onShow({ to: { lat: 41, lon: 29, name: 'x' } });
   assert.equal(requests.filter(r => r.url === 'api/trip').length, 1);

@@ -70,9 +70,12 @@ test('request: Tapsi\'s price-offer step goes with the request; while searching 
   const r = createTapsiRequest({ api, store, service: PRICE.services[0], from, to });
   await r.quote();
   assert.match(r.el.textContent, /۷۷٬۰۰۰ تومان/);
-  await button(r.el, '+').dispatch('click');
-  assert.match(r.el.textContent, /۸۵٬۰۰۰ تومان/); assert.match(r.el.textContent, /زودتر راننده پیدا می‌کند/);
-  const confirm = button(r.el, 'تأیید و ارسال درخواست تپسی');
+  const range = findAll(r.el, n => n.tagName === 'input' && n.getAttribute('type') === 'range')[0];
+  assert.ok(range, 'the price slider is shown');
+  await range.dispatch('input', String(Number(range.value) + 1));
+  assert.match(r.el.textContent, /۸۵٬۰۰۰ تومان/); assert.match(r.el.textContent, /راننده زودتر پیدا می‌شود/);
+  assert.doesNotMatch(r.el.textContent, /36\.|۳۶٫/, 'no coordinates on the sheet');
+  const confirm = findAll(r.el, n => n.tagName === 'button' && n.classList?.contains?.('rpk__cta'))[0];
   confirm.removeAttribute('disabled');
   await confirm.dispatch('click'); await flushView(); await flushView();
   assert.deepEqual(sent[0].slice(1), [from, to, 'STANDARD', 1]);
@@ -97,8 +100,8 @@ test('a driver took the ride: name, car, plate, call button; cancel shows Tapsi\
   tr.start(); await flushView(); await flushView();
   const text = tr.el.textContent;
   assert.match(text, /راننده پیدا شد و در راه است/);
-  assert.match(text, /راننده: علی رضایی/); assert.match(text, /خودرو: پراید سفید/); assert.match(text, /پلاک: ۱۵ ت ۱۱۶ - ایران ۱۲/);
-  assert.match(text, /رسیدن راننده حدود ۴ دقیقهٔ دیگر/); assert.match(text, /مبلغ سفر: ۸۵٬۰۰۰ تومان/);
+  assert.match(text, /علی رضایی/); assert.match(text, /پراید سفید/); assert.match(text, /پلاک/);
+  assert.match(text, /راننده ۴ دقیقهٔ دیگر می‌رسد/); assert.match(text, /۸۵٬۰۰۰ تومان/);
   assert.equal(findAll(tr.el, n => n.tagName === 'a')[0].getAttribute('href'), 'tel:09121234567');
   assert.deepEqual(seen, ['searching', 'accepted']);
   await button(tr.el, 'لغو سفر (پس از پذیرش راننده ممکن است هزینه داشته باشد)').dispatch('click'); await flushView();

@@ -46,7 +46,7 @@ export interface TapsiRide {
   priceToman: number | null;
   code: string | null;
   serviceKey: string | null;
-  driver: { name: string | null; phone: string | null; vehicle: string | null; plate: string | null; lat: number | null; lon: number | null; bearing: number | null } | null;
+  driver: { name: string | null; phone: string | null; vehicle: string | null; plate: string | null; plateParts: PlateParts | null; photo: string | null; lat: number | null; lon: number | null; bearing: number | null } | null;
   /** minutes until the driver reaches the origin, as Tapsi estimates it */
   driverEtaMin: number | null;
   expiresAt: string | null;
@@ -60,6 +60,20 @@ export type TapsiLoginStep =
 const str = (v: unknown, max = 200) => (typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : null);
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
 const iso = (v: unknown) => { const n = num(v); return n && n > 1e12 ? new Date(n).toISOString() : null; };
+
+export interface PlateParts { first: string; letter: string | null; second: string | null; province: string | null; moto: boolean }
+/** The parts of an Iranian plate, to draw it as one (two digits, letter, three digits | province); null when Tapsi gave none. */
+export function plateParts(p: unknown): PlateParts | null {
+  const x = p as { type?: unknown; payload?: Record<string, unknown> } | null;
+  const pl = x?.payload;
+  const first = str(pl?.firstPart, 10);
+  if (!pl || !first || !/^[0-9۰-۹]{1,4}$/.test(first)) return null;
+  const digits = (v: unknown) => { const t = str(v, 10); return t && /^[0-9۰-۹]{1,5}$/.test(t) ? t : null; };
+  const letter = str(pl.letter, 6);
+  return { first, letter: letter && /^[\u0600-\u06ff A-Za-z]{1,6}$/.test(letter) ? letter : null, second: digits(pl.secondPart), province: digits(pl.provinceCode),
+    moto: typeof x?.type === 'string' && /MOTO/i.test(x.type) };
+}
+const PHOTO = /^https:\/\/[a-z0-9.-]*tapsi[a-z0-9.-]*\/[^\s"'<>]{1,300}$/i;
 
 /** «۱۲ ت ۱۱۶ - ۱۵» style plate text from Tapsi's plate parts (car or motorcycle). */
 export function plateText(p: unknown): string | null {
@@ -86,7 +100,9 @@ export function parseRide(body: unknown): TapsiRide | null {
     const name = [str(d.profile?.firstName, 60), str(d.profile?.lastName, 60)].filter(Boolean).join(' ') || null;
     const vehicle = [str(d.vehicle?.model, 60), str(d.vehicle?.color, 30)].filter(Boolean).join(' ') || null;
     const phone = str(d.profile?.phoneNumber, 20);
-    driver = { name, phone: phone ? phone.replace(/^\+98/, '0') : null, vehicle, plate: plateText(d.vehicle?.plateNumber),
+    const photo = str(d.profile?.pictureUrl, 320);
+    driver = { name, phone: phone ? phone.replace(/^\+98/, '0') : null, vehicle, plate: plateText(d.vehicle?.plateNumber), plateParts: plateParts(d.vehicle?.plateNumber),
+      photo: photo && PHOTO.test(photo) ? photo : null,
       lat: num(d.location?.latitude), lon: num(d.location?.longitude), bearing: num(d.location?.bearing) };
   }
   const details = r.statusDetails as { title?: unknown; description?: unknown } | undefined;

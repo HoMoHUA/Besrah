@@ -127,10 +127,11 @@ test('trip: a bus leg names its boarding stop (opens its live arrivals) and when
   assert.match(sheets.at(-1).el.textContent, /ایستگاه اتوبوس · شمارهٔ ۴۰۵۳/);
   sheets.at(-1).o.onClosed();   // closing the sheet stops the stop's refresh
   // the rides section: both brands, their prices, and both at once
-  assert.match(out, /تاکسی اینترنتیباز کردن در اسنپاسنپ و تپسی با هم/);
-  assert.match(out, /قیمت لحظه‌ای اسنپ/); assert.match(out, /قیمت لحظه‌ای تپسی/);
-  assert.ok(findAll(view.el, n => n.className.includes('ride-card--snapp')).length && findAll(view.el, n => n.className.includes('ride-card--tapsi')).length);
-  await button(view.el, 'اسنپ و تپسی با هم').dispatch('click'); await flushView();
+  assert.match(out, /تاکسی اینترنتی/);
+  assert.match(out, /از خود اسنپ و تپسی گرفته شده/);
+  const rows = findAll(view.el, n => n.className.includes('rpk__row'));
+  assert.ok(rows.some(n => /اسنپ/.test(n.textContent)) && rows.some(n => /تپسی/.test(n.textContent)), 'one list with both brands');
+  await button(view.el, 'با هم').dispatch('click'); await flushView();
   assert.match(decodeURIComponent(opened.at(-1)), /^https:\/\/app\.tapsi\.cab\/preview\?origin=\[59\.6,36\.3\]&destinations=\[\[59\.61,36\.29\]\]$/);
   const req = sheets.at(-1).el.textContent;
   assert.match(req, /درخواست اسنپ/); assert.match(req, /تپسی هم با همین مبدأ و مقصد باز شد/); assert.match(req, /دیگری را لغو کنید/);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildServer } from '../../src/server.js';
-import { createTapsiClient, createTapsiSessionStore, parsePreview, TapsiError, validTapsiSession, type TapsiClient, type TapsiSession } from '../../src/providers/tapsi.js';
+import { createTapsiClient, createTapsiSessionStore, parsePreview, parseDrivers, parseAddress, TapsiError, validTapsiSession, type TapsiClient, type TapsiSession } from '../../src/providers/tapsi.js';
 
 const jwt = (c: string) => `${c.repeat(12)}.${c.repeat(12)}.${c.repeat(12)}`;
 const SESSION: TapsiSession = { accessToken: jwt('a'), refreshToken: jwt('r') };
@@ -183,5 +183,72 @@ describe('POST /app/api/tapsi/price', () => {
     writeFileSync(`${dir}/late.json`, JSON.stringify(SESSION), { mode: 0o600 });
     t += 10_000; expect(late.get()).toBeNull();
     t += 21_000; expect(late.get()).toEqual(SESSION);
+  });
+});
+
+describe('Tapsi cars near the pickup', () => {
+  const AT = { lat: 36.2879, lon: 59.6157 };
+  const LIVE = { result: 'OK', data: { nearDrivers: [
+    { location: { latitude: 36.290331, longitude: 59.619573, bearing: 3 }, available: true, serviceCategoryType: 'NORMAL', id: 131142407, vehicleType: 'CAR' },
+    { location: { latitude: 36.28548, longitude: 59.613452, bearing: 0 }, available: true, serviceCategoryType: 'NORMAL', id: 132133733, vehicleType: 'CAR' },
+    { location: { latitude: 36.2881, longitude: 59.6160, bearing: 400 }, available: true, serviceCategoryType: 'BIKE_DELIVERY', id: 5, vehicleType: 'MOTORCYCLE' },
+    { location: { latitude: 36.2882, longitude: 59.6161, bearing: 10 }, available: false, serviceCategoryType: 'NORMAL', id: 6, vehicleType: 'CAR' },
+    { location: { latitude: 0, longitude: 0 }, available: true, vehicleType: 'CAR' },
+  ] } };
+  it('keeps free cars and motorbikes, nearest first, without ids', () => {
+    const n = parseDrivers(LIVE, AT)!;
+    expect(n.count).toBe(3);
+    expect(n.cars[0]).toEqual({ lat: 36.2881, lon: 59.616, bearing: null, vehicle: 'moto' });
+    expect(n.cars.map(c => c.vehicle)).toEqual(['moto', 'car', 'car']);
+    expect(JSON.stringify(n)).not.toContain('131142407');
+    expect(n.nearestM).toBeLessThan(50);
+    expect(parseDrivers({ data: {} }, AT)).toBeNull();
+  });
+  it('answers with the shared session, cached per corner, and with a person\'s own session', async () => {
+    let calls = 0; const used: string[] = [];
+    const client: TapsiClient = {
+      preview: async () => { throw new Error('unused'); },
+      refresh: async () => { throw new TapsiError('unauthorized'); },
+      drivers: async (s, at) => { calls++; used.push(s.accessToken); return parseDrivers(LIVE, at)!; },
+    };
+    const app = buildServer({ tapsi: { client, service: memoryStore(SESSION) as any } });
+    const near = (payload: unknown) => app.inject({ method: 'POST', url: '/app/api/tapsi/nearby', payload: payload as object });
+    const a = await near({ at: AT });
+    expect(a.statusCode).toBe(200);
+    expect(a.json().nearby.count).toBe(3);
+    await near({ at: { lat: 36.28795, lon: 59.61572 } });
+    expect(calls).toBe(1);
+    const mine = { accessToken: 'm'.repeat(30), refreshToken: 'n'.repeat(30) };
+    expect((await near({ at: AT, session: mine })).statusCode).toBe(200);
+    expect(used.at(-1)).toBe(mine.accessToken);
+    expect((await near({ at: { lat: 1, lon: 1 } })).statusCode).toBe(400);
+    expect((await near({ at: AT, session: { accessToken: 'x' } })).statusCode).toBe(400);
+  });
+});
+
+describe('the street under the pin (Tapsi reverse geocoding)', () => {
+  const LIVE = { result: 'OK', data: { place: { address: 'ابتدای پیروزی، بلوار سرافرازان، نرسیده به میدان حر، رز، رز 8', shortAddress: 'ابتدای پیروزی، بلوار سرافرازان،  نرسیده به میدان حر', location: { latitude: 36.30019, longitude: 59.51536 } } } };
+  it('reads the short address', () => {
+    expect(parseAddress(LIVE)).toBe('ابتدای پیروزی، بلوار سرافرازان، نرسیده به میدان حر');
+    expect(parseAddress({ data: { place: { address: 'میدان <b>شهدا</b>' } } })).toBe('میدان bشهدا/b');
+    expect(parseAddress({ data: {} })).toBeNull();
+  });
+  it('answers from the shared session, a day per cell', async () => {
+    let calls = 0; const kinds: string[] = [];
+    const client: TapsiClient = {
+      preview: async () => { throw new Error('unused'); }, refresh: async () => { throw new TapsiError('unauthorized'); },
+      address: async (_s, _at, kind) => { calls++; kinds.push(kind); return parseAddress(LIVE); },
+    };
+    const app = buildServer({ tapsi: { client, service: memoryStore(SESSION) as any } });
+    const ask = (payload: unknown) => app.inject({ method: 'POST', url: '/app/api/tapsi/address', payload: payload as object });
+    const a = await ask({ at: { lat: 36.30019, lon: 59.51536 } });
+    expect(a.json()).toEqual({ schemaVersion: 1, address: 'ابتدای پیروزی، بلوار سرافرازان، نرسیده به میدان حر' });
+    await ask({ at: { lat: 36.300191, lon: 59.515362 } });
+    expect(calls).toBe(1);
+    await ask({ at: { lat: 36.30019, lon: 59.51536 }, kind: 'destination' });
+    expect(kinds).toEqual(['origin', 'destination']);
+    expect((await ask({ at: { lat: 'x' } })).statusCode).toBe(400);
+    const none = buildServer({ tapsi: { client, service: memoryStore(null) as any } });
+    expect((await none.inject({ method: 'POST', url: '/app/api/tapsi/address', payload: { at: { lat: 36.1, lon: 59.1 } } })).statusCode).toBe(503);
   });
 });

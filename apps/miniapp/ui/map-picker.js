@@ -61,7 +61,7 @@ const PLACE_ICON = {
   parking: { ico: 'parking', color: '#155EEF', z: 16.5, named: false }, shop: { ico: 'store', color: '#667085', z: 17.5, named: false },
   office: { ico: 'store', color: '#667085', z: 17.5, named: false },
 };
-export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, routes = null, live = null, onInteract = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5, quiet = false, transit = null }) {
+export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, routes = null, live = null, onInteract = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5, quiet = false, transit = null, onMove = null, onSettle = null }) {
   let focus = focusY;
   // `focus`: where the pin sits, as a share of the map's height (a card over the lower part moves it up). The picked point
   // is always the one under the pin.
@@ -69,7 +69,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   const status = h('p', { class: ['fd-note', 'tp-map__status'], role: 'status' });
   const pickAt = (name, fn) => {
     const { lat, lon } = mapPointAt(center);
-    fn({ lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, precision: 'coordinates', name });
+    fn({ lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, precision: 'coordinates', name: typeof name === 'function' ? name() : name });
   };
   const confirms = (choices ?? [{ text: `تأیید ${label}`, name: `${label} روی نقشه`, onPick }]).map(c =>
     h('button', { type: 'button', class: ['cm-btn', c.ghost && 'cm-btn--ghost'], disabled: true, onClick: () => pickAt(c.name ?? c.text, c.onPick) }, c.text));
@@ -105,12 +105,20 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   const observe = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
   // While the map moves the pin lifts (its shadow stays on the point), and settles when the map stops.
   let movingEl = null;
+  // `onMove()` when the map starts moving, `onSettle(point)` once it has stopped (the pin's point), e.g. to read its street.
+  let settled = true, settleTimer = 0;
+  const settleSoon = (ms = 260) => {
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => { if (interacting || fling) return; settled = true; onSettle?.(mapPointAt(center)); }, ms);
+  };
   const touch = () => {
     interacting = true;
+    if (settled) { settled = false; onMove?.(); }
     movingEl?.classList.add('is-moving');
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { interacting = false; if (!fling) movingEl?.classList.remove('is-moving'); schedule(); }, 160);
+    clearTimeout(idleTimer); clearTimeout(settleTimer);
+    idleTimer = setTimeout(() => { interacting = false; if (!fling) { movingEl?.classList.remove('is-moving'); settleSoon(); } schedule(); }, 160);
   };
+  let busStopsOn = true;
   // A flick keeps the map gliding and slowing down, as in other map apps (velocity in CSS px per ms, from the last moves).
   let fling = 0, velocity = { x: 0, y: 0 };
   const stopFling = () => { if (fling) cancelAnimationFrame(fling); fling = 0; };
@@ -293,7 +301,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     if (!transit) return;
     const surface = color('--surface') || '#fff';
     const inView = (x, y) => x > -12 && x < width + 12 && y > -12 && y < height + 12;
-    if (transit.busStops && zoom >= BUS_Z) {
+    if (transit.busStops && busStopsOn && zoom >= BUS_Z) {
       const bus = color('--map-bus') || PLACE_ICON.bus.color;
       let names = 0;
       for (const key of keys) {
@@ -482,17 +490,22 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     if (lines.length && live?.()) drawLive(context, lines, live(), world, x0, y0, color);
     drawTransit(context, tileZoom === 13 ? [...visible].filter(k => k.startsWith('13/')) : [], world, x0, y0, width, height, occupied, style, color);
     const dots = [...(other ? [{ ...other, kind: 'previous' }] : []), ...(markers?.() ?? [])];
+    // A radar (a ride being sought) is drawn first, under the pins, and keeps the map animating while it is there.
+    dots.sort((a, b) => (b?.kind === 'radar') - (a?.kind === 'radar'));
+    let radarOn = false;
     const scanDots = [];
     for (const dot of dots) {
       if (!Number.isFinite(dot?.lat) || !Number.isFinite(dot?.lon)) continue;
       const point = projectMapPoint(dot);
-      if (dot.kind === 'car') { drawCar(context, point.x * world - x0, point.y * world - y0, dot.bearing, color); continue; }
+      if (dot.kind === 'car') { drawCar(context, point.x * world - x0, point.y * world - y0, dot, color); continue; }
+      if (dot.kind === 'radar') { drawRadar(context, point.x * world - x0, point.y * world - y0, dot, color); radarOn = true; continue; }
       if (dot.kind === 'scan') { scanDots.push([dot, point.x * world - x0, point.y * world - y0]); continue; }
       if (dot.kind === 'driver') { drawDriver(context, point.x * world - x0, point.y * world - y0, dot.bearing, color); continue; }
       const fill = color(dot.kind === 'from' ? '--map-from' : dot.kind === 'to' ? '--map-to' : dot.kind === 'alt' ? '--map-alt' : '--map-previous');
       if (dot.kind === 'from' || dot.kind === 'to') drawEnd(context, point.x * world - x0, point.y * world - y0, dot.kind, fill, color('--surface') || '#fff', style.fontFamily);
       else { context.beginPath(); context.arc(point.x * world - x0, point.y * world - y0, 7, 0, Math.PI * 2); context.fillStyle = fill; context.fill(); context.stroke(); }
     }
+    if (radarOn && active) requestAnimationFrame(schedule);
     // The points «کمترین قیمت ممکن» prices, over everything else: the best last so it is never covered.
     scanDots.sort((a, b) => (a[0].tone === 'best') - (b[0].tone === 'best'));
     for (const [dot, x, y] of scanDots) drawScan(context, x, y, dot, color, style.fontFamily);
@@ -561,16 +574,38 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   }
 
   /** A free car around the pickup: a small dot with a short pointer for its heading (the person's own driver is drawn larger). */
-  function drawCar(ctx, x, y, bearing, color) {
-    const fill = color('--map-car') || '#7a8a8a';
+  /** Rings spreading from the pickup in the provider's colour while a driver is sought (as ride apps do). */
+  function drawRadar(ctx, x, y, { brand }, color) {
+    const fill = brand === 'tapsi' ? color('--brand-tapsi') || '#f05623' : brand === 'snapp' ? color('--brand-snapp') || '#06c167' : color('--accent') || '#0e8a86';
+    const t = (performance.now() % 2400) / 2400;
     ctx.save();
-    if (Number.isFinite(bearing)) {
-      const a = (bearing - 90) * Math.PI / 180;
-      ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * 9, y + Math.sin(a) * 9); ctx.lineTo(x + Math.cos(a + 2.5) * 4, y + Math.sin(a + 2.5) * 4); ctx.lineTo(x + Math.cos(a - 2.5) * 4, y + Math.sin(a - 2.5) * 4);
-      ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+    for (let k = 0; k < 3; k++) {
+      const f = (t + k / 3) % 1, r = 14 + f * 110;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.globalAlpha = (1 - f) * 0.28; ctx.fillStyle = fill; ctx.fill();
+      ctx.globalAlpha = (1 - f) * 0.7; ctx.lineWidth = 1.5; ctx.strokeStyle = fill; ctx.stroke();
     }
-    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
-    ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill();
+    ctx.restore();
+  }
+  /** A free car (or motorbike) seen from above, turned to its heading, in its provider's colour (Snapp green, Tapsi orange). */
+  function drawCar(ctx, x, y, { bearing, brand, vehicle }, color) {
+    const fill = (brand === 'tapsi' ? color('--brand-tapsi') || '#f05623' : brand === 'snapp' ? color('--brand-snapp') || '#06c167' : '') || color('--map-car') || '#7a8a8a';
+    const moto = vehicle === 'moto', w = moto ? 4 : 7, l = moto ? 11 : 14, r = moto ? 2 : 2.5;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((Number.isFinite(bearing) ? bearing : 0) * Math.PI / 180);
+    ctx.shadowColor = 'rgba(0,0,0,.28)'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1;
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-w / 2 - 1, -l / 2 - 1, w + 2, l + 2, r + 1) : ctx.rect(-w / 2 - 1, -l / 2 - 1, w + 2, l + 2);
+    ctx.fillStyle = '#fff'; ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-w / 2, -l / 2, w, l, r) : ctx.rect(-w / 2, -l / 2, w, l);
+    ctx.fillStyle = fill; ctx.fill();
+    if (!moto) {   // windscreen at the front, rear window at the back
+      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      ctx.fillRect(-w / 2 + 1.2, -l / 2 + 2.6, w - 2.4, 2.4);
+      ctx.fillStyle = 'rgba(255,255,255,.55)';
+      ctx.fillRect(-w / 2 + 1.4, l / 2 - 3.6, w - 2.8, 1.6);
+    }
     ctx.restore();
   }
 
@@ -852,8 +887,11 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       if (Number.isFinite(z)) { target = clamp(z, MIN_ZOOM, MAX_ZOOM); anchor = null; if (!animate) zoom = target; }
       setConfirm(true);
       schedule();
+      if (onSettle) { settled = false; onMove?.(); settleSoon(animate ? 700 : 120); }
     },
     redraw: schedule,
+    /** Bus stops on or off (off while picking a point, so the map stays calm as in ride apps). */
+    setBusStops(on) { if (busStopsOn !== Boolean(on)) { busStopsOn = Boolean(on); schedule(); } },
     /** Moves the focus point (share of the height): navigation keeps the person low so more road ahead is visible. */
     setFocus(v) { if (Number.isFinite(v) && v > 0.2 && v < 0.85 && v !== focus) { focus = v; schedule(); } },
     /** When a finger last touched the map (a follow camera waits a little after that, as in other map apps). */

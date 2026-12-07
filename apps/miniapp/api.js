@@ -296,6 +296,18 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (data?.schemaVersion !== 1 || !Array.isArray(data.services) || (data.session && !validTapsiSession(data.session))) throw new ApiError('server');
       return data;
     },
+    // The street under a map point (Tapsi's reverse geocoding; null when Tapsi has none).
+    async tapsiAddress(at, kind = 'origin', signal) {
+      const data = await post('api/tapsi/address', { at: { lat: at.lat, lon: at.lon }, kind }, signal);
+      if (data?.schemaVersion !== 1 || (data.address !== null && typeof data.address !== 'string')) throw new ApiError('server');
+      return data.address;
+    },
+    // Free Tapsi cars around the pickup (the person's session when linked, else the shared one).
+    async tapsiNearby(at, signal, session = null) {
+      const data = await post('api/tapsi/nearby', { at: { lat: at.lat, lon: at.lon }, ...(session ? { session } : {}) }, signal);
+      if (data?.schemaVersion !== 1 || !Array.isArray(data.nearby?.cars) || (data.session && !validTapsiSession(data.session))) throw new ApiError('server');
+      return data;
+    },
     // The person's own Tapsi: sign in (number -> SMS code), request a ride, follow it, cancel it. Sessions stay on the device.
     async tapsiOtp(phone, loginId, signal) {
       const data = await post('api/tapsi/otp', { phone, ...(loginId ? { loginId } : {}) }, signal);

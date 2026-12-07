@@ -134,7 +134,7 @@ test('trip: the same trip asks Snapp too; a rotated session replaces the stored 
   await selects[0].dispatch('change', '1:کوثر'); await selects[1].dispatch('change', '1:شریعتی');
   const search = findAll(view.el, n => n.tagName === 'button' && /مسیر/.test(n.textContent) && !/جابه/.test(n.textContent)).at(-1);
   await search.dispatch('click'); await flushView(); await flushView();
-  assert.match(text(view.el), /قیمت لحظه‌ای اسنپ/);
+  assert.match(text(view.el), /تاکسی اینترنتی/);
   assert.match(text(view.el), /با حساب اسنپ شما/);
   assert.deepEqual(store.snappSession(), rotated);
   mode = 'expired';
@@ -286,10 +286,11 @@ test('every ride type but intercity has a request button; the price slider sets 
   const range = findAll(request.el, n => n.tagName === 'input')[0];
   assert.ok(range, 'the slider is shown');
   assert.match(request.el.textContent, /۱۰۰٬۰۰۰ تومان/);
-  await button(request.el, '+').dispatch('click');
+  await range.dispatch('input', '2');
   assert.match(request.el.textContent, /۱۱۵٬۰۰۰ تومان/);
   assert.match(request.el.textContent, /بیشتر/);
-  const confirm = button(request.el, 'تأیید و ارسال درخواست');
+  assert.doesNotMatch(request.el.textContent, /۳۶٫|36\.29/, 'no coordinates on the sheet');
+  const confirm = button(request.el, 'درخواست اسنپ');
   assert.equal(confirm.disabled, false, 'the quote enabled the button');
   confirm.removeAttribute('disabled'); // the test DOM does not mirror the property onto the attribute as a browser does
   await confirm.dispatch('click');
@@ -340,11 +341,11 @@ test('after a request the ride state is followed: searching with Snapp’s text,
   tr.start(); await flushView();
   assert.match(text(), /در حال ثبت درخواست/);
   clock = 65_000; await queued.shift()(); await flushView();
-  assert.match(text(), /در جست‌وجوی راننده/); assert.match(text(), /به ۸ رانندهٔ نزدیکتان ارسال/); assert.match(text(), /زمان جست‌وجو: ۱:۰۵/);
+  assert.match(text(), /در جست‌وجوی راننده/); assert.match(text(), /به ۸ رانندهٔ نزدیکتان ارسال/); assert.match(text(), /۱:۰۵/); assert.match(text(), /اسنپ در حال پیدا کردن راننده/);
   const cancel = findAll(tr.el, n => n.tagName === 'button')[0];
   assert.equal(cancel.hidden, false);
   await queued.shift()(); await flushView();
-  assert.match(text(), /راننده پیدا شد/); assert.match(text(), /رضا · خودرو: سمند/);
+  assert.match(text(), /راننده پیدا شد/); assert.match(text(), /رضا/); assert.match(text(), /سمند/);
   await cancel.dispatch('click'); await flushView();
   assert.deepEqual(cancels, [['r1', 2]]);
   assert.match(text(), /سفر لغو شد/);
