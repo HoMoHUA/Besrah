@@ -1,0 +1,136 @@
+# Tapsi passenger web API (read 2026-12-07)
+
+This was read from Tapsi's passenger web app (`app.tapsi.cab`, `x-agent` `v2.2|passenger|WEBAPP|9.3.0`) and its sign-in app
+(`accounts.tapsi.ir`). We then logged in once with the owner's account (with the owner's permission) and called the
+read-only endpoints below. **No ride was requested.** The ride request, ride status and cancel shapes are copied from the
+app's code and are **not yet verified**. The owner's session, phone and ids are not stored anywhere in this repository.
+
+Hosts:
+
+| Host | Use |
+| --- | --- |
+| `https://api.tapsi.cab/api/v{2,2.1,2.2,2.3,3,3.1}/…` | Passenger API |
+| `https://accounts-api.tapsi.ir/api/v1/sso-user/…` | Sign-in |
+| `https://arapi.tapsi.cab/api/v2.1/user/sso/token` | Token |
+
+## Sign-in (OIDC, client `tapsi.cab.passenger`, scope `PASSENGER`)
+
+Discovery is at `GET api.tapsi.cab/api/v2/user/sso/.well-known/openid-configuration`:
+
+- authorization: `accounts.tapsi.ir/login`;
+- token: `arapi.tapsi.cab/api/v2.1/user/sso/token`;
+- end session: `arapi.tapsi.cab/api/v2.1/user/logout/web`.
+
+The sign-in page is a step machine. Every step is `POST accounts-api.tapsi.ir/api/v1/sso-user/auth` (JSON, cookies included).
+
+| Step key (`selected_step_key`) | Body | Answer |
+| --- | --- | --- |
+| `START` | `client_id, redirect_uri, scopes, oidc_state, oidc_response_type:"CODE", oidc_response_mode:"QUERY"` | `session_id`, `default_next_step_key: PROMPT_FOR_PHONE_NUMBER` |
+| `PROMPT_FOR_PHONE_NUMBER` | `session_id` | `default_next_step_key: PROMPT_FOR_SMS_CODE` (or `…ROBOCALL_CODE`) |
+| `PROMPT_FOR_SMS_CODE` | `session_id, phone_number` | a 5-digit SMS code is sent; `sms_code_resend_allowed_after_seconds` (≈120) |
+| `VALIDATE_SMS_CODE` | `session_id, sms_code` (+ `captcha_code` when asked) | `redirect_url` back to the app with `?code=…`, or `default_next_step_key: REGISTER` for a new user |
+
+- When `next_step_keys_requiring_captcha` is not empty, the answer carries a `captcha_url` (an image).
+- On 2026-12-07 no captcha was asked.
+- `error_keys[]` holds the errors.
+
+The app then exchanges the code at the token endpoint (oidc-client, PKCE). The result is two **httpOnly cookies on
+`.tapsi.cab`**:
+
+- `accessToken`: a JWT that lives **7 days**;
+- `refreshToken`: lives **180 days**.
+
+The app refreshes with `grant_type=refresh_token, refresh_token=__EMPTY__` (the real one travels in the cookie).
+
+Server-side calls work with either of these:
+
+- `Cookie: accessToken=<jwt>`;
+- the header `x-authorization: <jwt>`.
+
+`Authorization: Bearer` gives 401. Send `x-agent: v2.2|passenger|WEBAPP|9.3.0||5.0` as the app does.
+
+## Price for a trip — `POST v3.1/ride/preview` ✅ verified
+
+```json
+{ "origin": {"location": {"latitude": 36.2879, "longitude": 59.6157}},
+  "destinations": [{"location": {"latitude": 36.3427, "longitude": 59.4930}}],
+  "rider": null, "needTrunk": false, "silentMode": false, "waitingTime": 0, "gateway": "CAB",
+  "initiatedVia": "WEB", "metadata": {"flowType": "ORIGIN_FIRST", "previewType": null} }
+```
+
+The answer is `data{…}`:
+
+- `token`: the preview token a ride request needs;
+- `ttl`: 60 s;
+- `origin` / `destinations[]`: `{location, address, shortAddress, city, province}`;
+- `tabs[]`: `{key: CAR | MOTO_TAXI | DELIVERY, title, items[].service}`. Each `service` has:
+  - `key`;
+  - `isAvailable`;
+  - `subtitle` («پایان سفر: ۰۹:۳۷» or «تا ۱۰ دقیقه صبر کنید»);
+  - `disclaimer`;
+  - `prices[]{type: CERTAIN, numberOfPassengers, passengerShare, discount}`;
+  - `defaultPriceStep`;
+  - `pickupSuggestions[]`.
+
+**Prices are in toman.** Tapsi's own screen showed ۲۰۸ هزار for `passengerShare: 208000`.
+
+- Several `prices[]` entries make Tapsi's price slider («پیشنهاد قیمت»). The first entry is the base price.
+- Haram → Vakilabad (≈ 36 min) on 2026-12-07 09:00:
+
+| Service key | Shown as | Price (toman) | Note |
+| --- | --- | --- | --- |
+| `STANDARD` | عادی | 208,000 | slider up to 271,000 |
+| `WAIT_AND_SHARE` | باهمسفر | 145,000 | waits up to 15 min |
+| `WAIT_AND_SAVE` | عجله ندارم | 197,000 | waits up to 10 min |
+| `PLUS` | تپسی پلاس | 249,000 | |
+| `TAPSI_MOTO` | motorbike | 354,000 | |
+| `DELIVERY` | parcel | 239,000 | |
+
+`GET v3/ride/preview/transparency/{serviceKey}` (the price breakdown) returned 500 outside the app flow.
+
+## Other read-only endpoints ✅ verified
+
+| Endpoint | Answer |
+| --- | --- |
+| `POST v2/location/drivers {location:{latitude,longitude}}` | `nearDrivers[]{location{latitude,longitude,bearing}, available, serviceCategoryType (NORMAL, BIKE_DELIVERY…), vehicleType (CAR, MOTORCYCLE), id}`. 30 cars near the Haram. **Usable as "Tapsi cars near you" on Besrah's map.** |
+| `POST v2.2/search?mode=DESTINATION {iconVersion:"2", query, location, camera, selectedOrigin}` | `results[]{id, type, iconUrl, location, title, subtitle, entrances[], requiresPoiFeedback}`. Local results: 33 for «بیمارستان امام رضا» in Mashhad. |
+| `GET v2.2/search/nearby?latitude&longitude&radius&zoomLevel` | places near a point |
+| `POST v2/location/origin {location}` (and `/destination`) | reverse geocode: `place{address, shortAddress, location}` |
+| `GET v2/smartLocation` | the person's saved places: `smartLocations[]{id, iconId, title, type: FAVORITE, place{address, shortAddress, location}}`. Can be imported like Snapp's. |
+| `GET v2.3/ride/history?limit&page&gateway=CAB&statuses=FINISHED,CANCELED` | `rides[]{id, serviceKey, passengerShare, status, createdAt, origin, destinations, carCategory}` |
+| `GET v3/smartLocation/suggestOrigin`, `/suggestDestination`, `/suggestRide` | Tapsi's suggestions |
+| `GET v3/superApp/user/activeOrders` | the person's active ride, if any |
+
+## Deep link that opens Tapsi with the trip filled in ✅ verified (web)
+
+`https://app.tapsi.cab/preview?origin=[lng,lat]&destinations=[[lng,lat]]`
+
+Note the order is **longitude first**. The values are JSON arrays, URL-encoded. Optional: `waitingTime`,
+`preferSilentRide`, `isTrunkRequired`. With a signed-in session the page opens on the price list with «درخواست تپسی».
+Without a session it goes to sign-in first. Whether the Android app catches this link is not checked.
+
+## Ride request, status, cancel — from the app's code, NOT verified
+
+| Action | Call |
+| --- | --- |
+| Request | `POST v3/ride-request/{serviceKey}/request {origin, destinations, previewToken, rider, waitingTime, gateway:"CAB", serviceOptions}`. `previewToken` is `data.token` from the preview and lives 60 s. |
+| Status | `GET v2.3/ride/{rideId}` |
+| Cancel while finding a driver | `DELETE v2.1/ride/request/{requestId}` |
+| Cancel after a driver accepted | `DELETE v2/ride/{rideId} {cancellationReason?}`; reasons from `GET v3/active-ride/{rideId}/cancelReasons` |
+| Give-up warning before cancelling | `GET v3/ride-request/{serviceKey}/request/{id}/give-up-details` |
+
+- Change destination or waiting time: `PUT v3/ride/{id}/destination` (price first: `…/destination/pricePreview`).
+- The driver's live position comes over **socket.io** on `api.tapsi.cab/socket.io/`. A push carries `params.location{driverLocation, timestamp}`. Also see `POST v2.3/ride/{id}/driverProximity`.
+- Checking these needs one real test ride, which needs the owner's explicit permission.
+
+## Fit with Besrah
+
+| Feature | Session | Notes |
+| --- | --- | --- |
+| Tapsi price next to Snapp's on the trip page | yes | `ride/preview`; prices in toman; same slider idea as Snapp. |
+| "Open in Tapsi" button with the trip filled in | no | the deep link above |
+| Nearby Tapsi cars on the map | yes | `location/drivers` |
+| Import Tapsi saved places | yes | `smartLocation` |
+| Place search | yes | adds to own and Snapp results |
+
+The session should stay on the person's phone (the Android bridge), as for Snapp. The core only passes it through.
