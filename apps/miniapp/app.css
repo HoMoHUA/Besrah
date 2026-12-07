@@ -1618,3 +1618,9 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .tp-nav-arrow .hms { font-size: 1em; }
 .tp-nav-flip { transform: scaleX(-1); }
 .tp-nav-then__mark { display: inline-grid; place-items: center; inline-size: 1.4em; block-size: 1.4em; font-size: 15px; background: none; }
+
+.tapsi-price { display: grid; gap: 8px; padding: 14px; }
+.tapsi-price__verdict { margin: 0; padding: 10px 12px; border-radius: 12px; font-weight: 700; background: var(--surface-2, #eef3ef); }
+.tapsi-price__verdict--tapsi { background: #e3f3ea; color: #0b5a3a; }
+.tapsi-price__verdict--snapp { background: #e6f0fb; color: #174a86; }
+.tapsi-price__cheapest { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }

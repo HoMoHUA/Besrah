@@ -49,11 +49,26 @@ Server-side calls work with either of these:
 
 `Authorization: Bearer` gives 401. Send `x-agent: v2.2|passenger|WEBAPP|9.3.0||5.0` as the app does.
 
+## Refresh the session ✅ verified 2026-12-07
+
+`POST https://arapi.tapsi.cab/api/v2.1/user/sso/token`, form-encoded, with the two cookies sent in `Cookie:`:
+
+```
+grant_type=refresh_token&refresh_token=__EMPTY__&client_id=tapsi.cab.passenger&scope=PASSENGER
+&device_info={"platform":"WEBAPP","product":"PASSENGER"}
+```
+
+The answer is `200 {result:"OK", data:{}}` with **new** `accessToken` (7 days) and `refreshToken` (180 days) in `Set-Cookie`. Tapsi
+rotates both at every refresh, so the new pair must be saved at once and only one refresh may run at a time.
+
 ## Price for a trip — `POST v3.1/ride/preview` ✅ verified
 
+**Points are flat `{latitude, longitude}`.** Wrapping them as `{location:{…}}` (the shape of the `origin`/`destinations` in the answer)
+reads as an unknown place and gives 400 «در حال حاضر در محدوده درخواستی شما فعال نیستیم». Checked 2026-12-07 with the same session.
+
 ```json
-{ "origin": {"location": {"latitude": 36.2879, "longitude": 59.6157}},
-  "destinations": [{"location": {"latitude": 36.3427, "longitude": 59.4930}}],
+{ "origin": {"latitude": 36.2879, "longitude": 59.6157},
+  "destinations": [{"latitude": 36.3427, "longitude": 59.4930}],
   "rider": null, "needTrunk": false, "silentMode": false, "waitingTime": 0, "gateway": "CAB",
   "initiatedVia": "WEB", "metadata": {"flowType": "ORIGIN_FIRST", "previewType": null} }
 ```
@@ -122,6 +137,16 @@ Without a session it goes to sign-in first. Whether the Android app catches this
 - Change destination or waiting time: `PUT v3/ride/{id}/destination` (price first: `…/destination/pricePreview`).
 - The driver's live position comes over **socket.io** on `api.tapsi.cab/socket.io/`. A push carries `params.location{driverLocation, timestamp}`. Also see `POST v2.3/ride/{id}/driverProximity`.
 - Checking these needs one real test ride, which needs the owner's explicit permission.
+
+## What Besrah does with it (2026-12-07)
+
+- `POST /app/api/tapsi/price {from, to, session?}` (`packages/core/src/providers/tapsi.ts`). Without `session` the service's own session
+  answers (file named by `BESRAH_TAPSI_SERVICE_FILE`, 0600, refreshed and rewritten by the service, cached 45 s per ~110 m cell pair, 30
+  calls a minute for everybody); with `session` that one call uses it and a refreshed pair is handed back, nothing is stored.
+- The trip page shows «قیمت لحظه‌ای تپسی» under the route options and, when Snapp is linked, who is cheaper right now (اسنپ against
+  تپسی عادی) and the cheapest car of either. Intercity services (`INTER_CITY`, `VIP_INTER_CITY`) are listed but not compared.
+- Not built yet: signing in to Tapsi inside Besrah (the SMS step machine above plus the code exchange) for a person's own session;
+  ride request, status and cancel (need the owner's per-ride permission).
 
 ## Fit with Besrah
 
