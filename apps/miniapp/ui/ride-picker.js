@@ -86,7 +86,7 @@ export function createRidePicker({ snapp = null, tapsi = null, state = {}, can =
       cta.disabled = false;
       const direct = can(sel.provider);
       cta.textContent = direct ? `درخواست ${sel.name}` : `ادامه در ${NAME[sel.provider]}`;
-      cta.onclick = () => (direct ? onRequest?.(sel, state.index) : onOpenApp?.(sel.provider));
+      cta.addEventListener('click', () => (direct ? onRequest?.(sel, state.index) : onOpenApp?.(sel.provider)));
       linkNote.hidden = direct || !onLink;
       linkNote.replaceChildren(...(direct || !onLink ? [] : [h('span', { text: `برای درخواست از همین‌جا، ` }),
         h('button', { type: 'button', class: 'tp-link', onClick: () => onLink(sel.provider) }, `حساب ${NAME[sel.provider]} را وصل کنید`), h('span', { text: '.' })]));

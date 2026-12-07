@@ -23,7 +23,8 @@ export function priceSteps({ prices, index = 0, base = 0, label = 'پیشنها�
   function show() {
     range.value = String(i);
     range.setAttribute('aria-valuetext', toman(prices[i]));
-    fill.setAttribute('style', `width: ${last ? (i / last) * 100 : 0}%`);
+    // CSSOM, not a style attribute: the page's CSP (style-src 'self') refuses inline style attributes.
+    if (fill.style) fill.style.width = `${last ? (i / last) * 100 : 0}%`;
     [...dots.children].forEach((d, k) => d.classList.toggle('is-on', k <= i));
     const d = prices[i] - prices[base];
     hint.textContent = d > 0 ? `${toman(d)} بیشتر؛ راننده زودتر پیدا می‌شود.` : d < 0 ? `${toman(-d)} کمتر؛ پیدا شدن راننده ممکن است طول بکشد.` : 'قیمت پایه';

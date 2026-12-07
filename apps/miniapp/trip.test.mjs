@@ -526,3 +526,116 @@ test('both ends chosen: the pin goes, the trip is asked at once, and pressing «
   await button(view.el, 'مسیر را پیدا کن').dispatch('click'); await flushView();
   assert.equal(requests.filter(r => r.url === 'api/trip').length, 1);
 });
+
+// ── Back walks through the steps (origin → destination → route) instead of leaving the page ──
+// A tiny model of the browser history around the page: entries carry the step token, `back()` is the phone's back button.
+function setupHistory(t) {
+  installFoodDom(t, {});
+  const requests = [];
+  const api = createApi({ fetch: async (url, init) => {
+    requests.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+    if (url === 'api/places') return new Response(JSON.stringify({ schemaVersion: 1, geocoder: 'ok', places: [{ kind: 'address', name: 'دانشگاه فردوسی', lat: 36.29421, lon: 59.59678, precision: 'geocoded' }, { kind: 'station', name: 'ایستگاه غدیر', lat: 36.25683, lon: 59.6202, precision: 'station' }] }));
+    if (url === 'api/trip') return new Response(JSON.stringify(reply()));
+    throw new Error('unexpected request ' + url);
+  } });
+  const stack = [null]; let at = 0;   // entry 0: the page was just opened (the entry below it would be the previous page)
+  const log = [];
+  let view;
+  const actions = {
+    go() {},
+    viewToken: () => stack[at],
+    pushView: (_v, token) => { stack.splice(at + 1); stack.push(token); at++; log.push(`push:${token}`); },
+    markView: (_v, token) => { stack[at] = token; log.push(`mark:${token}`); },
+  };
+  view = createTripView({ api, state: {}, actions });
+  return {
+    view, requests, stack, log,
+    // true when the press stayed inside the page; false when it would leave it (no entry below the page's first)
+    back() {
+      if (at === 0) return false;
+      at--;
+      if (view.applyViewToken(stack[at]) === 'consumed') actions.pushView('trip', view.viewToken());
+      return true;
+    },
+    forward() { if (at >= stack.length - 1) return false; at++; view.applyViewToken(stack[at]); return true; },
+  };
+}
+const stepOf = view => (button(view.el, 'تأیید مبدأ').hidden === false ? 'from' : button(view.el, 'تأیید مقصد').hidden === false ? 'to' : button(view.el, 'مسیر را پیدا کن').hidden === false ? 'done' : '?');
+
+test('Back after choosing the origin returns to choosing the origin; the page is left only from the first step', async t => {
+  const h = setupHistory(t);
+  h.view.onShow(); await flushView();
+  await choose(h.view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await flushView();
+  assert.equal(stepOf(h.view), 'to');
+  assert.equal(h.back(), true);
+  assert.equal(stepOf(h.view), 'from', 'back from the destination step is the origin step');
+  assert.match(text(h.view), /دانشگاه فردوسی/, 'the chosen origin is not lost');
+  assert.equal(button(h.view.el, 'تأیید مبدأ').hidden, false);
+  assert.equal(h.back(), false, 'only now would Back leave the page');
+});
+
+test('Back from the route returns to the destination with the origin and destination kept, then to the origin', async t => {
+  const h = setupHistory(t);
+  h.view.onShow(); await flushView();
+  await choose(h.view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی');
+  await choose(h.view, 'مقصد', 'غدیر', 'ایستگاه غدیر'); await flushView(); await flushView();
+  assert.equal(stepOf(h.view), 'done');
+  assert.deepEqual(h.stack, [null, 'to', 'done']);
+  const trips = h.requests.filter(r => r.url === 'api/trip').length;
+  assert.equal(h.back(), true);
+  assert.equal(stepOf(h.view), 'to');
+  assert.match(text(h.view), /دانشگاه فردوسی/); assert.match(text(h.view), /ایستگاه غدیر/);
+  assert.doesNotMatch(text(h.view), /مترو از شریعتی/, 'the route of the earlier step is gone');
+  assert.equal(h.back(), true);
+  assert.equal(stepOf(h.view), 'from');
+  // Forward (or choosing again) brings the route back by asking for it once
+  assert.equal(h.forward(), true); assert.equal(stepOf(h.view), 'to');
+  assert.equal(h.forward(), true); await flushView(); await flushView();
+  assert.equal(stepOf(h.view), 'done');
+  assert.equal(h.requests.filter(r => r.url === 'api/trip').length, trips + 1);
+  h.view.onHide?.();
+});
+
+test('Back while the route is being followed ends the following and stays on the route', async t => {
+  const carOption = { id: 'c', kind: 'car', title: 'با خودرو', leaveAt: '16:00', leaveEpoch: 1, arriveAt: '16:10', arriveEpoch: 2, totalS: 600, ifMissed: null, notes: [],
+    legs: [{ type: 'car', durationS: 600, distanceM: 2150, basis: 'routed', traffic: 'provider_traffic', path: '_zp|E_bdjJ?od@?od@?od@?od@',
+      steps: [{ text: 'در بلوار وکیل آباد حرکت کنید', kind: 'depart', modifier: null, lat: 36.3, lon: 59.5, distanceM: 1080 }, { text: 'در مقصد قرار دارید', kind: 'arrive', modifier: null, lat: 36.3, lon: 59.524, distanceM: 0 }] }] };
+  let cleared = 0;
+  const watch = { start: () => 1, stop: () => { cleared++; } };
+  installFoodDom(t, { watch });
+  const api = createApi({ fetch: async (url, init) => {
+    if (url === 'api/places') return new Response(JSON.stringify({ schemaVersion: 1, geocoder: 'ok', places: [{ kind: 'address', name: 'دانشگاه فردوسی', lat: 36.29421, lon: 59.59678, precision: 'geocoded' }, { kind: 'station', name: 'ایستگاه غدیر', lat: 36.25683, lon: 59.6202, precision: 'station' }] }));
+    if (url === 'api/trip') return new Response(JSON.stringify(reply({ options: [carOption] })));
+    throw new Error('unexpected request ' + url);
+  } });
+  const stack = [null]; let at = 0;
+  const actions = { go() {}, viewToken: () => stack[at], pushView: (_v, tk) => { stack.splice(at + 1); stack.push(tk); at++; }, markView: (_v, tk) => { stack[at] = tk; } };
+  const view = createTripView({ api, state: {}, actions });
+  view.onShow(); await flushView();
+  await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر'); await flushView(); await flushView();
+  await button(view.el, 'شروع مسیریابی').dispatch('click'); await flushView();
+  const depth = stack.length;
+  at--; const result = view.applyViewToken(stack[at]);   // the phone's Back
+  assert.equal(result, 'consumed'); assert.equal(cleared, 1, 'following ended');
+  actions.pushView('trip', view.viewToken());            // what the app does with a consumed press
+  assert.equal(stepOf(view), 'done', 'the route stays on screen');
+  assert.ok(button(view.el, 'شروع مسیریابی'), 'it can be started again');
+  assert.equal(stack.at(-1), 'done'); assert.equal(stack.length, depth);
+  view.onHide?.();
+});
+
+test('re-entering the page that kept its step marks the new history entry with it, and no step is written twice', async t => {
+  const h = setupHistory(t);
+  h.view.onShow(); await flushView();
+  await choose(h.view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await flushView();
+  const before = h.log.length;
+  h.view.onShow({}); await flushView();   // the same entry shown again: nothing new is written
+  assert.equal(h.log.length, before);
+  // a shop's destination arrives: the in-between steps are not written, only the one it ends on
+  h.log.length = 0;
+  h.view.onShow({ to: { lat: 36.2881, lon: 59.6157, name: 'ساعت رضا، شعبهٔ شهدا' } }); await flushView();
+  assert.equal(stepOf(h.view), 'from');
+  assert.ok(h.log.length <= 1, h.log.join(','));
+  assert.equal(h.stack.at(-1), null);
+  h.view.onHide?.();
+});
