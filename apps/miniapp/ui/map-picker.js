@@ -61,7 +61,7 @@ const PLACE_ICON = {
   parking: { ico: 'parking', color: '#155EEF', z: 16.5, named: false }, shop: { ico: 'store', color: '#667085', z: 17.5, named: false },
   office: { ico: 'store', color: '#667085', z: 17.5, named: false },
 };
-export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, routes = null, live = null, onInteract = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5, quiet = false }) {
+export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, routes = null, live = null, onInteract = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5, quiet = false, transit = null }) {
   let focus = focusY;
   // `focus`: where the pin sits, as a share of the map's height (a card over the lower part moves it up). The picked point
   // is always the one under the pin.
@@ -237,7 +237,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       if (!list) continue;
       for (const [icon, name, lat, lon] of list) {
         const meta = PLACE_ICON[icon] ?? PLACE_ICON.shop;
-        if (zoom < meta.z) continue;
+        if (zoom < meta.z || (transit && (icon === 'bus' || (icon === 'rail' && nearMetro(lat, lon))))) continue;
         const p = projectMapPoint({ lat, lon }), x = p.x * world - x0, y = p.y * world - y0;
         if (x < 10 || x > width - 10 || y < 10 || y > height - 10) continue;
         if (occupied.some(([px, py, pw]) => Math.abs(x - px) < pw + 10 && Math.abs(y - py) < 18)) continue;
@@ -263,6 +263,86 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
         occupied.push([x, y, w]);
       }
     }
+  }
+
+  // Bus stops of each z13 tile (official municipal list, from this app's server) and metro stations: drawn as badges and
+  // tappable. `transit`: { stations: () => [{name, lat, lon, lines}], busStops: true, onStation(st), onBusStop(stop) }.
+  const stopTiles = new Map();
+  function stopsOf(key) {
+    if (stopTiles.has(key)) return stopTiles.get(key);
+    stopTiles.set(key, undefined);
+    if (stopTiles.size > 300) stopTiles.delete(stopTiles.keys().next().value);
+    fetch(new URL(`api/bus/stops/tile/${key}`, document.baseURI)).then(r => (r.ok ? r.json() : null))
+      .then(d => { stopTiles.set(key, Array.isArray(d?.s) ? d.s : []); schedule(); }).catch(() => stopTiles.set(key, []));
+    return undefined;
+  }
+  let hits = [];
+  // A railway place within ~250 m of a metro station is that station: the M badge stands for it.
+  const nearMetro = (lat, lon) => (transit?.stations?.() ?? []).some(st => Math.abs(st.lat - lat) < 0.0023 && Math.abs(st.lon - lon) < 0.0028);
+  const METRO_Z = 11.5, BUS_Z = 15, BUS_NAME_Z = 17;
+  function badge(ctx, x, y, r, fill, surface, square = false) {
+    ctx.beginPath();
+    if (square) { const k = r * 0.32; ctx.moveTo(x - r + k, y - r); ctx.arcTo(x + r, y - r, x + r, y + r, k); ctx.arcTo(x + r, y + r, x - r, y + r, k); ctx.arcTo(x - r, y + r, x - r, y - r, k); ctx.arcTo(x - r, y - r, x + r, y - r, k); ctx.closePath(); }
+    else ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.shadowColor = '#0003'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1;
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; ctx.lineWidth = 2; ctx.strokeStyle = surface; ctx.stroke();
+  }
+  function drawTransit(ctx, keys, world, x0, y0, width, height, occupied, style, color) {
+    hits = [];
+    if (!transit) return;
+    const surface = color('--surface') || '#fff';
+    const inView = (x, y) => x > -12 && x < width + 12 && y > -12 && y < height + 12;
+    if (transit.busStops && zoom >= BUS_Z) {
+      const bus = color('--map-bus') || PLACE_ICON.bus.color;
+      let names = 0;
+      for (const key of keys) {
+        for (const [number, name, lat, lon] of stopsOf(key) ?? []) {
+          const p = projectMapPoint({ lat, lon }), x = p.x * world - x0, y = p.y * world - y0;
+          if (!inView(x, y)) continue;
+          badge(ctx, x, y, 8.5, bus, surface);
+          ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.font = `11px ${ICON_FONT}`; ctx.fillText(String.fromCodePoint(ICON.bus), x, y + 0.5);
+          hits.push({ x, y, r: 16, kind: 'bus', item: { number, name, lat, lon } });
+          if (zoom >= BUS_NAME_Z && names < 30 && !/^بدون نام/.test(name)) {
+            ctx.font = `bold 10.5px ${style.fontFamily}`;
+            const label = faDigits(name.replace(/^\s*ایستگاه\s*/, '').slice(0, 24)), tw = ctx.measureText(label).width;
+            const lx = x - 12 - tw / 2;
+            if (!occupied.some(([px, py, pw]) => Math.abs(lx - px) < pw + tw / 2 && Math.abs(y - py) < 15)) {
+              ctx.lineWidth = 3; ctx.strokeStyle = surface; ctx.fillStyle = bus; ctx.strokeText(label, lx, y); ctx.fillText(label, lx, y);
+              occupied.push([lx, y, tw / 2 + 2]); names++;
+            }
+          }
+          occupied.push([x, y, 10]);
+        }
+      }
+    }
+    if (zoom >= METRO_Z) {
+      const metro = color('--map-metro') || '#1d3f8f', big = zoom >= 14;
+      for (const st of transit.stations?.() ?? []) {
+        if (!Number.isFinite(st?.lat) || !Number.isFinite(st?.lon)) continue;
+        const p = projectMapPoint(st), x = p.x * world - x0, y = p.y * world - y0;
+        if (!inView(x, y)) continue;
+        const r = big ? 10.5 : 8;
+        badge(ctx, x, y, r, metro, surface, true);
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.font = `900 ${big ? 14 : 11}px ${style.fontFamily}`; ctx.fillText('M', x, y + 1);
+        hits.push({ x, y, r: 20, kind: 'metro', item: st });
+        if (zoom >= 13.5) {
+          ctx.font = `bold 11.5px ${style.fontFamily}`;
+          const label = faDigits(st.name), tw = ctx.measureText(label).width, ly = y + r + 9;
+          ctx.lineWidth = 3; ctx.strokeStyle = surface; ctx.fillStyle = metro; ctx.strokeText(label, x, ly); ctx.fillText(label, x, ly);
+          occupied.push([x, ly, tw / 2 + 2]);
+        }
+        occupied.push([x, y, r + 2]);
+      }
+    }
+  }
+  /** The transit badge under a tap (canvas coordinates), the nearest within its radius. */
+  function hitAt(cx, cy) {
+    let best = null, bestD = Infinity;
+    for (const t of hits) { const d = Math.hypot(t.x - cx, t.y - cy); if (d <= t.r && (d < bestD || (t.kind === 'metro' && best?.kind === 'bus' && d < bestD + 6))) { best = t; bestD = d; } }
+    return best;
   }
 
   let sized = '', frameWasBusy = false;
@@ -400,6 +480,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     const lines = routes?.() ?? [];
     if (lines.length) drawRoute(context, lines, world, x0, y0, color);
     if (lines.length && live?.()) drawLive(context, lines, live(), world, x0, y0, color);
+    drawTransit(context, tileZoom === 13 ? [...visible].filter(k => k.startsWith('13/')) : [], world, x0, y0, width, height, occupied, style, color);
     const dots = [...(other ? [{ ...other, kind: 'previous' }] : []), ...(markers?.() ?? [])];
     const scanDots = [];
     for (const dot of dots) {
@@ -409,7 +490,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       if (dot.kind === 'scan') { scanDots.push([dot, point.x * world - x0, point.y * world - y0]); continue; }
       if (dot.kind === 'driver') { drawDriver(context, point.x * world - x0, point.y * world - y0, dot.bearing, color); continue; }
       const fill = color(dot.kind === 'from' ? '--map-from' : dot.kind === 'to' ? '--map-to' : dot.kind === 'alt' ? '--map-alt' : '--map-previous');
-      if (dot.kind === 'from' || dot.kind === 'to') drawEnd(context, point.x * world - x0, point.y * world - y0, dot.kind, fill, color('--surface') || '#fff');
+      if (dot.kind === 'from' || dot.kind === 'to') drawEnd(context, point.x * world - x0, point.y * world - y0, dot.kind, fill, color('--surface') || '#fff', style.fontFamily);
       else { context.beginPath(); context.arc(point.x * world - x0, point.y * world - y0, 7, 0, Math.PI * 2); context.fillStyle = fill; context.fill(); context.stroke(); }
     }
     // The points «کمترین قیمت ممکن» prices, over everything else: the best last so it is never covered.
@@ -454,21 +535,28 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     ctx.restore();
   }
 
-  function drawEnd(ctx, x, y, kind, fill, surface) {
+  /**
+   * The trip's two ends, the same stick pin as the picking pin: a round head on a short stem whose foot is the point.
+   * The origin's head has a white dot, the destination's a flag; a small tag above says «مبدأ» or «مقصد».
+   */
+  function drawEnd(ctx, x, y, kind, fill, surface, family = 'sans-serif') {
+    const HEAD = 13, STEM = 12, hy = y - STEM - HEAD;
     ctx.save();
     ctx.fillStyle = '#0003'; ctx.beginPath(); ctx.ellipse(x, y + 1, 6, 2.5, 0, 0, Math.PI * 2); ctx.fill();
-    if (kind === 'from') {
-      ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fillStyle = surface; ctx.shadowColor = '#0004'; ctx.shadowBlur = 6; ctx.fill();
-      ctx.shadowBlur = 0; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill();
-    } else {
-      // a teardrop 26px tall whose tip is the point
-      ctx.translate(x, y); ctx.shadowColor = '#0004'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
-      ctx.beginPath(); ctx.moveTo(0, 0);
-      ctx.bezierCurveTo(-3, -8, -10, -12, -10, -19); ctx.arc(0, -19, 10, Math.PI, 0); ctx.bezierCurveTo(10, -12, 3, -8, 0, 0);
-      ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
-      ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; ctx.lineWidth = 2; ctx.strokeStyle = surface; ctx.stroke();
-      ctx.beginPath(); ctx.arc(0, -19, 4, 0, Math.PI * 2); ctx.fillStyle = surface; ctx.fill();
-    }
+    ctx.fillStyle = fill; ctx.fillRect(x - 1.5, y - STEM - 2, 3, STEM + 1);
+    ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = surface; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, hy, HEAD, 0, Math.PI * 2);
+    ctx.shadowColor = '#0005'; ctx.shadowBlur = 7; ctx.shadowOffsetY = 2; ctx.fillStyle = fill; ctx.fill();
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; ctx.lineWidth = 3; ctx.strokeStyle = surface; ctx.stroke();
+    ctx.fillStyle = surface; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (kind === 'from') { ctx.beginPath(); ctx.arc(x, hy, 4.5, 0, Math.PI * 2); ctx.fill(); }
+    else { ctx.font = `14px ${ICON_FONT}`; ctx.fillText(String.fromCodePoint(0xF01AB), x + 0.5, hy + 0.5); }
+    const tag = kind === 'from' ? 'مبدأ' : 'مقصد';
+    ctx.font = `800 11px ${family}`;
+    const tw = ctx.measureText(tag).width + 12, ty = hy - HEAD - 13;
+    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x - tw / 2, ty - 9, tw, 18, 6); else ctx.rect(x - tw / 2, ty - 9, tw, 18);
+    ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = surface; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.fillText(tag, x, ty + 0.5);
     ctx.restore();
   }
 
@@ -704,6 +792,11 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     // Double-tap zooms in one level around the tap, as on other map apps.
     const now = Date.now(), still = Math.hypot(event.clientX - p.x0, event.clientY - p.y0) < 10 && now - p.t < 300;
     if (!still) { lastTap = null; if (performance.now() - (p.at ?? 0) < 80) startFling(); return; }
+    if (transit) {
+      const box = canvas.getBoundingClientRect?.();
+      const t = box ? hitAt(event.clientX - box.left, event.clientY - box.top) : null;
+      if (t) { lastTap = null; (t.kind === 'metro' ? transit.onStation : transit.onBusStop)?.(t.item); return; }
+    }
     if (lastTap && now - lastTap.t < 320 && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 30) {
       lastTap = null;
       changeZoom(1, fromCentre(event));

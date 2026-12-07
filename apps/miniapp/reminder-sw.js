@@ -16,7 +16,7 @@ const SHELL = ['./', 'offline.html', 'offline.css', 'manifest.webmanifest', 'the
   'api.js', 'format.js', 'route.js', 'hero.js', 'services.js', 'journey.js', 'bus-data.js', 'bus-paths.js', 'bus-sources.js',
   'ui/dom.js', 'ui/hm7.js', 'ui/toast.js', 'ui/libs.js', 'ui/polyline.js', 'ui/nav.js', 'ui/app-link.js', 'ui/places.js', 'ui/routine.js', 'views/places.js', 'vendor/libs/anime.js', 'vendor/libs/auto-animate.js', 'vendor/libs/bottom-sheet.js', 'ui/searchbox.js', 'ui/sheet.js', 'ui/board.js', 'ui/planner.js', 'ui/station.js',
   'ui/carousel.js', 'ui/service-search.js', 'ui/segmented.js', 'ui/service-card.js', 'ui/ride-tabs.js', 'ui/tracker.js',
-  'ui/rotating-placeholder.js', 'ui/map-picker.js', 'ui/snapp-link.js', 'ui/tapsi-link.js', 'snapp-search.js', 'snapp-insights.js', 'persian.js', 'snapp-device.js', 'snapppay.js', 'snapppay-instore.js', 'ui/snapppay-link.js', 'ui/otp.js', 'ui/snapppay-cards.js',
+  'ui/rotating-placeholder.js', 'ui/map-picker.js', 'ui/snapp-link.js', 'ui/tapsi-link.js', 'ui/ride-brand.js', 'ui/bus-stop.js', 'snapp-search.js', 'snapp-insights.js', 'persian.js', 'snapp-device.js', 'snapppay.js', 'snapppay-instore.js', 'ui/snapppay-link.js', 'ui/otp.js', 'ui/snapppay-cards.js',
   'views/home.js', 'views/stations.js', 'views/services.js', 'views/favourites.js', 'views/about.js', 'views/metro.js',
   'views/bus.js', 'views/food.js', 'views/trip.js', 'views/shop.js', 'views/profile.js', 'views/settings.js',
   'views/saved.js',
@@ -26,7 +26,8 @@ const SHELL = ['./', 'offline.html', 'offline.css', 'manifest.webmanifest', 'the
   'vendor/hm7/fonts/JetBrainsMono-Regular.woff2', 'vendor/hm7/fonts/JetBrainsMono-Bold.woff2',
   'assets/logo.svg', 'assets/icon-192.png', 'assets/hero-brand.svg', 'assets/hero-metro.svg', 'assets/bus-guide.json',
   'assets/services/besrah.svg', 'assets/services/food.svg', 'assets/services/pay.svg', 'assets/services/rail.svg',
-  'assets/services/caravan.svg', 'assets/services/rahyab.svg', 'assets/services/savar.svg'];
+  'assets/services/caravan.svg', 'assets/services/rahyab.svg', 'assets/services/savar.svg',
+  'assets/brands/snapp.png', 'assets/brands/tapsi.png', 'assets/brands/metro-mashhad.png', 'assets/brands/bus-mashhad.png'];
 const NETWORK_TIMEOUT_MS = 4000;
 
 const isApi = url => /\/(app\/)?api\//.test(url.pathname);

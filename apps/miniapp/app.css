@@ -821,7 +821,7 @@ a, button { text-decoration: none !important; }
 .tp-total { margin-inline-start: auto; align-self: center; padding: 4px 10px; border-radius: 12px; background: var(--chip-bg, rgba(0, 0, 0, .06)); font: 700 13px var(--font-sans); }
 .tp-unknown { margin: 0; font: 700 14px var(--font-sans); color: var(--muted); }
 .tp-legs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.tp-leg { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.tp-leg { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
 .tp-leg__body { display: grid; gap: 2px; min-width: 0; font-size: 13px; line-height: 1.8; color: var(--ink); }
 .tp-leg__body span { color: var(--muted); overflow-wrap: anywhere; }
 .tp-basis { flex: none; padding: 2px 8px; border-radius: 10px; font: 700 11px var(--font-sans); background: var(--chip-bg, rgba(0, 0, 0, .06)); color: var(--ink); }
@@ -959,7 +959,7 @@ a, button { text-decoration: none !important; }
 
 .tp-card__title { display: grid; gap: 2px; min-width: 0; }
 .tp-choice { font: 700 11px var(--font-sans); color: var(--muted); }
-.tp-chain { margin: 0; font: 700 13px/1.9 var(--font-sans); color: var(--ink); overflow-wrap: anywhere; }
+.tp-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; font: 700 12.5px/1.6 var(--font-sans); color: var(--ink); }
 .tp-delta, .tp-sure { margin: 0; font: 600 12px/1.9 var(--font-sans); color: var(--muted); overflow-wrap: anywhere; }
 .tp-station { font-weight: 600; }
 .sh-scope { margin: 0; font: 600 12px/1.9 var(--font-sans); color: var(--muted); overflow-wrap: anywhere; }
@@ -1149,12 +1149,13 @@ a, button { text-decoration: none !important; }
 .tp-map__viewport canvas { display: block; width: 100%; height: min(47vh, 400px); min-height: 180px; touch-action: none; cursor: grab; font-family: var(--font-sans); }
 .tp-map__viewport canvas:active { cursor: grabbing; }
 .tp-map__viewport canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
-.tp-map__pin { position: absolute; top: 50%; left: 50%; width: 26px; height: 26px; border: 2.5px solid var(--surface); border-radius: 50% 50% 50% 3px; background: var(--accent); box-shadow: -1px 3px 8px #0004;
-  transform: translate(-50%, -118%) rotate(-45deg); pointer-events: none; transition: transform .22s cubic-bezier(.2, .9, .3, 1.3); }
-/* The pin's eye, and the spot on the ground the pin stands on (it stays when the pin lifts). */
-.tp-map__pin::after { content: ''; position: absolute; inset: 0; margin: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--surface); }
+.tp-map__pin { position: absolute; top: 50%; left: 50%; width: 30px; height: 30px; border: 3px solid var(--surface); border-radius: 50%; background: var(--accent); box-shadow: 0 3px 10px #0004;
+  transform: translate(-50%, calc(-100% - 13px)); pointer-events: none; transition: transform .22s cubic-bezier(.2, .9, .3, 1.3); }
+/* The pin's eye, its stem down to the point, and the spot on the ground it stands on (the spot stays when the pin lifts). */
+.tp-map__pin::after { content: ''; position: absolute; inset: 0; margin: auto; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); }
+.tp-map__pin::before { content: ''; position: absolute; top: calc(100% + 1px); left: 50%; width: 3px; height: 13px; border-radius: 0 0 2px 2px; background: inherit; transform: translateX(-50%); }
 .tp-map__shadow { position: absolute; top: 50%; left: 50%; width: 10px; height: 4px; border-radius: 50%; background: #0004; transform: translate(-50%, -50%); pointer-events: none; transition: transform .22s ease, opacity .22s ease; }
-.tp-map.is-moving .tp-map__pin { transform: translate(-50%, -150%) rotate(-45deg); transition-timing-function: ease-out; transition-duration: .15s; }
+.tp-map.is-moving .tp-map__pin { transform: translate(-50%, calc(-100% - 22px)); transition-timing-function: ease-out; transition-duration: .15s; }
 .tp-map.is-moving .tp-map__shadow { transform: translate(-50%, -50%) scale(1.6); opacity: .6; }
 @media (prefers-reduced-motion: reduce) { .tp-map__pin, .tp-map__shadow { transition: none; } }
 .tp-map__zoom { position: absolute; inset-inline-end: 8px; inset-block-end: 8px; display: grid; gap: 4px; }
@@ -1201,7 +1202,8 @@ body[data-view="trip"] #app-top { display: none; }
 .view--trip .tp-head h1 { font-size: 20px; }
 .view--trip { gap: 12px; }
 /* Snapp's order: a tag over the pin says which point is being set; origin teal, destination orange. */
-.tp-map__tag { position: absolute; top: 50%; left: 50%; transform: translate(-50%, calc(-100% - 34px)); z-index: 1; padding: 3px 10px; border-radius: 8px; background: var(--map-from); color: #fff; font-size: 12px; font-weight: 800; white-space: nowrap; pointer-events: none; }
+.tp-map__tag { position: absolute; top: 50%; left: 50%; transform: translate(-50%, calc(-100% - 52px)); z-index: 1; padding: 3px 10px; border-radius: 8px; background: var(--map-from); color: #fff; font-size: 12px; font-weight: 800; white-space: nowrap; pointer-events: none; }
+.tp-map[data-step="from"] .tp-map__pin { background: var(--map-from); }
 .tp-map[data-step="to"] .tp-map__tag, .tp-map[data-step="to"] .tp-map__pin { background: var(--map-to); }
 .tp-map[data-step="done"] .tp-map__pin, .tp-map[data-step="done"] .tp-map__shadow { opacity: .35; }
 .tp-step-hint { margin: 0; color: var(--muted); font-size: 13px; }
@@ -1624,3 +1626,81 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .tapsi-price__verdict--tapsi { background: #e3f3ea; color: #0b5a3a; }
 .tapsi-price__verdict--snapp { background: #e6f0fb; color: #174a86; }
 .tapsi-price__cheapest { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+
+/* ── Ways of travelling in their own colours (2026-12-07): Snapp green, Tapsi orange, Mashhad Urban Railway navy,
+      municipal bus blue (the map's bus badge), the private car slate. Flat colours, no gradients. ── */
+:root { --brand-snapp: #06c167; --brand-snapp-ink: #04813f; --brand-tapsi: #f05623; --brand-tapsi-ink: #c23d10; --brand-metro: #1d3f8f; --brand-bus: #0086c9; --brand-car: #344054; }
+.ride-mark { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.ride-mark img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.ride-mark--metro img, .ride-mark--bus img { padding: 3px; }
+.ride-mark--xs { width: 18px; height: 18px; }
+.ride-mark--sm { width: 26px; height: 26px; }
+.ride-mark--lg { width: 42px; height: 42px; }
+.ride-mark--car { background: var(--brand-car); color: #fff; box-shadow: none; }
+.ride-mark--walk { background: var(--surface-2); color: var(--ink); }
+.ride-mark .hms { font-size: 60%; }
+.tp-card__head { justify-content: flex-start; align-items: center; }
+.tp-card__title { display: grid; gap: 1px; min-width: 0; }
+.tp-card__kind { color: var(--muted); font: 700 11.5px/1.5 var(--font-sans); }
+.tp-card--metro { box-shadow: inset 4px 0 0 var(--brand-metro); }
+.tp-card--bus { box-shadow: inset 4px 0 0 var(--brand-bus); }
+.tp-card--car { box-shadow: inset 4px 0 0 var(--brand-car); }
+[dir="rtl"] .tp-card--metro { box-shadow: inset -4px 0 0 var(--brand-metro); }
+[dir="rtl"] .tp-card--bus { box-shadow: inset -4px 0 0 var(--brand-bus); }
+[dir="rtl"] .tp-card--car { box-shadow: inset -4px 0 0 var(--brand-car); }
+.tp-chain__step { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 5px; border-radius: 999px; background: var(--surface-2); white-space: nowrap; }
+.tp-chain__step + .tp-chain__step::before { content: '←'; margin-inline-end: 4px; color: var(--muted); font-weight: 400; }
+.tp-leg__dot { width: 26px; height: 26px; display: grid; place-items: center; }
+.tp-leg__dot::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.tp-leg__body b { font-weight: 800; }
+.tp-leg__side { display: grid; justify-items: end; gap: 4px; }
+.tp-leg__at { font: 800 14px/1.4 var(--font-sans); color: var(--ink); font-variant-numeric: tabular-nums; }
+.tp-leg--bus .tp-leg__body b { color: var(--brand-bus); }
+.tp-leg--metro .tp-leg__body b { color: var(--brand-metro); }
+[data-theme="dark"] .tp-leg--metro .tp-leg__body b { color: #8fb0ff; }
+.tp-leg__stop { justify-self: start; padding: 0; border: 0; background: none; color: var(--brand-bus); font: 700 13px/1.8 var(--font-sans); text-align: start; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ride-section { display: grid; gap: 10px; }
+.ride-section__title { margin: 6px 2px 0; font: 800 16px/1.5 var(--font-sans); color: var(--ink); }
+.ride-section__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ride-section__actions .cm-btn, .ride-btn--tapsi { display: inline-flex; align-items: center; gap: 7px; }
+.ride-section__actions img, .ride-btn--tapsi img { width: 20px; height: 20px; border-radius: 50%; }
+.ride-btn--snapp { background: var(--brand-snapp); color: #fff; border-color: var(--brand-snapp); }
+.ride-btn--tapsi { background: var(--brand-tapsi); color: #fff; border-color: var(--brand-tapsi); justify-self: start; }
+.ride-btn--both { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.ride-btn--both img + img { margin-inline-start: -12px; box-shadow: 0 0 0 2px var(--ink); }
+.ride-card { border-top: 4px solid transparent; }
+.ride-card--snapp { border-top-color: var(--brand-snapp); }
+.ride-card--tapsi { border-top-color: var(--brand-tapsi); }
+.ride-head { display: flex; align-items: center; gap: 10px; }
+.ride-head .snapp-price__title { margin: 0; }
+.ride-card--snapp .snapp-price__toman { color: var(--brand-snapp-ink); }
+.ride-card--tapsi .snapp-price__toman { color: var(--brand-tapsi-ink); }
+[data-theme="dark"] .ride-card--snapp .snapp-price__toman { color: var(--brand-snapp); }
+[data-theme="dark"] .ride-card--tapsi .snapp-price__toman { color: #ff8a5c; }
+.tapsi-price__offer { color: var(--brand-tapsi-ink); font-weight: 700; }
+[data-theme="dark"] .tapsi-price__offer { color: #ff8a5c; }
+.ride-together { margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(240, 86, 35, .1); color: var(--ink); font: 600 13px/1.8 var(--font-sans); }
+/* A bus stop opened from the map or a bus leg. */
+.bstop { display: grid; gap: 12px; padding: 4px 2px 8px; }
+.bstop__head { display: flex; align-items: center; gap: 12px; }
+.bstop__title { display: grid; min-width: 0; }
+.bstop__title h2 { margin: 0; font: 800 17px/1.5 var(--font-sans); color: var(--ink); overflow-wrap: anywhere; }
+.bstop__title small { color: var(--muted); font: 600 12px/1.6 var(--font-sans); }
+.bstop__status { margin: 0; color: var(--muted); font-size: 13px; }
+.bstop__status:empty { display: none; }
+.bstop__list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.bstop__row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; border-radius: 14px; background: var(--surface-2); }
+.bstop__row.cm-skel { min-height: 52px; }
+.bstop__line { min-width: 42px; padding: 3px 8px; border-radius: 10px; background: var(--brand-bus); color: #fff; font: 800 14px/1.4 var(--font-sans); text-align: center; }
+.bstop__dest { display: grid; min-width: 0; }
+.bstop__dest b { overflow-wrap: anywhere; font: 700 13.5px/1.6 var(--font-sans); color: var(--ink); }
+.bstop__dest small { color: var(--muted); font: 600 11.5px/1.6 var(--font-sans); }
+.bstop__dest small:empty { display: none; }
+.bstop__time { font: 900 18px/1.3 var(--font-sans); color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bstop__row.is-live .bstop__time { color: var(--brand-bus); }
+.bstop__row.is-now .bstop__time { color: var(--brand-snapp-ink); }
+.bstop__time.is-unknown { color: var(--muted); font: 700 12px/1.6 var(--font-sans); }
+.bstop__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bstop__stamp { color: var(--muted); font-size: 12px; }
+@media (prefers-reduced-motion: no-preference) { .bstop__row.is-now .bstop__time { animation: bstop-pulse 1.6s ease-in-out infinite; } }
+@keyframes bstop-pulse { 50% { opacity: .45; } }

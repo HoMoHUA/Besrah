@@ -12,6 +12,8 @@ import { placeRow, placeLabel } from '../ui/places.js';
 import { decodePolyline, followState } from '../ui/polyline.js';
 import { navModel, navState, distanceText, headingOf, arrowGlyph } from '../ui/nav.js';
 import { tapsiPriceBlock } from '../ui/tapsi-link.js';
+import { BRANDS, brandMark, openRideApp } from '../ui/ride-brand.js';
+import { createBusStopPanel } from '../ui/bus-stop.js';
 import { snappPriceBlock, snappNearbyBlock, snappSearchPart, snappUsualBlock, createSnappRequest } from '../ui/snapp-link.js';
 import { usualPrice } from '../snapp-insights.js';
 import { cheapestSnapp } from '../snapp-search.js';
@@ -21,7 +23,7 @@ const DEBOUNCE_MS = 400;
 // The pin's height on the full-screen map (matches `.view--trip .tp-map__pin { top: 42% }`), above the card.
 const PIN_Y = 0.42, NAV_Y = 0.62;
 const BASIS = { routed: 'اندازه گیری مسیریاب', model: 'مدل برنامهٔ قطار', assumption: 'فرض', unknown: 'نامعلوم' };
-const KIND = { metro: 'مترو', bus: 'اتوبوس', car: 'خودرو', walk: 'پیاده' };
+const KIND = { metro: 'قطار شهری مشهد', bus: 'اتوبوس شهری مشهد', car: 'خودروی شخصی', walk: 'پیاده' };
 const REASONS = {
   router_not_configured: 'سرویس مسیریابی پیاده و خودرو فعال نیست؛ فقط ایستگاه ها و ساعت حرکت قطار نمایش داده می شود و زمان رسیدن به مقصد نامعلوم است.',
   bus_arrival_unknown: 'اتوبوس مناسب پیدا شد، ولی سامانهٔ شهرداری زمان رسیدنش را گزارش نکرده است؛ زمان رسیدن نامشخص است.',
@@ -55,7 +57,6 @@ export function fareLine(fare) {
   const toman = fare.toman.toLocaleString('fa-IR');
   return `کرایه: ${toman} تومان${fare.rides > 1 ? ` (${fare.rides.toLocaleString('fa-IR')} سفر مترو)` : ''} · نرخ ثابت مترو، گزارش مالک`;
 }
-const TAXI_NOTE = 'این مدت حرکت خودرو به گزارش مسیریاب است؛ زمان رسیدن تاکسی اینترنتی و کرایه نامعلوم است و از اینجا محاسبه نمی شود.';
 const CHOICE = { earliest: 'زودترین رسیدن', other_mode: 'گزینهٔ دیگر: روش دیگر', other_station: 'گزینهٔ دیگر: ایستگاه سوار شدن دیگر' };
 
 export const durationLabel = seconds => {
@@ -112,25 +113,76 @@ export function busWaitText(leg) {
   return `انتظار: ${leg.waitS < 60 ? 'در حال رسیدن' : `${durationLabel(leg.waitS)} (سامانهٔ شهرداری)`}`;
 }
 
-function legRow(leg) {
-  const row = (title, detail, basis) => h('li', { class: ['tp-leg', `tp-leg--${basis}`] },
-    h('span', { class: 'tp-leg__body' }, h('b', { text: title }), detail ? h('span', { text: detail }) : null),
-    h('span', { class: 'tp-basis', text: BASIS[basis] }));
+/** "HH:MM" (or "HH:MM:SS") -> seconds of the day; null when it is not a clock. */
+const daySec = v => { const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(v ?? '')); return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0) : null; };
+/** Seconds of the day -> "HH:MM" in Persian digits (wrapping past midnight). */
+export const clockAt = sec => { if (!Number.isFinite(sec)) return ''; const t = ((Math.round(sec / 60) % 1440) + 1440) % 1440; return fa(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`); };
+/**
+ * When each leg starts (seconds of the day), walking the option's legs from its leave clock; metro legs carry their own
+ * clock. For a bus leg also when the bus reaches the boarding stop (the live report, the bus after it, or the
+ * city-average wait), so the card can say «اتوبوس ساعت … به ایستگاه می‌رسد». An unknown duration stops the clock.
+ */
+export function timeline(o) {
+  let t = daySec(o?.leaveAt);
+  return (o?.legs ?? []).map(leg => {
+    if (leg.type === 'metro') {
+      const dep = daySec(leg.departAt), arr = daySec(leg.arriveAt);
+      t = arr ?? (dep !== null && Number.isFinite(leg.durationS) ? dep + leg.durationS : null);
+      return { start: dep, busAt: null };
+    }
+    const at = { start: t, busAt: null };
+    if (t === null) return at;
+    if (leg.type === 'bus') {
+      const wait = Number.isFinite(leg.waitAtStopS) ? leg.waitAtStopS : null;
+      at.busAt = wait === null ? null : t + wait;
+      t = wait === null || !Number.isFinite(leg.durationS) ? null : t + wait + leg.durationS;
+    } else t = Number.isFinite(leg.durationS) ? t + leg.durationS : null;
+    return at;
+  });
+}
+const MODE_OF = { walk: 'walk', metro: 'metro', bus: 'bus', car: 'car' };
+/** The bus's own arrival at the boarding stop, on its own line. */
+export function busArrivalText(leg, at) {
+  const when = clockAt(at?.busAt);
+  if (!when) return null;
+  if (leg.waitBasis === 'live') return `اتوبوس حدود ساعت ${when} به ایستگاه می‌رسد (زندهٔ سامانهٔ شهرداری)`;
+  if (leg.waitBasis === 'next_estimate') return `اتوبوس بعدی حدود ساعت ${when} می‌رسد (تخمینی)`;
+  return `زمان رسیدن اتوبوس گزارش نشده؛ حدود ساعت ${when} حساب شده (میانگین شهری)`;
+}
+
+// One row per leg: a mark for the way of travelling, a bold title, every fact on its own short line, the start time.
+function legRow(leg, at = {}, { onStop = null } = {}) {
+  const row = (title, lines, basis, mode = null) => h('li', { class: ['tp-leg', `tp-leg--${basis}`, mode && `tp-leg--${mode}`] },
+    mode ? brandMark(mode, 'sm') : h('span', { class: 'tp-leg__dot', 'aria-hidden': 'true' }),
+    h('span', { class: 'tp-leg__body' }, h('b', { text: title }), ...lines.filter(Boolean).map(t => (typeof t === 'string' ? h('span', { text: t }) : t))),
+    h('span', { class: 'tp-leg__side' }, clockAt(at.start) ? h('time', { class: 'tp-leg__at', text: clockAt(at.start) }) : null, h('span', { class: 'tp-basis', text: BASIS[basis] })));
   switch (leg.type) {
     case 'walk':
       return leg.durationS == null
-        ? row(`پیاده از ${leg.from} تا ${leg.to}`, `مدت اندازه گیری نشده، فاصلهٔ هوایی حدود ${meters(leg.straightLineM)} (زمان نیست)`, 'unknown')
-        : leg.basis === 'estimate' ? row(`پیاده از ${leg.from} تا ${leg.to}`, `حدود ${durationLabel(leg.durationS)} (${meters(leg.straightLineM)} فاصلهٔ هوایی، تخمینی)`, 'assumption')
-        : row(`پیاده از ${leg.from} تا ${leg.to}`, `${durationLabel(leg.durationS)}، ${meters(leg.distanceM)}`, 'routed');
-    case 'station_access': return row('ورود به ایستگاه تا سکو', durationLabel(leg.durationS), 'assumption');
-    case 'station_egress': return row('خروج از سکو تا بیرون ایستگاه', durationLabel(leg.durationS), 'assumption');
+        ? row(`پیاده از ${leg.from} تا ${leg.to}`, [`مدت اندازه گیری نشده، فاصلهٔ هوایی حدود ${meters(leg.straightLineM)} (زمان نیست)`], 'unknown', 'walk')
+        : leg.basis === 'estimate' ? row(`پیاده از ${leg.from} تا ${leg.to}`, [`حدود ${durationLabel(leg.durationS)}`, `${meters(leg.straightLineM)} فاصلهٔ هوایی (تخمینی)`], 'assumption', 'walk')
+        : row(`پیاده از ${leg.from} تا ${leg.to}`, [`${durationLabel(leg.durationS)} · ${meters(leg.distanceM)}`], 'routed', 'walk');
+    case 'station_access': return row('ورود به ایستگاه تا سکو', [durationLabel(leg.durationS)], 'assumption');
+    case 'station_egress': return row('خروج از سکو تا بیرون ایستگاه', [durationLabel(leg.durationS)], 'assumption');
     case 'metro':
-      return row(`مترو خط ${fa(leg.line)}${leg.service ? `، سرویس ${leg.service}` : ''} به سمت ${leg.toward}`, `${leg.from} ${clock(leg.departAt)} ← ${leg.to} ${clock(leg.arriveAt)}، ${durationLabel(leg.durationS)}`, 'model');
-    case 'bus':
-      return row(`اتوبوس خط ${faLine(leg.line)} به سمت ${leg.toward}`, `${leg.from} ← ${leg.to}، ${fa(leg.stops)} ایستگاه، حدود ${durationLabel(leg.durationS)} سواری (تخمینی). ${busWaitText(leg)}`, 'assumption');
-    case 'car': return row('با خودرو', `${durationLabel(leg.durationS)}، ${meters(leg.distanceM)}، با داده ترافیک مسیریاب`, 'routed');
+      return row(`مترو خط ${fa(leg.line)}${leg.service ? `، سرویس ${leg.service}` : ''} به سمت ${leg.toward}`,
+        [`سوار شدن: ${leg.from}، ساعت ${clock(leg.departAt)}`, `پیاده شدن: ${leg.to}، ساعت ${clock(leg.arriveAt)}`, `${durationLabel(leg.durationS)} در قطار`], 'model', 'metro');
+    case 'bus': {
+      const stop = Number.isInteger(leg.station) && onStop
+        ? h('button', { type: 'button', class: 'tp-leg__stop', onClick: () => onStop({ number: leg.station, name: leg.from }) }, `سوار شدن: ${fa(leg.from)} (شمارهٔ ${faLine(leg.station)})`)
+        : `سوار شدن: ${fa(leg.from)}`;
+      return row(`اتوبوس خط ${faLine(leg.line)} به سمت ${leg.toward}`,
+        [stop, busArrivalText(leg, at), busWaitText(leg), `پیاده شدن: ${fa(leg.to)}، ${fa(leg.stops)} ایستگاه بعد`, `حدود ${durationLabel(leg.durationS)} سواری (تخمینی)`], 'assumption', 'bus');
+    }
+    case 'car': return row('با خودروی شخصی', [`${durationLabel(leg.durationS)} · ${meters(leg.distanceM)}`, 'با ترافیک لحظه‌ای مسیریاب'], 'routed', 'car');
     default: return null;
   }
+}
+/** The option at a glance: one chip per main movement (no station entry/exit), each with its mark and minutes. */
+function chainStrip(legs) {
+  const parts = chain(legs).split(' ← ');
+  const modes = legs.filter(l => MODE_OF[l.type]).map(l => MODE_OF[l.type]);
+  return h('ol', { class: 'tp-chain', 'aria-label': chain(legs) }, parts.map((t, i) => h('li', { class: 'tp-chain__step' }, brandMark(modes[i] ?? 'walk', 'xs'), h('span', { text: t }))));
 }
 
 // Tapsi's own page opens in the real browser (Telegram's openLink inside Telegram), as vendor links do elsewhere in the app.
@@ -426,13 +478,13 @@ export function createTripView(ctx) {
     if (pts.length) { map.fit?.(pts); map.redraw?.(); }
     openSheet?.(false);
   }
-  function requestSnapp(service, suggestion) {
+  function requestSnapp(service, suggestion, { together = false } = {}) {
     const trip = S.snappTrip;
     if (!sheet || !trip || !S.result) return;
     const from = suggestion?.pickup ?? trip.from;
     const to = suggestion?.dropoff ?? trip.to;
     const request = createSnappRequest({
-      api, store, service, from, to,
+      api, store, service, from, to, together,
       fromName: suggestion?.pickup?.street || (suggestion?.pickup ? 'مبدأ پیشنهادی' : S.from?.name),
       toName: suggestion?.dropoff?.street || (suggestion?.dropoff ? 'مقصد پیشنهادی' : S.to?.name),
       onClose: () => sheet.close(),
@@ -560,9 +612,9 @@ export function createTripView(ctx) {
     const sure = certainty(o);
     return h('article', { class: ['tp-card', 'cm-card', `tp-card--${o.kind}`, (S.sel ?? 0) === i && all.length > 1 && 'is-selected'], dataset: { kind: o.kind },
       onClick: event => { if ((S.sel ?? 0) === i || event?.target?.closest?.('button, a, input, summary')) return; stopFollow(); S.sel = i; drawOut(); showRoute(); } },
-      h('header', { class: 'tp-card__head' }, h('div', { class: 'tp-card__title' }, o.choice ? h('small', { class: 'tp-choice', text: CHOICE[o.choice] }) : null, h('h3', { text: o.title })), h('span', { class: 'cm-badge', text: KIND[o.kind] })),
+      h('header', { class: 'tp-card__head' }, brandMark(o.kind, 'lg'), h('div', { class: 'tp-card__title' }, o.choice ? h('small', { class: 'tp-choice', text: CHOICE[o.choice] }) : null, h('h3', { text: o.title }), h('small', { class: 'tp-card__kind', text: KIND[o.kind] }))),
       verdict?.labels?.length ? h('p', { class: 'tp-labels' }, verdict.labels.map(l => h('span', { class: 'tp-label', text: l }))) : null,
-      h('p', { class: 'tp-chain', text: chain(o.legs) }),
+      chainStrip(o.legs),
       known ? h('p', { class: 'tp-times' },
         h('span', null, h('small', { text: 'خروج تا' }), h('b', { text: clock(o.leaveAt) })), h('i', { 'aria-hidden': 'true', text: '←' }),
         h('span', null, h('small', { text: 'رسیدن' }), h('b', { text: clock(o.arriveAt) })),
@@ -571,11 +623,10 @@ export function createTripView(ctx) {
       later !== null && later >= 60 ? h('p', { class: 'tp-delta', text: `${durationLabel(later)} دیرتر از گزینهٔ اول می رسد.` }) : null,
       sure ? h('p', { class: 'tp-sure', text: sure }) : null,
       o.platformDepartures ? h('p', { class: 'fd-note', text: `قطارهای بعدی روی سکوی مبدأ: ${o.platformDepartures.map(d => clock(d.departAt)).join('، ')}` }) : null,
-      h('ul', { class: 'tp-legs' }, o.legs.map(legRow)),
+      h('ol', { class: 'tp-legs' }, (at => o.legs.map((leg, k) => legRow(leg, at[k], { onStop: openBusStop })))(timeline(o))),
       o.ifMissed ? h('p', { class: 'fd-note', text: `اگر این قطار را از دست بدهید: قطار بعدی ${clock(o.ifMissed.departAt)}${o.ifMissed.arriveAt ? `، رسیدن ${clock(o.ifMissed.arriveAt)}` : ''}.` }) : null,
       verdict?.claims?.length ? h('ul', { class: 'fd-notes tp-why' }, verdict.claims.map(t => h('li', { text: t }))) : null,
-      'fare' in o ? h('p', { class: 'tp-fare', text: fareLine(o.fare) }) : null,
-      o.kind === 'car' ? h('p', { class: 'tp-sure', text: TAXI_NOTE }) : null,
+      o.kind === 'car' ? h('p', { class: 'tp-fare', text: 'کرایه ندارد (خودروی شخصی؛ فقط سوخت و پارکینگ).' }) : 'fare' in o ? h('p', { class: 'tp-fare', text: fareLine(o.fare) }) : null,
       o.notes.length ? h('ul', { class: 'fd-notes' }, o.notes.map(t => h('li', { text: t }))) : null,
       optionActions(o));
   }
@@ -603,6 +654,45 @@ export function createTripView(ctx) {
           h('span', { text: [chain(o.legs), o.arriveAt ? `رسیدن حدود ${clock(o.arriveAt)}` : 'زمان رسیدن نامعلوم', Number.isFinite(o.totalS) ? durationLabel(o.totalS) : null].filter(Boolean).join(' · ') }))))));
   }
 
+  // «تاکسی اینترنتی»: Snapp and Tapsi side by side in their own colours, opening either app on this trip, and asking both at
+  // once for someone in a hurry (Snapp from here, Tapsi in its own app; whichever finds a driver first, the other is cancelled).
+  function ridesBlock() {
+    const trip = S.snappTrip ?? S.tapsi?.trip;
+    if (!S.result || !trip) return null;
+    const faTime = t => new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' });
+    const snappBlock = S.snapp?.data ? snappPriceBlock(S.snapp.data, { faTime, search: S.snappSearch ?? { status: 'idle' }, mini: S.snappScan && S.snappSearch && S.snappSearch.status !== 'error' ? scanBox : null, onMore: findCheapest, onFind: typeof api.snappCandidates === 'function' ? findCheapest : null, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null, onShow: showBest })
+      : S.snapp?.note ? h('section', { class: ['cm-card', 'ride-card', 'ride-card--snapp'], 'aria-label': 'اسنپ' }, h('header', { class: 'ride-head' }, brandMark('snapp'), h('h3', { class: 'snapp-price__title', text: 'اسنپ' })), h('p', { class: 'fd-note', role: 'status', text: S.snapp.note })) : null;
+    const tapsiBlock = S.tapsi?.data ? tapsiPriceBlock(S.tapsi.data, { snapp: S.snapp?.data ?? null, trip: S.tapsi.trip, faTime, onOpen: openExternal }) : null;
+    const classic = S.snapp?.data?.services?.find(v => v.id === 1 && v.enabled && Number.isInteger(v.priceToman));
+    const together = classic && S.tapsi?.data && sheet && typeof api.snappRequest === 'function' && store?.snappSession?.();
+    const logo = name => h('img', { src: BRANDS[name].logo, alt: '', width: 20, height: 20 });
+    return h('section', { class: 'ride-section', 'aria-labelledby': 'tp-rides' },
+      h('h2', { class: 'ride-section__title', id: 'tp-rides', text: 'تاکسی اینترنتی' }),
+      h('div', { class: 'ride-section__actions' },
+        h('button', { type: 'button', class: ['cm-btn', 'ride-btn--snapp'], onClick: () => openRideApp('snapp', { from: trip.from, to: trip.to, label: S.to?.name ?? '' }) }, logo('snapp'), 'باز کردن در اسنپ'),
+        together ? h('button', { type: 'button', class: ['cm-btn', 'ride-btn--both'], onClick: () => requestTogether(classic) }, logo('snapp'), logo('tapsi'), 'اسنپ و تپسی با هم') : null),
+      h('p', { class: 'fd-note', text: '«باز کردن در اسنپ» اپ اسنپ را با همین مقصد باز می‌کند (مثل «باز کردن با اسنپ» در تلگرام).' }),
+      snappBlock, tapsiBlock);
+  }
+  // In a hurry: Tapsi opens on the same trip in its own app (one tap there), and Snapp's request sheet opens here.
+  function requestTogether(service) {
+    const trip = S.snappTrip;
+    if (!trip) return;
+    openRideApp('tapsi', { from: trip.from, to: trip.to });
+    requestSnapp(service, null, { together: true });
+  }
+  // A bus stop tapped on the map or in a bus leg: its live arrivals over the map, and «مسیر تا اینجا».
+  function openBusStop(stop) {
+    if (!sheet || typeof api.busEta !== 'function') return;
+    const canPlan = Number.isFinite(stop.lat) && Number.isFinite(stop.lon);
+    const panel = createBusStopPanel({ api, stop, onPlan: canPlan ? (st, key) => {
+      sheet.close();
+      if (key === 'from') S.gps = false;
+      choose(key, { lat: st.lat, lon: st.lon, name: /^\s*ایستگاه/.test(st.name) ? st.name : `ایستگاه ${st.name}`, precision: 'poi' }, { auto: true });
+    } : null });
+    sheet.open(panel.el, { labelledBy: panel.labelledBy, onClosed: () => panel.close() });
+  }
+
   function drawOut() {
     queueMicrotask(() => map?.redraw?.());
     if (S.status === 'loading') { out.replaceChildren(h('div', { class: 'fd-skeleton', 'aria-busy': 'true', 'aria-label': 'در حال محاسبه' }, [0, 1].map(() => h('div', { class: 'cm-skel fd-skeleton__card' })))); return; }
@@ -617,8 +707,7 @@ export function createTripView(ctx) {
       r.options.length ? r.options.map((o, i, all) => optionCard(o, r.decision, i, all)) : h('div', { class: 'empty-state' }, h('p', { text: REASONS[r.reason] ?? 'گزینه ای پیدا نشد.' })),
       alternativesBlock(r),
       questionBlock(r.decision),
-      S.snapp?.data ? snappPriceBlock(S.snapp.data, { faTime: t => new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }), search: S.snappSearch ?? { status: 'idle' }, mini: S.snappScan && S.snappSearch && S.snappSearch.status !== 'error' ? scanBox : null, onMore: findCheapest, onFind: typeof api.snappCandidates === 'function' ? findCheapest : null, onRequest: sheet && typeof api.snappRequest === 'function' ? requestSnapp : null, onShow: showBest }) : S.snapp?.note ? h('p', { class: 'fd-note', role: 'status', text: S.snapp.note }) : null,
-      S.tapsi?.data ? tapsiPriceBlock(S.tapsi.data, { snapp: S.snapp?.data ?? null, trip: S.tapsi.trip, faTime: t => new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }), onOpen: openExternal }) : null,
+      ridesBlock(),
       S.snappUsual ? snappUsualBlock(S.snappUsual, S.snapp?.data?.services?.find(s => s.id === 1 && s.enabled)?.priceToman ?? null) : null,
       S.snappNearby ? snappNearbyBlock(S.snappNearby, { onGate: g => choose('from', { lat: g.lat, lon: g.lon, name: g.name, precision: 'poi' }) }) : null,
       r.decision?.notes?.length ? h('ul', { class: 'fd-notes' }, r.decision.notes.map(t => h('li', { text: t }))) : null,
@@ -790,6 +879,8 @@ export function createTripView(ctx) {
   }
   const map = createMapPicker({
     inline: true, label: 'نقطه', zoom: TRIP_ZOOM.open, focusY: PIN_Y, onLocate: () => locateOnMap(),
+    // Metro stations (M) and every bus stop, tappable: the station's board or the stop's live arrivals open over the map.
+    transit: { busStops: true, stations: () => ctx.state?.get?.().stations ?? [], onStation: st => (actions?.stationSheet ?? actions?.openStation)?.(st.name), onBusStop: openBusStop },
     // while navigating only the destination is marked; the person's own dot is the start (as in other map apps)
     markers: () => [!F.on && S.from && { ...S.from, kind: 'from' }, S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }, ...(S.snappDriver ? [] : (S.snappNearby?.cars ?? []).map(c => ({ ...c, kind: 'car' }))), ...bestMarks()].flat().filter(Boolean),
     routes: () => routeLines(),

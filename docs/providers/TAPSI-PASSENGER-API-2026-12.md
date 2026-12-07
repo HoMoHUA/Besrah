@@ -159,3 +159,24 @@ Without a session it goes to sign-in first. Whether the Android app catches this
 | Place search | yes | adds to own and Snapp results |
 
 The session should stay on the person's phone (the Android bridge), as for Snapp. The core only passes it through.
+
+## Price offer («پیشنهاد قیمت») — checked 2026-12-07 against Tapsi's web bundle
+
+- In `ride/preview`, only STANDARD, PLUS and TAPSI_MOTO return several `prices[]` (the slider). WAIT_AND_SHARE (باهمسفر),
+  WAIT_AND_SAVE and DELIVERY return one price. Tapsi's own page shows the slider only when `prices.length > 1`.
+- The offer for every service (باهمسفر included) appears only while a request is active: the "multi-request" /
+  `GIVE_UP_MITIGATOR` dialog while Tapsi searches for a driver. Endpoints seen in the bundle:
+  - `GET v3/ride-request/multi-request-options/{batchId}` (raised steps in `flexData.priceStepDetail`)
+  - `POST v3/ride-request/multi-request`, `PUT v3/ride-request/multi-request/update/{batchId}` (body has `serviceKeys`, `priceStep`)
+  - `GET` / `DELETE v3/ride-request/request-batch/{batchId}`
+- Besrah shows «پیشنهاد قیمت: تا …» where the preview gives a range, and otherwise says the offer comes inside Tapsi once the
+  request is active. Using the multi-request endpoints needs a person's own Tapsi session and a live ride (owner's permission
+  per ride); not built.
+
+## Opening the apps on a point
+
+- Tapsi: the `app.tapsi.cab/preview?origin=[lng,lat]&destinations=[[lng,lat]]` page above (whole trip).
+- Snapp's web app reads no destination from its URL. On Android, Besrah sends a `geo:lat,lon?q=lat,lon(name)` intent to
+  `cab.snapp.passenger` (then `cab.snapp.passenger.play`), the same thing Telegram's «باز کردن با اسنپ» sends for a shared
+  location: inside the Besrah app through `BesrahNative.openRideApp` (bridge 8), in Telegram / a phone browser as an
+  `intent:` link with the web app as fallback.
