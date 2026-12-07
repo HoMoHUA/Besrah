@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { buildServer } from '../../src/server.js';
-import { FOOD_INDEX_URL, foodVendorDetail, loadFoodIndex, normalizeFa, parseFoodIndex, searchFood } from '../../src/food/search.js';
+import { FOOD_INDEX_URL, foodVendorDetail, loadFoodIndex, normalizeFa, parseFoodIndex, searchFood, searchFoodItems } from '../../src/food/search.js';
 
 const CAP = Date.parse('2026-10-31T10:00:00Z') / 1000;
 const NOW = Date.parse('2026-11-04T10:00:00Z');
@@ -151,6 +151,13 @@ describe.skipIf(!existsSync(FOOD_INDEX_URL))('the committed Mashhad snapshot', (
 describe('routes', () => {
   const app = buildServer({ food: { index: fixture(), now: () => NOW }, timetable: undefined });
   const get = (url: string) => app.inject({ method: 'GET', url });
+  it('view=items answers the dish list; a wrong view is refused', async () => {
+    const r = await get('/app/api/food/search?q=' + encodeURIComponent('پیتزا') + '&view=items&limit=25');
+    expect(r.statusCode).toBe(200);
+    expect(Array.isArray(r.json().items)).toBe(true);
+    expect((await get('/app/api/food/search?q=x&view=menu')).statusCode).toBe(400);
+    expect((await get('/app/api/food/search?q=x&limit=25')).statusCode).toBe(400);
+  });
   it('answers a search with provenance and no-store-free private caching', async () => {
     const r = await get('/app/api/food/search?q=' + encodeURIComponent('پیتزا') + '&maxPrice=200000');
     expect(r.statusCode).toBe(200);
@@ -199,5 +206,22 @@ describe('pictures from the 2026-11 rescan', () => {
     expect(t.logo).toBeNull();
     expect(t.matched[0]!.image).toBe('https://cdn.tapsi.food/vendor/product/513x65/c.jpg');
     expect(searchFood(fixture(), { q: 'پیتزا' }, NOW).vendors.every(x => x.logo === null && x.matched.every(i => i.image === null))).toBe(true);
+  });
+});
+
+describe('searchFoodItems: one list of dishes across all menus', () => {
+  const idx = fixture();
+  it('lists matching dishes cheapest first, leaves unknown prices out and counts them', () => {
+    const r = searchFoodItems(idx, { q: 'پیتزا' }, NOW);
+    const prices = r.items.map(x => x.item.finalPriceToman ?? x.item.priceToman);
+    expect(prices).toEqual([...prices].sort((a, b) => (a ?? 0) - (b ?? 0)));
+    expect(r.items[0]).toMatchObject({ item: { name: 'پیتزا مخصوص', finalPriceToman: 150000 }, vendor: { id: 's:aaa', provider: 'snappfood' } });
+    expect(r.items.some(x => x.item.name === 'پیتزا قارچ')).toBe(false);
+    expect(r.unknownPriceExcluded).toBeGreaterThan(0);
+    expect(r.notes.join(' ')).toMatch(/نبود قیمت/);
+  });
+  it('sorts by distance when asked and a point is given', () => {
+    const r = searchFoodItems(idx, { q: 'پیتزا', sort: 'distance', near: { lat: 36.40, lon: 59.50 } }, NOW);
+    expect(r.items[0].vendor.id).toBe('t:bbb');
   });
 });

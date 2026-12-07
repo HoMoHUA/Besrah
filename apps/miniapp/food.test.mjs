@@ -14,6 +14,11 @@ const vendor = (id, name, over = {}) => ({
 const reply = (vendors, over = {}) => ({ total: vendors.length, offset: 0, limit: 10, vendors, unknownPriceExcluded: 0, notes: ['قیمت ها آخرین مشاهدهٔ ثبت شده اند'],
   snapshot: { capturedFrom: CAPTURED, capturedTo: CAPTURED, ageHours: 96, stale: true }, ...over });
 
+// The item view: the same vendors' matched dishes, one row each (what core's view=items returns).
+const itemsReply = (vendors, over = {}) => {
+  const items = vendors.flatMap(v => v.matched.map(item => ({ item, vendor: { id: v.id, provider: v.provider, logo: null, name: v.name, branch: v.branch, vertical: 'restaurant', verticalLabel: 'رستوران', distanceM: v.distanceM, rating: v.rating, orderUrl: v.orderUrl, orderCode: v.orderCode, capturedAt: v.capturedAt } })));
+  return { total: items.length, offset: 0, limit: 20, items, unknownPriceExcluded: 0, notes: ['قیمت ها آخرین مشاهدهٔ ثبت شده اند'], snapshot: { capturedFrom: CAPTURED, capturedTo: CAPTURED, ageHours: 96, stale: true }, ...over };
+};
 function setup(t, options, handler) {
   installFoodDom(t, options);
   const requests = [];
@@ -21,6 +26,7 @@ function setup(t, options, handler) {
     requests.push({ url, init });
     const out = handler ? await handler(url) : null;
     if (out) return out;
+    if (url.startsWith('api/food/search') && /view=items/.test(url)) return new Response(JSON.stringify(itemsReply([vendor('t:aaa', 'پیتزا شمال')])));
     if (url.startsWith('api/food/search')) return new Response(JSON.stringify(reply([vendor('t:aaa', 'پیتزا شمال')])));
     if (url.startsWith('api/food/vendor')) return new Response(JSON.stringify({ ...vendor('t:aaa', 'پیتزا شمال'), menu: [{ category: 'پیتزا', items: [{ name: 'پیتزا مخصوص', variation: null, category: 'پیتزا', priceToman: 250000, finalPriceToman: 250000, discounted: false, priceState: 'known' }, { name: 'پیتزا قارچ', variation: null, category: 'پیتزا', priceToman: null, finalPriceToman: null, discounted: false, priceState: 'unknown' }] }], itemCount: 2, truncated: false }));
     if (url.startsWith('api/food-status')) return new Response(JSON.stringify({ status: 'unknown', observedAt: null }));
@@ -116,6 +122,7 @@ test('errors, an unavailable index and empty results each show their own state w
     if (mode === 'error') return new Response('{}', { status: 500 });
     if (mode === 'down') return new Response(JSON.stringify({ error: 'food_index_unavailable' }), { status: 503 });
     if (mode === 'empty') return new Response(JSON.stringify(reply([], { total: 0, notes: [] })));
+    if (mode === 'ok' && /view=items/.test(url)) return new Response(JSON.stringify(itemsReply([vendor('t:aaa', 'پیتزا شمال')])));
     return null;
   });
   view.onShow(); await flushView();
@@ -178,4 +185,30 @@ test('pictures: the vendor logo and item thumbnails appear when Core gives them,
   view.onShow(); await flushView(); await flushView();
   const imgs = findAll(view.el, n => n.tagName === 'img').map(n => [n.getAttribute('src'), n.getAttribute('loading'), n.getAttribute('referrerpolicy')]);
   assert.deepEqual(imgs, [[logo, 'lazy', 'no-referrer'], [pic, 'lazy', 'no-referrer']], 'only provider-host pictures, lazy, no referrer');
+});
+
+test('a dish search lists dishes across menus cheapest first, can switch to vendors, and the vendor menu sorts by price with folded search', async t => {
+  const menu = { ...vendor('t:aaa', 'پیتزا شمال'), menu: [{ category: 'پیتزا', items: [
+    { name: 'پيتزا مخصوص', variation: 'بزرگ', category: 'پیتزا', priceToman: 300000, finalPriceToman: 300000, discounted: false, priceState: 'known' },
+    { name: 'پیتزا سبزیجات', variation: null, category: 'پیتزا', priceToman: 150000, finalPriceToman: 150000, discounted: false, priceState: 'known' },
+    { name: 'نوشابه', variation: null, category: 'نوشیدنی', priceToman: null, finalPriceToman: null, discounted: false, priceState: 'unknown' }] }], itemCount: 3, truncated: false };
+  const { view, requests } = setup(t, {}, url => (url.startsWith('api/food/vendor') ? new Response(JSON.stringify(menu)) : null));
+  view.onShow(); await flushView();
+  await button(view.el, 'پیتزا').dispatch('click'); await flushView();
+  assert.match(search(requests).at(-1).url, /view=items/);
+  assert.match(search(requests).at(-1).url, /sort=price/);
+  assert.match(text(view), /قلم «پیتزا» در منوها، ارزان‌ترین اول/);
+  assert.match(text(view), /پیتزا مخصوص/);
+  await button(view.el, 'فروشگاه‌ها').dispatch('click'); await flushView();
+  assert.doesNotMatch(search(requests).at(-1).url, /view=items/);
+  await button(view.el, 'غذاها، ارزان‌ترین اول').dispatch('click'); await flushView();
+  await button(view.el, 'منوی کامل').dispatch('click'); await flushView();
+  await button(view.el, 'ارزان‌ترین').dispatch('click'); await flushView();
+  const names = findAll(view.el, n => n.className === 'fd-item__name').map(n => n.textContent);
+  assert.match(names[0], /سبزیجات/); assert.match(names[1], /مخصوص/); assert.match(names[2], /نوشابه/);
+  // «پیتزا» typed with a Persian ی finds the item written with an Arabic ي
+  const box = findAll(view.el, n => n.tagName === 'input' && /منوی این فروشگاه/.test(n.placeholder ?? n.attributes?.placeholder ?? ''))[0];
+  if (box) { box.value = 'پیتزا مخصوص'; box.dispatch?.('input'); await flushView();
+    const left = findAll(view.el, n => n.className === 'fd-item__name').map(n => n.textContent);
+    assert.equal(left.length, 1); assert.match(left[0], /مخصوص/); }
 });

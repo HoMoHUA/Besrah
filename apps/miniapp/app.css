@@ -1417,3 +1417,12 @@ body.is-navigating .app-nav, body.is-navigating .edge--bottom { display: none; }
 .tp-actions .tp-start { flex: 1 1 100%; min-height: 50px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; font-weight: 800; }
 .tp-actions .tp-start .hms { font-size: 20px; }
 .tp-actions .cm-btn--sm { flex: 1 1 auto; min-height: 44px; }
+/* Besfood item view: one dish per row, cheapest first */
+.fd-dish { display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: start; padding: 12px; }
+.fd-dish .fd-thumb { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; }
+.fd-thumb--empty { display: block; width: 56px; height: 56px; border-radius: 12px; background: color-mix(in srgb, var(--line) 60%, transparent); }
+.fd-dish__body { min-width: 0; display: grid; gap: 4px; }
+.fd-dish__name { margin: 0; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+.fd-dish__vendor { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; }
+.fd-dish__actions { margin-top: 4px; }
+.fd-dish__actions .cm-btn { min-height: 44px; }
