@@ -937,7 +937,7 @@ a, button { text-decoration: none !important; }
 .tp-question b { font: 800 14px var(--font-sans); color: var(--ink); }
 
 /* Bus candidate paths: HM7 visual hierarchy; NO displayed ETA without licensed feed. */
-.bus-route-panel { display: grid; gap: 12px; }
+.bus-route-panel { display: grid; gap: 12px; padding: 18px; border-radius: var(--radius-22); }
 .bus-route-fields { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
 .bus-route-fields label { color: var(--muted); font: 700 12px var(--font-sans); }
 .bus-route-fields input {
@@ -1581,3 +1581,40 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .snapp-super__price { display: grid; justify-items: end; gap: 2px; white-space: nowrap; }
 .snapp-super__price b { font: 700 14px var(--font-sans); }
 .snapp-super__price s { color: var(--muted, var(--ink)); font: 500 11.5px var(--font-sans); }
+
+/* Rows of chips and empty states were never styled: chips touched each other and empty answers had no space. */
+.fd-scroll { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fd-scroll > .cm-chip, .fd-row > .cm-chip { flex: 0 0 auto; }
+.spay-modes { gap: 8px; margin-bottom: 12px; }
+.empty-state { display: grid; justify-items: center; gap: 12px; padding: 22px 18px; border-radius: 18px; background: var(--surface); text-align: center; }
+.empty-state p { margin: 0; line-height: 1.9; font: 500 14px var(--font-sans); color: var(--ink); }
+.fd-verticals { gap: 8px; }
+.fd-week-plan { display: grid; gap: 12px; padding: 16px; }
+.bus-live__out { display: grid; gap: 10px; margin-top: 10px; }
+.bus-live__stop { margin: 0; }
+.saved-choice { display: grid; gap: 10px; padding: 14px; }
+.saved-choice__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.trk-chips { gap: 8px; margin: 8px 0; }
+.trk-notes { display: grid; gap: 6px; margin-top: 8px; }
+.tp-more__item { padding: 6px 0; }
+.fav-body, .spay-link__body { display: grid; gap: 10px; }
+.snapp-ride-slot { display: grid; gap: 10px; }
+
+/* The mini-map under «کمترین قیمت ممکن»: where each priced point is, filled in as Snapp answers */
+.snapp-search { display: grid; gap: 12px; }
+.snapp-mini { display: grid; gap: 8px; }
+.snapp-mini__map { position: relative; block-size: 250px; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: var(--map-ground, var(--surface-2)); isolation: isolate; }
+.snapp-mini .tp-map, .snapp-mini .tp-map__viewport { block-size: 100%; margin: 0; }
+.snapp-mini .tp-map__viewport canvas, .view--trip .snapp-mini .tp-map--inline .tp-map__viewport canvas { inline-size: 100%; block-size: 100%; min-block-size: 0; max-block-size: none; }
+.snapp-mini .tp-map__pin, .snapp-mini .tp-map__shadow, .snapp-mini .tp-map__tag, .snapp-mini .tp-map__actions, .snapp-mini .tp-map__locate { display: none; }
+.snapp-mini .tp-map__zoom { inset-block-end: 10px; inset-inline-end: 10px; }
+.snapp-mini .tp-map__status { inset-block-start: 8px; }
+.snapp-mini__bar { display: flex; gap: 8px; }
+.snapp-mini__bar .cm-chip { flex: 1 1 0; justify-content: center; min-block-size: 40px; }
+.snapp-mini__legend { margin: 0; color: var(--muted, var(--ink)); font: 500 12px var(--font-sans); line-height: 1.8; }
+.snapp-best__more { justify-self: start; margin-top: 4px; }
+.snapp-scan__none-wrap { display: grid; gap: 10px; }
+.snapp-mini .tp-map__credit { position: absolute; inset-block: auto 6px; inset-inline: 8px auto; margin: 0; font-size: 10px; opacity: .8; pointer-events: none; }
+.tp-nav-arrow .hms { font-size: 1em; }
+.tp-nav-flip { transform: scaleX(-1); }
+.tp-nav-then__mark { display: inline-grid; place-items: center; inline-size: 1.4em; block-size: 1.4em; font-size: 15px; background: none; }

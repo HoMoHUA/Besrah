@@ -10,16 +10,20 @@ export function servicePrice(data, id = MAIN_SERVICE) {
   return s ? s.priceToman : null;
 }
 
-export async function cheapestSnapp({ from, to, origins = [], destinations = [], ask, serviceId = MAIN_SERVICE, pauseMs = 350, sleep = pause, onStep = () => {}, isCancelled = () => false }) {
+// `onPlan(plan)` is called once before the first ask with every point that will be priced; `onStep(done, total, lowest, detail)`
+// after each ask, `detail` being { kind: 'base'|'origin'|'destination', point, price } (price null when Snapp gave none).
+export async function cheapestSnapp({ from, to, origins = [], destinations = [], ask, serviceId = MAIN_SERVICE, pauseMs = 350, sleep = pause, onPlan = () => {}, onStep = () => {}, isCancelled = () => false }) {
   const tried = [];
   const stop = e => e?.kind === 'rate_limited' || e?.status === 401 || e?.status === 429;
   async function one(o, d, kind) {
     const data = await ask({ lat: o.lat, lon: o.lon }, { lat: d.lat, lon: d.lon });
     const price = servicePrice(data, serviceId);
     tried.push({ kind, price });
-    onStep(tried.length, 1 + origins.length + destinations.length, tried.reduce((m, t) => (Number.isInteger(t.price) && (m === null || t.price < m) ? t.price : m), null));
+    onStep(tried.length, 1 + origins.length + destinations.length, tried.reduce((m, t) => (Number.isInteger(t.price) && (m === null || t.price < m) ? t.price : m), null),
+      { kind, point: kind === 'destination' ? { lat: d.lat, lon: d.lon } : { lat: o.lat, lon: o.lon }, price });
     return { data, price };
   }
+  onPlan({ from, to, origins, destinations });
   const base = await one(from, to, 'base');
   if (base.price === null) return { base: null, best: null, tried };
   let pick = { point: null, price: base.price, data: base.data };
@@ -27,7 +31,7 @@ export async function cheapestSnapp({ from, to, origins = [], destinations = [],
     if (isCancelled()) break;
     await sleep(pauseMs);
     try { const r = await one(c, to, 'origin'); if (r.price !== null && r.price < pick.price) pick = { point: c, price: r.price, data: r.data }; }
-    catch (e) { if (stop(e)) break; }
+    catch (e) { onStep(tried.length, 1 + origins.length + destinations.length, null, { kind: 'origin', point: { lat: c.lat, lon: c.lon }, price: null, failed: true }); if (stop(e)) break; }
   }
   let drop = { point: null, price: pick.price, data: pick.data };
   const start = pick.point ?? from;
@@ -35,7 +39,7 @@ export async function cheapestSnapp({ from, to, origins = [], destinations = [],
     if (isCancelled()) break;
     await sleep(pauseMs);
     try { const r = await one(start, c, 'destination'); if (r.price !== null && r.price < drop.price) drop = { point: c, price: r.price, data: r.data }; }
-    catch (e) { if (stop(e)) break; }
+    catch (e) { onStep(tried.length, 1 + origins.length + destinations.length, null, { kind: 'destination', point: { lat: c.lat, lon: c.lon }, price: null, failed: true }); if (stop(e)) break; }
   }
   return { base: { price: base.price, data: base.data }, best: { pickup: pick.point, dropoff: drop.point, price: drop.price, saving: base.price - drop.price, data: drop.data }, tried };
 }

@@ -227,8 +227,8 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (data?.schemaVersion !== 1 || ![data.clientId, data.clientSecret, data.captchaClient].every(v => typeof v === 'string' && v.length > 5 && v.length < 200)) throw new ApiError('server');
       return data;
     },
-    async snappCandidates(from, to, signal) {
-      const data = await post('api/snapp/candidates', { from, to }, signal);
+    async snappCandidates(from, to, signal, level = 1) {
+      const data = await post('api/snapp/candidates', { from, to, ...(level > 1 ? { level } : {}) }, signal);
       const ok = c => c && Number.isFinite(c.lat) && Number.isFinite(c.lon) && Number.isFinite(c.walkM);
       if (data?.schemaVersion !== 1 || !Array.isArray(data.origins) || !Array.isArray(data.destinations) || ![...data.origins, ...data.destinations].every(ok)) throw new ApiError('server');
       return data;

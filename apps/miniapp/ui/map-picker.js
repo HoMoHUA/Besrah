@@ -39,37 +39,29 @@ function trace(ctx, points) {
  */
 // Map badges for named places: a small drawn sign (or a Persian letter) per kind, a colour, the zoom it starts at, and whether its
 // name is written next to it. No Latin letters: the map speaks Persian only (owner, 2026-12-07). Signs are 12×12 SVG paths.
-const SIGN = {
-  cross: 'M4.5 1h3v3.5H11v3H7.5V11h-3V7.5H1v-3h3.5z',
-  cap: 'M6 1 0 4l6 3 5-2.5V8h1V4zM2.5 6.3V9c0 1 1.6 2 3.5 2s3.5-1 3.5-2V6.3L6 8z',
-  book: 'M1 2.5C2.8 1.6 4.6 1.6 6 2.6c1.4-1 3.2-1 5-.1V10c-1.8-.9-3.6-.9-5 .1-1.4-1-3.2-1-5-.1z',
-  flame: 'M6 0c.5 2.5 3.5 3.8 3.5 7A3.5 3.5 0 0 1 2.5 7C2.5 5 4 4.2 4 2.8 5.2 3.6 5.6 4.7 5.5 6 6.8 4.5 6.7 2.2 6 0z',
-  columns: 'M6 .5 11 3v1H1V3zM2 5h1.5v4.5H2zm3.25 0h1.5v4.5h-1.5zM8.5 5H10v4.5H8.5zM1 10.5h10V12H1z',
-  train: 'M3 1h6a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2l1.2 1.5H8.6L7.6 10H4.4l-1 1.5H1.8L3 10a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2zm0 2v2.5h6V3zm.5 4.2a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8zm5 0a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z',
-  bus: 'M2.5 1h7A1.5 1.5 0 0 1 11 2.5V9a1 1 0 0 1-1 1v1.2H8.6V10H3.4v1.2H2V10a1 1 0 0 1-1-1V2.5A1.5 1.5 0 0 1 2.5 1zM2.5 3v3h7V3zm.6 4.5a.8.8 0 1 0 0 1.6.8.8 0 0 0 0-1.6zm5.8 0a.8.8 0 1 0 0 1.6.8.8 0 0 0 0-1.6z',
-  bed: 'M1 2h1.5v4.5H11V11H9.5V9h-7v2H1zm3.2 1.4a1.3 1.3 0 1 1 0 2.6 1.3 1.3 0 0 1 0-2.6zM6 3.5h3.5A1.5 1.5 0 0 1 11 5v1H6z',
-  note: 'M1 3h10v6H1zm5 1.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z',
-};
-const signPaths = new Map();
-const signPath = key => { if (!signPaths.has(key)) signPaths.set(key, typeof Path2D === 'function' ? new Path2D(SIGN[key]) : null); return signPaths.get(key); };
+// Badges use the HMSymbol icon font (the app's own, PUA codepoints from vendor/hm7/components/bundle.css).
+const ICON = { hospital: 0xF0301, stethoscope: 0xF031D, pharmacy: 0xF02F8, cap: 0xF0697, book: 0xF07C9, star: 0xF0009, flame: 0xF00F3, building: 0xF02B8, mosque: 0xF04F6,
+  tram: 0xF02DD, bus: 0xF0264, plane: 0xF0113, bag: 0xF01F8, cart: 0xF01FC, card: 0xF0275, fuel: 0xF01AD, bed: 0xF063F, leaf: 0xF03F8, ball: 0xF06AB, fork: 0xF00F5,
+  film: 0xF047C, library: 0xF0187, mail: 0xF0089, parking: 0xF01C5, store: 0xF0698 };
+const ICON_FONT = '"HMSymbol"';
 const PLACE_ZOOM = 14.5, PLACE_NAME_ZOOM = 15.5;
 const PLACE_ICON = {
-  H: { sign: 'cross', color: '#D92D20', z: 14.5, named: true }, clinic: { sign: 'cross', color: '#E04F5F', z: 16, named: true },
-  pharmacy: { sign: 'cross', color: '#12B76A', z: 16.5, named: false }, university: { sign: 'cap', color: '#6941C6', z: 14.5, named: true },
-  school: { sign: 'book', color: '#7A5AF8', z: 16, named: false }, police: { glyph: '★', color: '#1849A9', z: 14.5, named: true },
-  fire: { sign: 'flame', color: '#C4320A', z: 15, named: true }, gov: { sign: 'columns', color: '#475467', z: 16, named: true },
-  mosque: { glyph: 'م', color: '#087443', z: 15.5, named: true }, rail: { sign: 'train', color: '#B42318', z: 14.5, named: true },
-  bus: { sign: 'bus', color: '#0086C9', z: 15, named: true }, airport: { glyph: '✈', color: '#155EEF', z: 14.5, named: true },
-  mall: { glyph: '◆', color: '#DD2590', z: 15, named: true }, cart: { glyph: '◆', color: '#C11574', z: 16, named: true },
-  bank: { sign: 'note', color: '#B54708', z: 16.5, named: false }, fuel: { glyph: '⛽', color: '#344054', z: 15.5, named: true },
-  hotel: { sign: 'bed', color: '#0E9384', z: 16, named: true }, museum: { glyph: '◉', color: '#B93815', z: 15, named: true },
-  park: { glyph: '♣', color: '#3B7C0F', z: 15, named: true }, sport: { glyph: '◎', color: '#4E5BA6', z: 16, named: true },
-  food: { glyph: '•', color: '#E62E05', z: 17, named: false }, cinema: { glyph: '▶', color: '#7839EE', z: 16, named: true },
-  library: { sign: 'book', color: '#5925DC', z: 16.5, named: false }, post: { glyph: '✉', color: '#B54708', z: 16.5, named: false },
-  parking: { glyph: 'پ', color: '#155EEF', z: 16.5, named: false }, shop: { glyph: '•', color: '#667085', z: 17.5, named: false },
-  office: { glyph: '•', color: '#667085', z: 17.5, named: false },
+  H: { ico: 'hospital', color: '#D92D20', z: 14.5, named: true }, clinic: { ico: 'stethoscope', color: '#E04F5F', z: 16, named: true },
+  pharmacy: { ico: 'pharmacy', color: '#12B76A', z: 16.5, named: false }, university: { ico: 'cap', color: '#6941C6', z: 14.5, named: true },
+  school: { ico: 'book', color: '#7A5AF8', z: 16, named: false }, police: { ico: 'star', color: '#1849A9', z: 14.5, named: true },
+  fire: { ico: 'flame', color: '#C4320A', z: 15, named: true }, gov: { ico: 'building', color: '#475467', z: 16, named: true },
+  mosque: { ico: 'mosque', color: '#087443', z: 15.5, named: true }, rail: { ico: 'tram', color: '#B42318', z: 14.5, named: true },
+  bus: { ico: 'bus', color: '#0086C9', z: 15, named: true }, airport: { ico: 'plane', color: '#155EEF', z: 14.5, named: true },
+  mall: { ico: 'bag', color: '#DD2590', z: 15, named: true }, cart: { ico: 'cart', color: '#C11574', z: 16, named: true },
+  bank: { ico: 'card', color: '#B54708', z: 16.5, named: false }, fuel: { ico: 'fuel', color: '#344054', z: 15.5, named: true },
+  hotel: { ico: 'bed', color: '#0E9384', z: 16, named: true }, museum: { ico: 'building', color: '#B93815', z: 15, named: true },
+  park: { ico: 'leaf', color: '#3B7C0F', z: 15, named: true }, sport: { ico: 'ball', color: '#4E5BA6', z: 16, named: true },
+  food: { ico: 'fork', color: '#E62E05', z: 17, named: false }, cinema: { ico: 'film', color: '#7839EE', z: 16, named: true },
+  library: { ico: 'library', color: '#5925DC', z: 16.5, named: false }, post: { ico: 'mail', color: '#B54708', z: 16.5, named: false },
+  parking: { ico: 'parking', color: '#155EEF', z: 16.5, named: false }, shop: { ico: 'store', color: '#667085', z: 17.5, named: false },
+  office: { ico: 'store', color: '#667085', z: 17.5, named: false },
 };
-export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, routes = null, live = null, onInteract = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5 }) {
+export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, onClose, inline = false, choices = null, markers = null, routes = null, live = null, onInteract = null, zoom: startZoom = 15, onLocate = null, overlay = null, focusY = 0.5, quiet = false }) {
   let focus = focusY;
   // `focus`: where the pin sits, as a share of the map's height (a card over the lower part moves it up). The picked point
   // is always the one under the pin.
@@ -255,13 +247,11 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
         ctx.fillStyle = meta.color; ctx.fill();
         ctx.lineWidth = 2; ctx.strokeStyle = color('--surface'); ctx.stroke();
         ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        const sign = meta.sign && signPath(meta.sign);
-        if (sign) { ctx.save(); ctx.translate(x - 5, y - 5); ctx.scale(10 / 12, 10 / 12); ctx.fill(sign, 'evenodd'); ctx.restore(); }
-        else { ctx.font = `bold 11px ${style.fontFamily}`; ctx.fillText(meta.glyph ?? '•', x, y + 0.5); }
+        ctx.font = `13px ${ICON_FONT}`; ctx.fillText(String.fromCodePoint(ICON[meta.ico] ?? ICON.store), x, y + 0.5);
         let w = 10;
         if (named && names < 35 && meta.named) {
           ctx.font = `11px ${style.fontFamily}`;
-          const label = name.length > 26 ? `${name.slice(0, 25)}…` : name;
+          const label = faDigits(name.length > 26 ? `${name.slice(0, 25)}…` : name);
           const tw = ctx.measureText(label).width;
           const lx = x - 12 - tw / 2;          // to the left of the badge (RTL reading)
           if (lx - tw / 2 > 2 && !occupied.some(([px, py, pw]) => Math.abs(lx - px) < pw + tw / 2 && Math.abs(y - py) < 16)) {
@@ -406,20 +396,25 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       seen.add(name); occupied.push([x, y, w]);
       context.strokeText(name, x, y); context.fillText(name, x, y);
     }
-    if (zoom >= PLACE_ZOOM && tileZoom === 13) drawPlaces(context, [...visible].filter(k => k.startsWith('13/')), world, x0, y0, width, height, occupied, style, color);
+    if (!quiet && zoom >= PLACE_ZOOM && tileZoom === 13) drawPlaces(context, [...visible].filter(k => k.startsWith('13/')), world, x0, y0, width, height, occupied, style, color);
     const lines = routes?.() ?? [];
     if (lines.length) drawRoute(context, lines, world, x0, y0, color);
     if (lines.length && live?.()) drawLive(context, lines, live(), world, x0, y0, color);
     const dots = [...(other ? [{ ...other, kind: 'previous' }] : []), ...(markers?.() ?? [])];
+    const scanDots = [];
     for (const dot of dots) {
       if (!Number.isFinite(dot?.lat) || !Number.isFinite(dot?.lon)) continue;
       const point = projectMapPoint(dot);
       if (dot.kind === 'car') { drawCar(context, point.x * world - x0, point.y * world - y0, dot.bearing, color); continue; }
+      if (dot.kind === 'scan') { scanDots.push([dot, point.x * world - x0, point.y * world - y0]); continue; }
       if (dot.kind === 'driver') { drawDriver(context, point.x * world - x0, point.y * world - y0, dot.bearing, color); continue; }
       const fill = color(dot.kind === 'from' ? '--map-from' : dot.kind === 'to' ? '--map-to' : dot.kind === 'alt' ? '--map-alt' : '--map-previous');
       if (dot.kind === 'from' || dot.kind === 'to') drawEnd(context, point.x * world - x0, point.y * world - y0, dot.kind, fill, color('--surface') || '#fff');
       else { context.beginPath(); context.arc(point.x * world - x0, point.y * world - y0, 7, 0, Math.PI * 2); context.fillStyle = fill; context.fill(); context.stroke(); }
     }
+    // The points «کمترین قیمت ممکن» prices, over everything else: the best last so it is never covered.
+    scanDots.sort((a, b) => (a[0].tone === 'best') - (b[0].tone === 'best'));
+    for (const [dot, x, y] of scanDots) drawScan(context, x, y, dot, color, style.fontFamily);
     // A blank tile at the pin has no coverage even when an adjacent tile contains data.
     const at = cache.get(`${tileZoom}/${Math.floor(center.x * n)}/${Math.floor(center.y * n)}`);
     setConfirm(!at);
@@ -431,6 +426,34 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   }
 
   /** The trip's two ends: the origin a ringed dot on the ground, the destination a pin standing on its point (a soft shadow under both). */
+  /**
+   * A point the cheapest-price search asks about. `tone`: pending (not asked yet: a small hollow dot), asking (ringed dot), none (Snapp gave
+   * no price: a grey dot), cheap / same / dear (a flat pill with the price in thousand toman, against the asked trip's price) and best
+   * (a larger green pill). `text` is the label, already in Persian digits.
+   */
+  function drawScan(ctx, x, y, dot, color, family) {
+    const ink = color('--ink') || '#1b2b2b', surface = color('--surface') || '#fff', green = color('--map-alt') || '#1f8a5b', red = color('--danger') || '#b3261e';
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    const tone = dot.tone ?? 'pending';
+    if (tone === 'pending' || tone === 'none' || tone === 'asking') {
+      ctx.beginPath(); ctx.arc(x, y, tone === 'asking' ? 7 : 5, 0, Math.PI * 2);
+      ctx.fillStyle = tone === 'none' ? '#8a9696' : surface; ctx.fill();
+      ctx.lineWidth = tone === 'asking' ? 3 : 1.5; ctx.strokeStyle = tone === 'asking' ? green : tone === 'none' ? '#8a9696' : '#5a6b6b'; ctx.stroke();
+      ctx.restore(); return;
+    }
+    const best = tone === 'best', text = String(dot.text ?? ''), size = best ? 13 : 11.5;
+    ctx.font = `700 ${size}px ${family}`;
+    const w = Math.max(best ? 38 : 30, ctx.measureText(text).width + 14), hgt = best ? 24 : 20, r = hgt / 2;
+    const fill = best ? green : surface, line = best ? surface : tone === 'cheap' ? green : tone === 'dear' ? red : '#8a9696', textColor = best ? '#fff' : tone === 'cheap' ? green : tone === 'dear' ? red : ink;
+    ctx.beginPath(); ctx.moveTo(x - w / 2 + r, y - hgt / 2); ctx.arcTo(x + w / 2, y - hgt / 2, x + w / 2, y + hgt / 2, r); ctx.arcTo(x + w / 2, y + hgt / 2, x - w / 2, y + hgt / 2, r);
+    ctx.arcTo(x - w / 2, y + hgt / 2, x - w / 2, y - hgt / 2, r); ctx.arcTo(x - w / 2, y - hgt / 2, x + w / 2, y - hgt / 2, r); ctx.closePath();
+    ctx.shadowColor = '#0003'; ctx.shadowBlur = best ? 8 : 4; ctx.shadowOffsetY = 1; ctx.fillStyle = fill; ctx.fill();
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; ctx.lineWidth = best ? 2.5 : 1.5; ctx.strokeStyle = line; ctx.stroke();
+    ctx.fillStyle = textColor; ctx.fillText(text, x, y + 0.5);
+    ctx.restore();
+  }
+
   function drawEnd(ctx, x, y, kind, fill, surface) {
     ctx.save();
     ctx.fillStyle = '#0003'; ctx.beginPath(); ctx.ellipse(x, y + 1, 6, 2.5, 0, 0, Math.PI * 2); ctx.fill();
@@ -580,12 +603,12 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   }
 
   /** Zooms and centres so every point is visible above the card (the pin's share of the height, `focus`, is the visible part). */
-  function fitPoints(points, { pad = 56 } = {}) {
+  function fitPoints(points, { pad = 56, reserve = 56 } = {}) {
     const ps = (points ?? []).filter(p => Number.isFinite(p?.lat) && Number.isFinite(p?.lon)).map(projectMapPoint);
     const w = canvas.clientWidth, hgt = canvas.clientHeight;
     if (ps.length < 1 || !w || !hgt) return;
     const x1 = Math.min(...ps.map(p => p.x)), x2 = Math.max(...ps.map(p => p.x)), y1 = Math.min(...ps.map(p => p.y)), y2 = Math.max(...ps.map(p => p.y));
-    const availW = Math.max(80, w - pad * 2), availH = Math.max(80, hgt * focus * 2 - pad * 2 - 56);
+    const availW = Math.max(80, w - pad * 2), availH = Math.max(80, hgt * focus * 2 - pad * 2 - reserve);
     const need = Math.max((x2 - x1) * TILE, 1e-9), needH = Math.max((y2 - y1) * TILE, 1e-9);
     const z = clamp(Math.floor(Math.log2(Math.min(availW / need, availH / needH)) * 4) / 4, MIN_ZOOM, 17);
     const mid = mapPointAt({ x: (x1 + x2) / 2, y: (y1 + y2) / 2 });
@@ -594,17 +617,19 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     schedule();
   }
 
+  // The map writes digits in Persian too.
+  const faDigits = text => text.replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
   function collectLabels(tile, left, top, size, labels) {
     const scale = size / EXTENT;
     if (zoom >= 15) {
       for (const [, name, ...runs] of tile.r ?? []) {
         if (!isPersian(tile.n[name])) continue;
         const run = runs.reduce((a, b) => a.length >= b.length ? a : b);
-        if (run.length >= 4) labels.push([tile.n[name], left + (run[0] + run[2] / 2) * scale, top + (run[1] + run[3] / 2) * scale, 5]);
+        if (run.length >= 4) labels.push([faDigits(tile.n[name]), left + (run[0] + run[2] / 2) * scale, top + (run[1] + run[3] / 2) * scale, 5]);
       }
     }
     for (const [rank, name, x, y] of tile.p ?? []) {
-      if (isPersian(tile.n[name])) labels.push([tile.n[name], left + x * scale, top + y * scale, rank]);
+      if (isPersian(tile.n[name])) labels.push([faDigits(tile.n[name]), left + x * scale, top + y * scale, rank]);
     }
   }
 
@@ -748,7 +773,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       active = true;
       observe?.observe(canvas);
       window.addEventListener('resize', schedule);
-      document.fonts?.ready.then(schedule);
+      document.fonts?.load?.(`13px ${ICON_FONT}`).then(schedule).catch(() => {}); document.fonts?.ready.then(schedule);
       schedule();
     },
     stop() {

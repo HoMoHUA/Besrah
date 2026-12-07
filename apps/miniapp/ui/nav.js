@@ -4,6 +4,10 @@
 import { decodePolyline, snapToRoute, metersBetween } from './polyline.js';
 
 const ARROW = { 'uturn': '↶', 'sharp right': '↱', 'right': '↱', 'slight right': '↗', 'straight': '↑', 'slight left': '↖', 'left': '↰', 'sharp left': '↰' };
+// The banner's marks are drawn with the app's own icon font (HMSymbol): [icon name, mirrored?].
+const GLYPH = { '↑': ['arrow_up'], '↗': ['arrow_up_left', true], '↖': ['arrow_up_left'], '↱': ['arrow_right'], '↰': ['arrow_left'], '↶': ['arrow_uturn_down'], '⚑': ['flag_checkered'], '⟳': ['arrow_clockwise'],
+  '🚌': ['bus_fill'], 'Ⓜ': ['tram_fill'], '🚶': ['figure_walk'], '🚗': ['car_fill'], '!': ['exclamationmark_triangle_fill'], '⤺': ['arrow_uturn_down'], '◌': ['arrow_clockwise'] };
+export const arrowGlyph = arrow => GLYPH[arrow] ?? GLYPH['↑'];
 /** The arrow for a maneuver; roundabouts and arrival have their own marks. */
 export function arrowFor(step) {
   if (!step) return '↑';
@@ -25,8 +29,8 @@ function legInstruction(leg) {
   switch (leg?.type) {
     case 'bus': return { text: `سوار اتوبوس خط ${FA(leg.line)} به سمت ${leg.toward} شوید؛ در ایستگاه ${leg.to} پیاده شوید`, arrow: '🚌' };
     case 'metro': return { text: `مترو خط ${FA(leg.line)} به سمت ${leg.toward}؛ در ایستگاه ${leg.to} پیاده شوید`, arrow: 'Ⓜ' };
-    case 'walk': return { text: `پیاده تا ${leg.to}`, arrow: '↑' };
-    case 'car': return { text: 'با خودرو در مسیر ادامه دهید', arrow: '↑' };
+    case 'walk': return { text: `پیاده تا ${leg.to}`, arrow: '🚶' };
+    case 'car': return { text: 'با خودرو در مسیر ادامه دهید', arrow: '🚗' };
     default: return { text: 'در مسیر ادامه دهید', arrow: '↑' };
   }
 }
