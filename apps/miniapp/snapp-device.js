@@ -97,8 +97,12 @@ export function parsePrice(body) {
     const base = typeof s.price?.final === 'number' && s.price.final > 0 ? Math.round(s.price.final / 10) : null;
     const priceToman = flexi ? flexi.steps.find(p => p.step === flexi.defaultStep).priceToman : base;
     const eta = Array.isArray(s.estimation?.eta) && typeof s.estimation.eta[0] === 'number' ? s.estimation.eta[0] : null;
+    const lower = typeof s.price?.final_lower === 'number' && s.price.final_lower > 0 ? Math.round(s.price.final_lower / 10) : null;
+    const arriveAt = Array.isArray(s.estimation?.time_to_arrive) && typeof s.estimation.time_to_arrive[0] === 'string' && /^\d{1,2}:\d{2}$/.test(s.estimation.time_to_arrive[0]) ? s.estimation.time_to_arrive[0] : null;
     services.push({ id, name, description: typeof s.info?.description === 'string' ? s.info.description.trim().slice(0, 60) : '',
-      priceToman, etaMin: eta, enabled: s.enabled !== false && priceToman !== null, ...(flexi ? { flexi } : {}) });
+      priceToman, etaMin: eta, enabled: s.enabled !== false && priceToman !== null, ...(flexi ? { flexi } : {}),
+      surged: Array.isArray(s.properties) && s.properties.includes('surged'),
+      ...(lower !== null && priceToman !== null && lower < priceToman ? { priceLowerToman: lower } : {}), ...(arriveAt ? { arriveAt } : {}) });
   }
   return { services, ttlS: typeof data.ttl === 'number' && data.ttl > 0 ? Math.min(600, Math.round(data.ttl)) : 120 };
 }
@@ -186,7 +190,40 @@ export function parseDriverLocation(body) {
   if (!acIran(lat, lon)) return null;
   const b = acNum(l?.bearing), t = acNum(l?.timestamp);
   return { lat: r5(lat), lon: r5(lon), bearing: Number.isFinite(b) && b >= 0 && b <= 360 ? Math.round(b) : null,
-    eta: acText(d?.eta?.formatted, 40) || null, timestamp: Number.isFinite(t) && t > 0 ? t : null };
+    eta: acText(d?.eta?.formatted, 40) || null, etaS: acEta(d?.eta?.value), timestamp: Number.isFinite(t) && t > 0 ? t : null };
+}
+const acEta = v => { const n = acNum(v); return Number.isFinite(n) && n >= 0 && n < 4 * 3600 ? Math.round(n) : null; };
+
+/** Cars around a point and a gated area's boarding gates: same as parseNearby in snapp-account.ts. */
+export const SNAPP_VEHICLE_LABEL = { 1: 'اسنپ', 2: 'اکوپلاس', 5: 'باکس', 7: 'موتور', 9: 'رُز', 18: 'موتور اشتراکی', 24: 'اشتراکی' };
+const metres = (a, b) => {
+  const R = 6371000, r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.min(1, Math.sqrt(h))));
+};
+export function parseNearby(body, at) {
+  const d = body?.data ?? body;
+  if (!d || !Array.isArray(d.service_types)) return null;
+  const services = [], cars = [];
+  for (const g of d.service_types.slice(0, 20)) {
+    const type = acNum(g?.type);
+    if (!Number.isInteger(type) || g?.is_enabled === false || !Array.isArray(g?.vehicles)) continue;
+    let count = 0, nearest = Infinity;
+    for (const v of g.vehicles.slice(0, 60)) {
+      const lat = acNum(v?.lat), lon = acNum(v?.lng);
+      if (!acIran(lat, lon)) continue;
+      const b = acNum(v?.bearing), m = metres(at, { lat, lon });
+      count++; nearest = Math.min(nearest, m);
+      cars.push({ lat: r5(lat), lon: r5(lon), bearing: Number.isFinite(b) && b >= 0 && b <= 360 ? Math.round(b) : null, type, m });
+    }
+    if (count) services.push({ type, label: SNAPP_VEHICLE_LABEL[type] ?? 'دیگر', count, nearestM: nearest });
+  }
+  cars.sort((a, b) => a.m - b.m);
+  const a = d.area_gate_ways;
+  const gates = Array.isArray(a?.gates) ? a.gates.slice(0, 8).map(g => ({ name: acText(g?.name, 60), lat: acNum(g?.coordinates?.[1]), lon: acNum(g?.coordinates?.[0]) }))
+    .filter(g => g.name && acIran(g.lat, g.lon)).map(g => ({ ...g, lat: r5(g.lat), lon: r5(g.lon) })) : [];
+  return { services: services.sort((x, y) => x.nearestM - y.nearestM), cars: cars.slice(0, 40).map(({ m, ...c }) => c),
+    area: gates.length && acText(a?.name, 80) ? { name: acText(a.name, 80), gates } : null };
 }
 const RIDE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -197,6 +234,7 @@ export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
   const canTrackRide = (native.version?.() ?? 0) >= 4;
   // Bridge 5 reads Snapp's map search, saved places, the cancel heads-up and the driver's rating from the phone.
   const canReadAccount = (native.version?.() ?? 0) >= 5;
+  const canNearby = (native.version?.() ?? 0) >= 6;   // 6: Snapp's pickup pin (cars around, boarding gates)
   async function accountGet(key, session, extra = '', body = null) {
     if (!session?.access) throw fail('unauthenticated', 'unauthorized', 401);
     const r = await nativeSnapp(native, key, body, session.access, extra);
@@ -306,6 +344,14 @@ export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
       if (r.status === 404 || r.status === 204) return { schemaVersion: 1, location: null };
       if (r.status < 200 || r.status >= 300) throw fail('server', 'unavailable', r.status);
       return { schemaVersion: 1, location: parseDriverLocation(r.body) };
+    },
+    async snappNearby(session, at, signal) {
+      if (!canNearby) return api.snappNearby(session, at, signal);
+      if (!session?.access || !Number.isFinite(at?.lat) || !Number.isFinite(at?.lon)) throw fail('server', 'unavailable');
+      const r = await nativeSnapp(native, 'nearby', { formatted_address: 0, lat: at.lat, lng: at.lon, service_type: 1, vehicles: 1, pickup_suggestions: 0 }, session.access);
+      if (r.status === 401 || r.status === 403) throw fail('unauthenticated', 'unauthorized', r.status);
+      if (r.status < 200 || r.status >= 300) throw fail('server', 'unavailable', r.status);
+      return { schemaVersion: 1, nearby: parseNearby(r.body, at) };
     },
     async snappRideDriver(session, rideId) {
       if (!canReadAccount) return api.snappRideDriver(session, rideId);

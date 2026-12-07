@@ -103,7 +103,8 @@ export function parseDriverInfo(body: any): DriverInfo | null {
 
 /** Snapp's live driver position host (its web app's "murche" client) and path. */
 export const SNAPP_LOCATIONS = 'https://locations.snapp.site';
-export interface DriverLocation { lat: number; lon: number; /** degrees clockwise from north, when Snapp gives it */ bearing: number | null; /** Snapp's own words («۵ دقیقه») */ eta: string | null; timestamp: number | null }
+export interface DriverLocation { lat: number; lon: number; /** degrees clockwise from north, when Snapp gives it */ bearing: number | null; /** Snapp's own words («۵ دقیقه») */ eta: string | null;
+  /** the same arrival time in seconds (eta.value), for a clock time */ etaS: number | null; timestamp: number | null }
 /**
  * GET locations.snapp.site/v4/passenger/ride/{id}/driver-location → data{ location{ lat, lng, bearing, accuracy, timestamp }, eta{ formatted }, state, ride_id }
  * (as Snapp's web app reads it; it polls every `location_interval` seconds). null when Snapp has no position (yet).
@@ -115,5 +116,48 @@ export function parseDriverLocation(body: any): DriverLocation | null {
   if (!inIran(lat, lon)) return null;
   const b = num(l?.bearing), t = num(l?.timestamp);
   return { lat: round5(lat), lon: round5(lon), bearing: Number.isFinite(b) && b >= 0 && b <= 360 ? Math.round(b) : null,
-    eta: text(d?.eta?.formatted, 40) || null, timestamp: Number.isFinite(t) && t > 0 ? t : null };
+    eta: text(d?.eta?.formatted, 40) || null, etaS: etaSeconds(d?.eta?.value), timestamp: Number.isFinite(t) && t > 0 ? t : null };
+}
+const etaSeconds = (v: unknown) => { const n = num(v); return Number.isFinite(n) && n >= 0 && n < 4 * 3600 ? Math.round(n) : null; };
+
+// ── Cars around a point (what Snapp's map draws only when zoomed past 14.5, and never counts) ──
+/** Snapp's service types as its price answer names them (categories: car 1, 24, 2; bike 7, 18; box 5). */
+export const SNAPP_VEHICLE_LABEL: Record<number, string> = { 1: 'اسنپ', 2: 'اکوپلاس', 5: 'باکس', 7: 'موتور', 9: 'رُز', 18: 'موتور اشتراکی', 24: 'اشتراکی' };
+export interface NearbyCars {
+  /** per service type that has cars: how many and how far the nearest one is (metres, straight line) */
+  services: Array<{ type: number; label: string; count: number; nearestM: number }>;
+  /** the cars themselves for the map (no ids), nearest first, at most 40 */
+  cars: Array<{ lat: number; lon: number; bearing: number | null; type: number }>;
+  /** an area where Snapp lets passengers board only at certain gates (e.g. the Haram), with those gates */
+  area: { name: string; gates: Array<{ name: string; lat: number; lon: number }> } | null;
+}
+const metres = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => {
+  const R = 6371000, r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.min(1, Math.sqrt(h))));
+};
+/** POST locations.snapp.site/v1/passenger/pin/service {lat, lng, service_type:1, vehicles:1, …} → data{service_types[{type, vehicles[{lat,lng,bearing}]}], area_gate_ways{name, gates[{name, coordinates:[lng,lat]}]}} */
+export function parseNearby(body: any, at: { lat: number; lon: number }): NearbyCars | null {
+  const d = body?.data ?? body;
+  if (!d || !Array.isArray(d.service_types)) return null;
+  const services: NearbyCars['services'] = [], cars: NearbyCars['cars'] = [];
+  for (const g of d.service_types.slice(0, 20)) {
+    const type = num(g?.type);
+    if (!Number.isInteger(type) || g?.is_enabled === false || !Array.isArray(g?.vehicles)) continue;
+    let count = 0, nearest = Infinity;
+    for (const v of g.vehicles.slice(0, 60)) {
+      const lat = num(v?.lat), lon = num(v?.lng);
+      if (!inIran(lat, lon)) continue;
+      const b = num(v?.bearing), m = metres(at, { lat, lon });
+      count++; nearest = Math.min(nearest, m);
+      cars.push({ lat: round5(lat), lon: round5(lon), bearing: Number.isFinite(b) && b >= 0 && b <= 360 ? Math.round(b) : null, type, m } as any);
+    }
+    if (count) services.push({ type, label: SNAPP_VEHICLE_LABEL[type] ?? 'دیگر', count, nearestM: nearest });
+  }
+  cars.sort((a: any, b: any) => a.m - b.m);
+  const a = d.area_gate_ways;
+  const gates = Array.isArray(a?.gates) ? a.gates.slice(0, 8).map((g: any) => ({ name: text(g?.name, 60), lat: num(g?.coordinates?.[1]), lon: num(g?.coordinates?.[0]) }))
+    .filter((g: any) => g.name && inIran(g.lat, g.lon)).map((g: any) => ({ ...g, lat: round5(g.lat), lon: round5(g.lon) })) : [];
+  return { services: services.sort((x, y) => x.nearestM - y.nearestM), cars: cars.slice(0, 40).map(({ m, ...c }: any) => c),
+    area: gates.length && text(a?.name, 80) ? { name: text(a.name, 80), gates } : null };
 }

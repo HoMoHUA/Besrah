@@ -58,6 +58,8 @@ final class SnappNative {
             case "ride-driver-location":
                 if (extra == null || !extra.matches(RIDE_ID)) return null;
                 return LOCATIONS + "/v4/passenger/ride/" + extra + "/driver-location";
+            // POST: Snapp's pickup pin, the cars around a point and a gated area's boarding gates
+            case "nearby": return LOCATIONS + "/v1/passenger/pin/service";
             case "otp": return OAUTH + "/v3/mutotp";
             case "verify": return OAUTH + "/v3/mutotp/auth";
             case "refresh": return OAUTH + "/v2/auth";

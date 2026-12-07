@@ -380,6 +380,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     for (const dot of dots) {
       if (!Number.isFinite(dot?.lat) || !Number.isFinite(dot?.lon)) continue;
       const point = projectMapPoint(dot);
+      if (dot.kind === 'car') { drawCar(context, point.x * world - x0, point.y * world - y0, dot.bearing, color); continue; }
       if (dot.kind === 'driver') { drawDriver(context, point.x * world - x0, point.y * world - y0, dot.bearing, color); continue; }
       context.beginPath();
       context.arc(point.x * world - x0, point.y * world - y0, 7, 0, Math.PI * 2);
@@ -394,6 +395,20 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     if (status.textContent !== message) status.textContent = message;
     status.hidden = !message;
     retry.hidden = loading || !unavailable;
+  }
+
+  /** A free car around the pickup: a small dot with a short pointer for its heading (the person's own driver is drawn larger). */
+  function drawCar(ctx, x, y, bearing, color) {
+    const fill = color('--map-car') || '#7a8a8a';
+    ctx.save();
+    if (Number.isFinite(bearing)) {
+      const a = (bearing - 90) * Math.PI / 180;
+      ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * 9, y + Math.sin(a) * 9); ctx.lineTo(x + Math.cos(a + 2.5) * 4, y + Math.sin(a + 2.5) * 4); ctx.lineTo(x + Math.cos(a - 2.5) * 4, y + Math.sin(a - 2.5) * 4);
+      ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill();
+    ctx.restore();
   }
 
   /** A Snapp driver: a larger dot in the ride colour with a white ring and, when Snapp gives a heading, a pointer ahead of it. */

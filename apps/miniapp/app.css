@@ -1145,7 +1145,7 @@ a, button { text-decoration: none !important; }
 .spay-barcode__time { margin: 0; color: var(--muted); font-size: .9rem; }
 
 /* Besrah map-first page: the map is the stage; metro and bus sit in a corner card that opens over it. */
-.tp-map { --map-from: #0A5556; --map-to: #d66a34; --map-driver: #0891b2; }
+.tp-map { --map-from: #0A5556; --map-to: #d66a34; --map-driver: #0891b2; --map-car: #5b6b73; }
 .tp-stage { position: relative; display: grid; gap: 8px; margin-block-end: 12px; }
 .tp-map--inline .tp-map__viewport canvas { height: min(52vh, 440px); }
 .tp-corner { position: absolute; inset-block-start: 8px; inset-inline-start: 8px; z-index: 2; max-width: calc(100% - 16px); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 6px #0002; }
@@ -1515,3 +1515,8 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .snapp-ride__driver-more { color: var(--muted, var(--ink)); }
 .snapp-ride__eta { margin: 0; font-weight: 700; }
 .snapp-ride__warn { margin: 0; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); font: 600 13px var(--font-sans); line-height: 1.7; }
+
+.snapp-near__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.snapp-near__list li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.snapp-near__gates { display: grid; gap: 6px; margin-top: 8px; }
+.snapp-price__surge { color: var(--danger, #b3261e); font-weight: 700; display: block; }

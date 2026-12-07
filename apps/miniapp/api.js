@@ -264,6 +264,11 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (data?.schemaVersion !== 1) throw new ApiError('server');
       return data;
     },
+    async snappNearby(session, at, signal) {
+      const data = await post('api/snapp/nearby', { session, at: { lat: at.lat, lon: at.lon } }, signal);
+      if (data?.schemaVersion !== 1 || (data.nearby !== null && !Array.isArray(data.nearby?.services))) throw new ApiError('server');
+      return data;
+    },
     async snappDriverLocation(session, rideId, signal) {
       const data = await post('api/snapp/ride/driver-location', { session, rideId }, signal);
       if (data?.schemaVersion !== 1 || (data.location !== null && (!Number.isFinite(data.location?.lat) || !Number.isFinite(data.location?.lon)))) throw new ApiError('server');

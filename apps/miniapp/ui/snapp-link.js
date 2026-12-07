@@ -107,11 +107,27 @@ export function snappPriceBlock(data, { faTime, onFind, search, onRequest } = {}
     h('ul', { class: 'snapp-price__list' }, items.map(s => h('li', null,
       h('span', { class: 'snapp-price__name', text: s.name }),
       h('b', { class: 'snapp-price__toman', text: `${s.priceToman.toLocaleString('fa-IR')} تومان` }),
-      Number.isInteger(s.etaMin) ? h('small', { text: `رسیدن راننده حدود ${fa(s.etaMin)} دقیقه` }) : null,
+      Number.isInteger(s.etaMin) ? h('small', { text: `رسیدن راننده حدود ${fa(s.etaMin)} دقیقه${s.arriveAt ? ` (ساعت ${faDigits(s.arriveAt)})` : ''}` }) : null,
+      s.surged ? h('small', { class: 'snapp-price__surge', text: 'اسنپ الان این سرویس را گران‌تر از معمول حساب می‌کند (افزایش قیمت).' }) : null,
+      Number.isInteger(s.priceLowerToman) ? h('small', { text: `اگر هم‌سفر پیدا شود تا ${s.priceLowerToman.toLocaleString('fa-IR')} تومان` }) : null,
       onRequest && s.id !== 31 ? h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm',
         onClick: () => onRequest(s) }, `درخواست ${s.name}`) : null))),
     h('p', { class: 'fd-note', text: `${data.viaDevice ? 'با حساب اسنپ شما، مستقیم از گوشی' : data.sessionKind === 'user' ? 'با حساب اسنپ شما' : 'استعلام عمومی (برای قیمت با تخفیف‌های خودتان، در پروفایل وارد اسنپ شوید)'}${when ? `، دریافت ${when}` : ''}. قیمت قطعی هنگام درخواست سفر در اسنپ تعیین می‌شود.` }),
     onFind ? searchPart(search, onFind, onRequest) : null);
+}
+
+/** «ماشین‌های اطراف»: what Snapp's pickup pin knows (counts and the nearest car per service; Snapp draws the cars only when zoomed in and never counts them). */
+export function snappNearbyBlock(nearby, { onGate } = {}) {
+  if (!nearby || (!nearby.services?.length && !nearby.area)) return null;
+  const dist = m => (m < 1000 ? `${fa(Math.max(10, Math.round(m / 10) * 10))} متر` : `${fa((m / 1000).toFixed(1))} کیلومتر`);
+  return h('section', { class: 'cm-card snapp-near', 'aria-label': 'ماشین‌های اسنپ اطراف' },
+    h('h3', { class: 'snapp-price__title', text: 'ماشین‌های اسنپ اطراف مبدأ' }),
+    nearby.services.length ? h('ul', { class: 'snapp-near__list' }, nearby.services.map(v => h('li', null,
+      h('span', { text: v.label }), h('b', { text: `${fa(v.count)} ماشین` }), h('small', { text: `نزدیک‌ترین ${dist(v.nearestM)}` })))) : h('p', { class: 'fd-note', text: 'الان ماشین آزادی دور و بر این نقطه نیست.' }),
+    nearby.area ? h('div', { class: 'snapp-near__gates' },
+      h('p', { class: 'fd-note', text: `«${nearby.area.name}» محدودهٔ ویژه است و اسنپ فقط از درهای مشخصی مسافر سوار می‌کند:` }),
+      nearby.area.gates.map(g => h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm', 'tp-gate'], onClick: () => onGate?.(g) }, `سوار شدن از ${g.name}`))) : null,
+    h('p', { class: 'fd-note', text: 'تعداد و فاصله را اسنپ همین لحظه می‌دهد؛ تضمین نمی‌کند راننده درخواست شما را بپذیرد.' }));
 }
 
 const walk = m => `حدود ${fa(Math.max(10, Math.round(m / 10) * 10))} متر`;
@@ -242,7 +258,11 @@ export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Dat
       const loc = (await api.snappDriverLocation(session, r.rideId))?.location ?? null;
       if (stopped) return;
       eta.hidden = !(loc?.eta && r.phase === 'accepted');
-      if (!eta.hidden) eta.textContent = `رسیدن راننده به مبدأ: ${loc.eta}`;
+      if (!eta.hidden) {
+        // Snapp's «۳ دقیقه» plus the clock time it works out to (eta.value is seconds from the position's own time).
+        const at = Number.isInteger(loc.etaS) ? new Date(now() + loc.etaS * 1000).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }) : '';
+        eta.textContent = `رسیدن راننده به مبدأ: ${loc.eta}${at ? ` (حدود ساعت ${at})` : ''}`;
+      }
       onDriverLocation?.(loc ? { ...loc, phase: r.phase } : null);
     } catch { /* the state stands without the position */ }
   }

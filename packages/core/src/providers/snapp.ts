@@ -12,7 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { clientKey, createWindowLimiter } from '../journey-beta/limits.js';
 import { createRoadIndex, loadRoads, pickupCandidates, type RoadIndex } from '../geo/pickup.js';
-import { SNAPP_LOCATIONS, SNAPP_MAP_SEARCH, parseDriverInfo, parseDriverLocation, type DriverLocation, parseHeadsup, parseMapSearch, parseSavedPlaces, type CancelHeadsup, type DriverInfo, type SnappMapPlace, type SnappSavedPlace } from './snapp-account.js';
+import { SNAPP_LOCATIONS, SNAPP_MAP_SEARCH, parseDriverInfo, parseDriverLocation, parseNearby, type DriverLocation, type NearbyCars, parseHeadsup, parseMapSearch, parseSavedPlaces, type CancelHeadsup, type DriverInfo, type SnappMapPlace, type SnappSavedPlace } from './snapp-account.js';
 
 export const SNAPP_SOURCE = 'snapp_live';
 const API = 'https://app.snapp.taxi/api';
@@ -31,7 +31,10 @@ export interface SnappSession { access: string; refresh: string; deviceId: strin
 export interface Point { lat: number; lon: number }
 /** Snapp's price slider («فلکسی»): each step is a price the passenger may offer; the chosen step goes with the request. */
 export interface SnappFlexi { steps: Array<{ step: number; priceToman: number }>; defaultStep: number }
-export interface SnappService { id: number; name: string; description: string; priceToman: number | null; etaMin: number | null; enabled: boolean; flexi?: SnappFlexi }
+export interface SnappService { id: number; name: string; description: string; priceToman: number | null; etaMin: number | null; enabled: boolean; flexi?: SnappFlexi;
+  /** Snapp marks this service as surged (its `properties` hold "surged") */ surged: boolean;
+  /** the shared ride's price when a co-rider is found (price.final_lower) */ priceLowerToman?: number;
+  /** the clock time the driver would reach the pickup, as Snapp computes it («09:24») */ arriveAt?: string }
 /** Intercity (31) also needs a passenger count and a bidding choice, which Besrah does not ask for. */
 export const requestableService = (id: unknown): id is number => Number.isInteger(id) && (id as number) > 0 && (id as number) < 1000 && id !== 31;
 export const validFlexiStep = (v: unknown): v is number => Number.isInteger(v) && Math.abs(v as number) <= 1000;
@@ -95,8 +98,13 @@ export function parsePrice(body: unknown): PriceResult | null {
     // With the slider on, Snapp shows the default step's price, not price.final.
     const priceToman = flexi ? flexi.steps.find(p => p.step === flexi.defaultStep)!.priceToman : base;
     const eta = Array.isArray(s.estimation?.eta) && typeof s.estimation.eta[0] === 'number' ? s.estimation.eta[0] : null;
+    // What Snapp's app reads but hardly says: a surge on this service, the shared ride's price if a co-rider is found, and the clock time the driver would arrive.
+    const lower = typeof s.price?.final_lower === 'number' && s.price.final_lower > 0 ? Math.round(s.price.final_lower / 10) : null;
+    const arriveAt = Array.isArray(s.estimation?.time_to_arrive) && typeof s.estimation.time_to_arrive[0] === 'string' && /^\d{1,2}:\d{2}$/.test(s.estimation.time_to_arrive[0]) ? s.estimation.time_to_arrive[0] : null;
     services.push({ id, name, description: typeof s.info?.description === 'string' ? s.info.description.trim().slice(0, 60) : '',
-      priceToman, etaMin: eta, enabled: s.enabled !== false && priceToman !== null, ...(flexi ? { flexi } : {}) });
+      priceToman, etaMin: eta, enabled: s.enabled !== false && priceToman !== null, ...(flexi ? { flexi } : {}),
+      surged: Array.isArray(s.properties) && s.properties.includes('surged'),
+      ...(lower !== null && priceToman !== null && lower < priceToman ? { priceLowerToman: lower } : {}), ...(arriveAt ? { arriveAt } : {}) });
   }
   const ttl = typeof data.ttl === 'number' && data.ttl > 0 ? Math.min(600, Math.round(data.ttl)) : 120;
   return { services, ttlS: ttl };
@@ -256,6 +264,15 @@ export function createSnappClient(cfg: SnappConfig, opts: { fetch?: typeof fetch
     },
     async driverInfo(s: SnappSession, rideId: string): Promise<DriverInfo | null> {
       return parseDriverInfo(await this.account(s, `${API}/v1/passenger/ride/${encodeURIComponent(rideId)}/extra-info`));
+    },
+    /** Cars around a point by service type, and the boarding gates when the point is in a gated area (Snapp's pickup pin). */
+    async nearby(s: SnappSession, at: Point): Promise<NearbyCars | null> {
+      const r = await call(`${SNAPP_LOCATIONS}/v1/passenger/pin/service`, { method: 'POST', headers: headers({ Authorization: `Bearer ${s.access}` }),
+        body: JSON.stringify({ formatted_address: 0, lat: at.lat, lng: at.lon, service_type: 1, vehicles: 1, pickup_suggestions: 0 }) });
+      if (r.status === 401 || r.status === 403) throw new SnappError('unauthorized');
+      if (r.status === 429) throw new SnappError('limited');
+      if (r.status < 200 || r.status >= 300) throw new SnappError('upstream');
+      return parseNearby(r.body, at);
     },
     /** The accepted driver's live position (null before Snapp has one). */
     async driverLocation(s: SnappSession, rideId: string): Promise<DriverLocation | null> {
@@ -475,6 +492,16 @@ export function registerSnapp(app: FastifyInstance, opts: { config?: SnappConfig
     if (!rideIdOk(b.rideId)) return bad(reply);
     return { schemaVersion: 1, headsup: await client!.cancelHeadsup(s, b.rideId) };
   }));
+  // Cars around the pickup (counts, nearest, positions) and Snapp's boarding gates: polled at most every few seconds as the pin moves.
+  app.post('/app/api/snapp/nearby', { bodyLimit: 4096 }, async (req, reply) => {
+    noStore(reply);
+    if (!client) return reply.code(503).send({ error: 'not_configured' });
+    const b = req.body as { session?: unknown; at?: unknown } | null;
+    if (!b || !validSession(b.session)) return reply.code(401).send({ error: 'personal_session_required' });
+    if (!validPoint(b.at)) return bad(reply);
+    if (!rideLimit.allow(clientKey(req) + ':near')) return reply.code(429).header('Retry-After', '5').send({ error: 'rate_limited' });
+    try { return { schemaVersion: 1, nearby: await client.nearby(b.session, b.at) }; } catch (e) { return fail(reply, e); }
+  });
   app.post('/app/api/snapp/ride/driver-location', { bodyLimit: 4096 }, async (req, reply) => {
     // Polled every few seconds during the ride, so it has the ride-status limit, not the account one.
     noStore(reply);
