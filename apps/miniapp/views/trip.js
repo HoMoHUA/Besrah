@@ -23,7 +23,8 @@ import { animateList, registerBottomSheet } from '../ui/libs.js';
 
 const DEBOUNCE_MS = 400;
 // The pin's height on the full-screen map (matches `.view--trip .tp-map__pin { top: 42% }`), above the card.
-const PIN_Y = 0.42, NAV_Y = 0.62;
+// ROUTE_Y: with both ends set the card sits half open, so the route is fitted into the band above it (as in Tapsi).
+const PIN_Y = 0.42, NAV_Y = 0.62, ROUTE_Y = 0.33;
 const BASIS = { routed: 'اندازه گیری مسیریاب', model: 'مدل برنامهٔ قطار', assumption: 'فرض', unknown: 'نامعلوم' };
 const KIND = { metro: 'قطار شهری مشهد', bus: 'اتوبوس شهری مشهد', car: 'خودروی شخصی', walk: 'پیاده' };
 const REASONS = {
@@ -359,7 +360,9 @@ export function createTripView(ctx) {
   }
 
   const submit = h('button', { type: 'button', class: 'cm-btn tp-submit', onClick: () => (sameTrip() ? showRoute() : plan()) }, 'مسیر را پیدا کن');
-  function drawSubmit() { submit.disabled = !(S.to && (S.from || S.gps)) || S.status === 'loading'; submit.textContent = S.status === 'loading' ? 'در حال محاسبه…' : 'مسیر را پیدا کن'; }
+  function drawSubmit() { submit.disabled = !(S.to && (S.from || S.gps)) || S.status === 'loading';
+    // The trip is already asked for (or shown): the button would only repeat it, so the ride list takes its place.
+    submit.classList.toggle('is-done', sameTrip()); submit.textContent = S.status === 'loading' ? 'در حال محاسبه…' : 'مسیر را پیدا کن'; }
 
   // Live Snapp price for the same trip: the person's own session when they linked Snapp in Profile, else the shared check.
   // A rotated session comes back and replaces the stored one; an expired link is removed and said so; no price, no block.
@@ -577,8 +580,8 @@ export function createTripView(ctx) {
   }
   // The trip is asked for by itself once both ends are set; pressing «مسیر را پیدا کن» again for the same two points
   // only shows the route again instead of asking twice.
-  const tripKey = () => (S.from && S.to ? `${S.from.lat},${S.from.lon}>${S.to.lat},${S.to.lon}` : null);
-  const sameTrip = () => Boolean(tripKey()) && S.plannedKey === tripKey() && (S.status === 'loading' || S.status === 'ok');
+  function tripKey() { return S.from && S.to ? `${S.from.lat},${S.from.lon}>${S.to.lat},${S.to.lon}` : null; }
+  function sameTrip() { return Boolean(tripKey()) && S.plannedKey === tripKey() && (S.status === 'loading' || S.status === 'ok'); }
   async function plan({ keepNav = false } = {}) {
     if (!(S.to && (S.from || S.gps))) return;
     if (!S.from) {
@@ -599,8 +602,7 @@ export function createTripView(ctx) {
       if (mine !== tripController) return;
       if (keepNav) { S.result = result; S.status = 'ok'; S.sel = 0; return; }
       stopFollow(); S.result = result; S.status = 'ok'; S.sel = 0;
-      openSheet(false); showRoute();
-      queueMicrotask?.(() => out.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
+      showRoute();
       snappPrice(payload.from, payload.to);
       tapsiPrice(payload.from, payload.to);
     } catch (error) {
@@ -919,7 +921,7 @@ export function createTripView(ctx) {
     F.watch = null; F.on = false; F.error = ''; F.weak = false; F.rerouting = false;
     if (!opts.keep) { F.fixes = []; F.state = null; F.nav = null; F.model = null; F.reroutes = 0; }
     keepAwake(false); document.removeEventListener?.('visibilitychange', onVisible);
-    map.setFocus?.(PIN_Y);
+    map.setFocus?.(S.step === 'done' ? ROUTE_Y : PIN_Y);
     drawNav(); map.redraw(); drawOut();
   }
   async function reroute() {
@@ -984,7 +986,8 @@ export function createTripView(ctx) {
   function showRoute() {
     const pts = routeLines().flatMap(l => l.points);
     if (S.from) pts.push(S.from); if (S.to) pts.push(S.to);
-    if (pts.length > 1) map.fit(pts);
+    if (!F.on) { map.setFocus?.(ROUTE_Y); openSheet(false); }
+    if (pts.length > 1) map.fit(pts, F.on ? undefined : { pad: 64, reserve: 96 });
     map.pulseRoute();
   }
   const map = createMapPicker({
@@ -1057,6 +1060,7 @@ export function createTripView(ctx) {
     stepHint.textContent = step === 'from' ? 'کجا هستید؟' : step === 'to' ? 'به کجا می‌روید؟' : '';
     stepHint.hidden = !stepHint.textContent;
     map.setBusStops?.(step === 'done');
+    if (step !== 'done' && !F.on) map.setFocus?.(PIN_Y);
     if (typeof placeSlotsHead !== 'undefined') drawHeadPlaces();
     if (typeof addrBox !== 'undefined') drawPinAddress();
     drawChosen(); map.redraw();
