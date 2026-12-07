@@ -441,7 +441,7 @@ test('after a driver accepts, the tracker follows the driver’s position for th
   const { rideTracker } = await import('./ui/snapp-link.js');
   const { parseDriverLocation } = await import('./snapp-device.js');
   assert.deepEqual(parseDriverLocation({ data: { location: { lat: 36.29, lng: 59.61, bearing: 271.6, timestamp: 1796618700 }, eta: { formatted: '۵ دقیقه' }, state: 2 } }),
-    { lat: 36.29, lon: 59.61, bearing: 272, eta: '۵ دقیقه', timestamp: 1796618700 });
+    { lat: 36.29, lon: 59.61, bearing: 272, eta: '۵ دقیقه', etaS: null, timestamp: 1796618700 });
   assert.equal(parseDriverLocation({ data: { location: null } }), null);
   const phases = [
     { phase: 'searching', state: 1, rideId: 'r3', driver: null, messages: [] },
