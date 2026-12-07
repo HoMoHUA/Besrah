@@ -287,20 +287,42 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   let hits = [];
   // A railway place within ~250 m of a metro station is that station: the M badge stands for it.
   const nearMetro = (lat, lon) => (transit?.stations?.() ?? []).some(st => Math.abs(st.lat - lat) < 0.0023 && Math.abs(st.lon - lon) < 0.0028);
-  const METRO_Z = 11.5, BUS_Z = 15, BUS_NAME_Z = 17;
-  function badge(ctx, x, y, r, fill, surface, square = false) {
-    ctx.beginPath();
-    if (square) { const k = r * 0.32; ctx.moveTo(x - r + k, y - r); ctx.arcTo(x + r, y - r, x + r, y + r, k); ctx.arcTo(x + r, y + r, x - r, y + r, k); ctx.arcTo(x - r, y + r, x - r, y - r, k); ctx.arcTo(x - r, y - r, x + r, y - r, k); ctx.closePath(); }
-    else ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.shadowColor = '#0003'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1;
+  // Owner 2026-12-08: metro and bus marks only when close in (not over the whole city), as tidy rounded tiles.
+  const METRO_Z = 14, METRO_NAME_Z = 15, BUS_Z = 16, BUS_NAME_Z = 17.5;
+  /** One transit mark: a rounded square in the line's colour, a thin white rim, a soft shadow and a centred glyph. */
+  function transitTile(ctx, x, y, size, fill, surface, glyph) {
+    const h = size / 2, k = size * 0.3;
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - h, y - h, size, size, k) : ctx.rect(x - h, y - h, size, size);
+    ctx.shadowColor = 'rgba(16, 24, 40, .22)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 1.5;
     ctx.fillStyle = fill; ctx.fill();
-    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; ctx.lineWidth = 2; ctx.strokeStyle = surface; ctx.stroke();
+    ctx.shadowColor = 'transparent'; ctx.lineWidth = 1.75; ctx.strokeStyle = surface; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `${Math.round(size * 0.62)}px ${ICON_FONT}`; ctx.fillText(String.fromCodePoint(glyph), x, y + 0.5);
+    ctx.restore();
   }
   function drawTransit(ctx, keys, world, x0, y0, width, height, occupied, style, color) {
     hits = [];
     if (!transit) return;
     const surface = color('--surface') || '#fff';
     const inView = (x, y) => x > -12 && x < width + 12 && y > -12 && y < height + 12;
+    if (zoom >= METRO_Z) {
+      const metro = color('--map-metro') || '#1d3f8f', size = zoom >= 16 ? 24 : 21;
+      for (const st of transit.stations?.() ?? []) {
+        if (!Number.isFinite(st?.lat) || !Number.isFinite(st?.lon)) continue;
+        const p = projectMapPoint(st), x = p.x * world - x0, y = p.y * world - y0;
+        if (!inView(x, y)) continue;
+        transitTile(ctx, x, y, size, metro, surface, ICON.tram);
+        hits.push({ x, y, r: 20, kind: 'metro', item: st });
+        if (zoom >= METRO_NAME_Z) {
+          ctx.font = `bold 11.5px ${style.fontFamily}`;
+          const label = faDigits(st.name), tw = ctx.measureText(label).width, ly = y + size / 2 + 10;
+          ctx.lineWidth = 3; ctx.strokeStyle = surface; ctx.fillStyle = metro; ctx.strokeText(label, x, ly); ctx.fillText(label, x, ly);
+          occupied.push([x, ly, tw / 2 + 2]);
+        }
+        occupied.push([x, y, size / 2 + 3]);
+      }
+    }
     if (transit.busStops && busStopsOn && zoom >= BUS_Z) {
       const bus = color('--map-bus') || PLACE_ICON.bus.color;
       let names = 0;
@@ -308,9 +330,9 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
         for (const [number, name, lat, lon] of stopsOf(key) ?? []) {
           const p = projectMapPoint({ lat, lon }), x = p.x * world - x0, y = p.y * world - y0;
           if (!inView(x, y)) continue;
-          badge(ctx, x, y, 8.5, bus, surface);
-          ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.font = `11px ${ICON_FONT}`; ctx.fillText(String.fromCodePoint(ICON.bus), x, y + 0.5);
+          // Two stops on both sides of a street, or a stop at a metro station: one mark, never a pile.
+          if (occupied.some(([px, py, pw]) => Math.abs(x - px) < pw + 9 && Math.abs(y - py) < 18)) continue;
+          transitTile(ctx, x, y, 18, bus, surface, ICON.bus);
           hits.push({ x, y, r: 16, kind: 'bus', item: { number, name, lat, lon } });
           if (zoom >= BUS_NAME_Z && names < 30 && !/^بدون نام/.test(name)) {
             ctx.font = `bold 10.5px ${style.fontFamily}`;
@@ -321,28 +343,8 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
               occupied.push([lx, y, tw / 2 + 2]); names++;
             }
           }
-          occupied.push([x, y, 10]);
+          occupied.push([x, y, 11]);
         }
-      }
-    }
-    if (zoom >= METRO_Z) {
-      const metro = color('--map-metro') || '#1d3f8f', big = zoom >= 14;
-      for (const st of transit.stations?.() ?? []) {
-        if (!Number.isFinite(st?.lat) || !Number.isFinite(st?.lon)) continue;
-        const p = projectMapPoint(st), x = p.x * world - x0, y = p.y * world - y0;
-        if (!inView(x, y)) continue;
-        const r = big ? 10.5 : 8;
-        badge(ctx, x, y, r, metro, surface, true);
-        ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.font = `900 ${big ? 14 : 11}px ${style.fontFamily}`; ctx.fillText('M', x, y + 1);
-        hits.push({ x, y, r: 20, kind: 'metro', item: st });
-        if (zoom >= 13.5) {
-          ctx.font = `bold 11.5px ${style.fontFamily}`;
-          const label = faDigits(st.name), tw = ctx.measureText(label).width, ly = y + r + 9;
-          ctx.lineWidth = 3; ctx.strokeStyle = surface; ctx.fillStyle = metro; ctx.strokeText(label, x, ly); ctx.fillText(label, x, ly);
-          occupied.push([x, ly, tw / 2 + 2]);
-        }
-        occupied.push([x, y, r + 2]);
       }
     }
   }
