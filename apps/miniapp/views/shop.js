@@ -295,7 +295,7 @@ export function createShopView(ctx) {
       optionChips(),
       sp.corrected ? h('p', { class: 'fd-note', text: `نتیجه برای «${sp.corrected}»` }) : null,
       sp.stores.length ? h('div', { class: 'spay-stores' }, h('h3', { class: 'spay-subhead', text: 'فروشگاه‌ها' }), h('div', { class: 'fd-scroll' }, sp.stores.slice(0, 12).map(st => storeChip(st, { openLink })))) : null,
-      ...sp.products.map(pr => spayProductCard(pr, { openLink, account: S.acct.status === 'ok' ? S.acct.data : null })),
+      ...sp.products.map(pr => spayProductCard(pr, { openLink, stores: sp.stores, account: S.acct.status === 'ok' ? S.acct.data : null, onSeller: name => { input.value = name; S.q = name; S.words = []; drawWords(); resetPf(); runCurrent(true); } })),
       sp.hasNext ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: sp.status === 'more' ? 'true' : null, onClick: () => runSnappPay(false) }, sp.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
       h('p', { class: 'fd-note', text: 'قیمت‌ها از اسنپ‌پی، همین لحظه. خرید در سایت خود فروشگاه انجام می‌شود و قسط اول خرید آنلاین در درگاه همان فروشگاه پرداخت می‌شود.' }));
   }

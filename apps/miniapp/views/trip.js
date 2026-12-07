@@ -16,7 +16,7 @@ import { createTapsiRequest } from '../ui/tapsi-ride.js';
 import { createRideTogether } from '../ui/ride-together.js';
 import { BRANDS, brandMark, openRideApp } from '../ui/ride-brand.js';
 import { createBusStopPanel } from '../ui/bus-stop.js';
-import { snappNearbyBlock, snappSearchPart, snappUsualBlock, createSnappRequest } from '../ui/snapp-link.js';
+import { snappNearbyBlock, tapsiNearbyBlock, snappSearchPart, snappUsualBlock, createSnappRequest } from '../ui/snapp-link.js';
 import { usualPrice } from '../snapp-insights.js';
 import { cheapestSnapp } from '../snapp-search.js';
 import { animateList, registerBottomSheet } from '../ui/libs.js';
@@ -558,6 +558,23 @@ export function createTripView(ctx) {
       S.tapsiNearby = data.nearby; map.redraw?.();
     } catch { /* the prices stand without the cars */ }
   }
+  // The cars around the pickup move: both services are asked again every ten seconds while the result is on screen.
+  const CARS_MS = 10000;
+  let carsTimer = null, carsController = null;
+  async function refreshCars() {
+    const trip = S.snappTrip ?? S.tapsi?.trip;
+    if (!trip?.from || S.step !== 'done' || S.liveRide || S.rideSearch || (typeof document !== 'undefined' && document.hidden)) return;
+    carsController?.abort?.(); carsController = typeof AbortController === 'function' ? new AbortController() : null; const mine = carsController;
+    const session = store?.snappSession?.() ?? null;
+    const still = () => mine === carsController && S.step === 'done' && (S.snappTrip ?? S.tapsi?.trip) === trip;
+    await Promise.allSettled([
+      session && typeof api.snappNearby === 'function' ? api.snappNearby(session, trip.from, mine?.signal).then(d => { if (still()) S.snappNearby = d.nearby; }) : null,
+      typeof api.tapsiNearby === 'function' && S.tapsi ? api.tapsiNearby(trip.from, mine?.signal, store?.tapsiSession?.() ?? null).then(d => { if (still()) { if (d.session) store.setTapsiSession(d.session); S.tapsiNearby = d.nearby; } }) : null,
+    ].filter(Boolean));
+    if (still()) { map.redraw?.(); drawOut(); }
+  }
+  function startCars() { if (carsTimer || typeof setInterval !== 'function') return; carsTimer = setInterval(refreshCars, CARS_MS); carsTimer.unref?.(); }
+  function stopCars() { clearInterval(carsTimer); carsTimer = null; carsController?.abort?.(); carsController = null; }
   async function snappPrice(from, to) {
     S.snapp = null; S.snappSearch = null; S.snappScan = null; S.snappNearby = null; S.snappUsual = null; S.snappTrip = { from, to };
     if (typeof api.snappPrice !== 'function') return;
@@ -827,6 +844,7 @@ export function createTripView(ctx) {
       ridesBlock(),
       S.snappUsual ? snappUsualBlock(S.snappUsual, S.snapp?.data?.services?.find(s => s.id === 1 && s.enabled)?.priceToman ?? null) : null,
       S.snappNearby ? snappNearbyBlock(S.snappNearby, { onGate: g => choose('from', { lat: g.lat, lon: g.lon, name: g.name, precision: 'poi' }) }) : null,
+      S.tapsiNearby ? tapsiNearbyBlock(S.tapsiNearby) : null,
       r.decision?.notes?.length ? h('ul', { class: 'fd-notes' }, r.decision.notes.map(t => h('li', { text: t }))) : null,
       h('ul', { class: 'fd-notes' }, [...(r.disclaimers ?? []), r.routing?.trafficLabel].filter(Boolean).map(t => h('li', { text: t })))));
   }
@@ -1219,7 +1237,7 @@ export function createTripView(ctx) {
       map.recenter?.(at, TRIP_ZOOM.here, { animate: true }); map.redraw?.();
     } catch (error) { if (error?.kind === 'denied') S.denials = (S.denials ?? 0) + 1; }
   }
-  return { applyViewToken, viewToken: stepToken, el, onShow(options) { fillSelect('from'); fillSelect('to'); drawPlaces(); map.start();
+  return { applyViewToken, viewToken: stepToken, el, onShow(options) { fillSelect('from'); fillSelect('to'); drawPlaces(); map.start(); startCars();
     // Coming back through Back/Forward: the entry says which step it was.
     if (options?.restoring) { applyViewToken(options.viewToken ?? null); return; }
     syncView({ replace: true });   // a fresh entry for a page that kept its step: the entry takes the step it shows
@@ -1230,5 +1248,5 @@ export function createTripView(ctx) {
     // Snapp's order holds on every entry (the home card too): the origin first. Only an origin already typed in «از بسراه
     // بپرس» moves on to the destination.
     if (from) setStep('to');
-    if (to && from) inputs.to?.focus?.(); }, onHide() { stopFollow(); map.stop(); if (scanStarted) { scanStarted = false; scanMap.stop(); } tripController?.abort(); for (const k of ['from', 'to']) { controllers[k]?.abort(); clearTimeout(timers[k]); } } };
+    if (to && from) inputs.to?.focus?.(); }, onHide() { stopCars(); stopFollow(); map.stop(); if (scanStarted) { scanStarted = false; scanMap.stop(); } tripController?.abort(); for (const k of ['from', 'to']) { controllers[k]?.abort(); clearTimeout(timers[k]); } } };
 }

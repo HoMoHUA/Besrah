@@ -1883,3 +1883,12 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .view--trip .tp-summary__row .tp-chosen { flex: 1 1 140px; min-width: 0; white-space: normal; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; line-height: 1.6; }
 .view--trip .tp-summary__row .tp-chosen > span { white-space: normal; }
 .view--trip .tp-summary__row .cm-btn { flex: none; }
+
+/* «Cheapest Snapp ride»: a full-width call to action, not a ghost button. */
+.snapp-find { inline-size: 100%; display: grid; gap: 2px; justify-items: center; padding: 14px 16px; border-radius: 16px; border: 0; background: linear-gradient(180deg, #14a05a, #0d7f46); color: #fff; box-shadow: 0 6px 16px rgba(13, 127, 70, .28); text-align: center; cursor: pointer; }
+.snapp-find__t { font-weight: 800; font-size: 1.02rem; }
+.snapp-find__s { font-size: .8rem; opacity: .92; font-weight: 500; }
+.snapp-find:active { transform: translateY(1px); }
+.snapp-scan__none-wrap .snapp-find, .snapp-best .snapp-find { box-shadow: none; }
+
+.spay-branch__cat { margin: 2px 0 0; display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2, inherit); font-size: .78rem; font-weight: 700; }
