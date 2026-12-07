@@ -206,7 +206,7 @@ const RIDE_POLL_MAX_MS = 20 * 60 * 1000;
  * Snapp session every few seconds and stops at the end of the ride, after 20 minutes, or when the sheet closes.
  */
 const DRIVER_ON_MAP = new Set(['accepted', 'arrived', 'boarded']);
-export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, onDriverLocation = null }) {
+export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, onDriverLocation = null, onPhase = null }) {
   const title = h('p', { class: 'snapp-ride__state', role: 'status', 'aria-live': 'polite' }, 'در حال ثبت درخواست در اسنپ…');
   const elapsed = h('small', { class: 'snapp-ride__time' });
   const notes = h('ul', { class: 'snapp-ride__notes' });
@@ -235,6 +235,7 @@ export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Dat
     if (!confirming) cancel.textContent = r.state === 2 || r.state === 3 ? 'لغو سفر (پس از پذیرش راننده ممکن است هزینه داشته باشد)' : 'لغو سفر';
     if (d && r.rideId && driverFor !== r.rideId) loadDriver(r.rideId);
     if (!d) driverMore.hidden = true;
+    onPhase?.(r.phase);
   }
   // The accepted driver's rating and time with Snapp, read once per ride.
   async function loadDriver(rideId) {
@@ -309,10 +310,20 @@ export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Dat
     } catch { /* the state stands without the position */ }
   }
   function stop() { stopped = true; if (timer !== null) clearTimer(timer); timer = null; eta.hidden = true; onDriverLocation?.(null); }
-  return { el, start() { stopped = false; if (timer === null) tick(); }, stop, get last() { return last; } };
+  // For «both at once»: withdraw this request while Snapp is still looking for a driver (free); true when withdrawn.
+  async function cancelIfSearching() {
+    if (stopped || asking || last?.phase !== 'searching' || !last.rideId) return false;
+    const session = store?.snappSession?.();
+    if (!session) return false;
+    asking = true;
+    try { await api.snappRideCancel(session, last.rideId, last.state); draw({ ...last, phase: 'cancelled', driver: null, messages: [] }); cancel.hidden = true; stop(); return true; }
+    catch { return false; }
+    finally { asking = false; }
+  }
+  return { el, start() { stopped = false; if (timer === null) tick(); }, stop, cancelIfSearching, get last() { return last; } };
 }
 
-export function createSnappRequest({ api, store, service, from, to, fromName, toName, onClose, onDriverLocation = null, together = false }) {
+export function createSnappRequest({ api, store, service, from, to, fromName, toName, onClose, onDriverLocation = null, together = false, onPhase = null, embedded = false }) {
   const message = h('p', { class: 'tp-status', role: 'status' });
   // Snapp's price slider: fewer or more toman than the suggested price; the chosen step goes with the request.
   const flexiBox = h('div', { class: 'snapp-flexi', hidden: true });
@@ -320,27 +331,33 @@ export function createSnappRequest({ api, store, service, from, to, fromName, to
   const controller = new AbortController();
   let quoteExpires = 0, closed = false, tracker = null;
   const trackerSlot = h('div', { class: 'snapp-ride-slot' });
-  const confirm = h('button', { type: 'button', class: 'cm-btn', disabled: true, onClick: async () => {
-    if (confirm.disabled || closed) return;
-    if (Date.now() >= quoteExpires) { await quote(); return; }
+  // Sends the request (a fresh quote first when the old one expired); resolves true when Snapp took it.
+  async function send() {
+    if (closed || tracker || sending) return false;
+    if (Date.now() >= quoteExpires) { await quote(); if (confirm.disabled) return false; }
     const session = store?.snappSession?.();
-    if (!session) { message.textContent = 'برای ارسال درخواست، حساب اسنپ را در پروفایل وصل کنید.'; return; }
-    confirm.disabled = true;
+    if (!session) { message.textContent = 'برای ارسال درخواست، حساب اسنپ را در پروفایل وصل کنید.'; return false; }
+    sending = true; confirm.disabled = true;
     message.textContent = 'در حال ارسال درخواست به اسنپ…';
+    let ok = false;
     try {
       await api.snappRequest(from, to, service.id, session, flexiStep);
+      ok = true;
       message.textContent = 'درخواست در اسنپ ثبت شد.';
       if (typeof api.snappRideStatus === 'function') {
-        tracker = rideTracker({ api, store, onDriverLocation });
+        tracker = rideTracker({ api, store, onDriverLocation, onPhase });
         trackerSlot.replaceChildren(tracker.el);
         flexiBox.hidden = true;
         tracker.start();
       }
     } catch {
       message.textContent = 'ثبت درخواست تأیید نشد. پیش از درخواست دوباره، وضعیت سفر را در اسنپ بررسی کنید.';
-    }
+    } finally { sending = false; }
     confirm.hidden = true;
-  } }, 'تأیید و ارسال درخواست');
+    return ok;
+  }
+  let sending = false;
+  const confirm = h('button', { type: 'button', class: 'cm-btn', disabled: true, onClick: () => { if (!confirm.disabled) send(); } }, 'تأیید و ارسال درخواست');
   async function quote() {
     confirm.disabled = true;
     if (api.snappRequestAvailable === false) {
@@ -393,16 +410,19 @@ export function createSnappRequest({ api, store, service, from, to, fromName, to
     show();
   }
   const pointLabel = ({ lat, lon }) => fa(`${lat.toFixed(5)}، ${lon.toFixed(5)}`);
-  const el = h('div', { class: 'tp-map' },
-    h('header', { class: 'tp-map__head' },
-      h('h2', { id: 'snapp-request-title', text: `درخواست ${service.name}` }),
-      h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', onClick: onClose }, 'بستن')),
-    together ? h('p', { class: 'ride-together', role: 'note', text: 'تپسی هم با همین مبدأ و مقصد باز شد؛ آنجا هم «درخواست» را بزنید. هر کدام زودتر راننده پیدا کرد، دیگری را لغو کنید: تپسی را در خود تپسی، اسنپ را همین‌جا با «لغو سفر».' }) : null,
-    h('p', { text: `مبدأ: ${fromName || 'نقطهٔ انتخابی'} (${pointLabel(from)})` }),
-    h('p', { text: `مقصد: ${toName || 'نقطهٔ انتخابی'} (${pointLabel(to)})` }),
-    flexiBox, message, trackerSlot, h('div', { class: 'fd-actions' }, confirm,
-      h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => openRideApp('snapp', { from, to, label: toName || '' }) }, 'ادامه در اسنپ')));
-  return { el, quote, close() { closed = true; controller.abort(); tracker?.stop(); } };
+  const el = embedded
+    ? h('div', { class: 'snapp-request snapp-request--embedded' },
+      h('header', { class: 'ride-head' }, brandMark('snapp'), h('h3', { class: 'snapp-price__title', text: service.name })), flexiBox, message, trackerSlot)
+    : h('div', { class: 'tp-map' },
+      h('header', { class: 'tp-map__head' },
+        h('h2', { id: 'snapp-request-title', text: `درخواست ${service.name}` }),
+        h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', onClick: onClose }, 'بستن')),
+      together ? h('p', { class: 'ride-together', role: 'note', text: 'تپسی هم با همین مبدأ و مقصد باز شد؛ آنجا هم «درخواست» را بزنید. هر کدام زودتر راننده پیدا کرد، دیگری را لغو کنید: تپسی را در خود تپسی، اسنپ را همین‌جا با «لغو سفر».' }) : null,
+      h('p', { text: `مبدأ: ${fromName || 'نقطهٔ انتخابی'} (${pointLabel(from)})` }),
+      h('p', { text: `مقصد: ${toName || 'نقطهٔ انتخابی'} (${pointLabel(to)})` }),
+      flexiBox, message, trackerSlot, h('div', { class: 'fd-actions' }, confirm,
+        h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => openRideApp('snapp', { from, to, label: toName || '' }) }, 'ادامه در اسنپ')));
+  return { el, quote, send, get ready() { return !confirm.disabled; }, get tracker() { return tracker; }, cancelIfSearching: async () => (tracker ? tracker.cancelIfSearching() : false), close() { closed = true; controller.abort(); tracker?.stop(); } };
 }
 
 // ── The person's own Snapp account (Profile) and «usual price» (trip), from snapp-insights.js ──

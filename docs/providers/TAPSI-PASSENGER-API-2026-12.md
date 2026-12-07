@@ -145,8 +145,8 @@ Without a session it goes to sign-in first. Whether the Android app catches this
   calls a minute for everybody); with `session` that one call uses it and a refreshed pair is handed back, nothing is stored.
 - The trip page shows «قیمت لحظه‌ای تپسی» under the route options and, when Snapp is linked, who is cheaper right now (اسنپ against
   تپسی عادی) and the cheapest car of either. Intercity services (`INTER_CITY`, `VIP_INTER_CITY`) are listed but not compared.
-- Not built yet: signing in to Tapsi inside Besrah (the SMS step machine above plus the code exchange) for a person's own session;
-  ride request, status and cancel (need the owner's per-ride permission).
+- Built 2026-12-07 (`packages/core/src/providers/tapsi-ride.ts`, `apps/miniapp/ui/tapsi-ride.js`): a person's own sign-in,
+  ride request, status and cancel. See «Ride request» below.
 
 ## Fit with Besrah
 
@@ -180,3 +180,32 @@ The session should stay on the person's phone (the Android bridge), as for Snapp
   `cab.snapp.passenger` (then `cab.snapp.passenger.play`), the same thing Telegram's «باز کردن با اسنپ» sends for a shared
   location: inside the Besrah app through `BesrahNative.openRideApp` (bridge 8), in Telegram / a phone browser as an
   `intent:` link with the web app as fallback.
+
+## Ride request, status, cancel ✅ verified live 2026-12-07 (owner's permission, two test rides, both withdrawn)
+
+Two STANDARD requests in Mashhad (Vakilabad, ~2 km), each withdrawn 2-3 s later while Tapsi was still searching.
+Neither appears in the ride history afterwards: no fee.
+
+| Step | Call | Answer |
+| --- | --- | --- |
+| token | `POST v3.1/ride/preview` (as for prices) | `data.token`, and per service `prices[]` + `defaultPriceStep` |
+| request | `POST v3/ride-request/multi-request` `{origin, destinations, serviceKeys:[KEY], previewToken, rider:null, waitingTime:0, gateway:"CAB", serviceOptions:{needTrunk:false, silentMode:false}, priceStep}` | `{rideRequest:{id, batchId, status:"FINDING_DRIVER", passengerShare, code:"TP30-…", statusDetails, requestExpiresAt (+5 min), paymentMethod:"CASH"}}` |
+| status | `GET v2.3/ride/{id}` | `{data:{ride:{status, statusInfo.text, driver?, driverArrivalEstimation?, …}}}`; 406 `RIDE_NOT_FOUND` after a withdrawal |
+| batch | `GET v3/ride-request/request-batch/{batchId}` | `{services:[{service, passengerShare}], statusDetails}`; 404 `BATCH_NOT_FOUND` after a withdrawal |
+| withdraw (searching) | `DELETE v3/ride-request/request-batch/{batchId}` | `200 {}` (older: `DELETE v2.1/ride/request/{id}`) |
+
+- `priceStep` is the index into the service's `prices[]` (0 = base price). It is Tapsi's «پیشنهاد قیمت» before the request.
+- Statuses: `FINDING_DRIVER`, `DRIVER_ASSIGNED`, `DRIVER_ARRIVED`, `ON_BOARD`, `FINISHED`, `DRIVER_NOT_FOUND`, `CANCELED`.
+- Driver (shape from the sample ride inside Tapsi's web app, not yet seen live): `driver.profile {firstName, lastName,
+  phoneNumber "+98…"}`, `driver.location {latitude, longitude, bearing}`, `driver.vehicle {model, color, plateNumber {type,
+  payload {firstPart, letter, secondPart, provinceCode}}}`.
+- After a driver took the ride (not tried live, it may cost a fee): `GET v3/active-ride/{id}/cancelReasons` →
+  `{reasons, cancellationWarning}`, then `DELETE v2/ride/{id}` `{cancellationReason}`.
+
+## Sign-in for a person's own session (built; the last step not yet seen live)
+
+START → PROMPT_FOR_PHONE_NUMBER work from the server (checked 2026-12-07; no cookies are set, only `session_id` is carried).
+START sends no PKCE challenge, so the code exchange is sent without a verifier:
+`POST arapi…/v2.1/user/sso/token` form `grant_type=authorization_code, code, redirect_uri=https://app.tapsi.cab,
+client_id=tapsi.cab.passenger, device_info` → the two tokens as `Set-Cookie`, as at refresh. The first real sign-in in
+Besrah will confirm it; if Tapsi refuses the exchange the card says «تپسی الان پاسخ نداد» and nothing is stored.

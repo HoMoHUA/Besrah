@@ -1,7 +1,7 @@
 // Device-local preferences. Only station NAMES and display preferences are kept — never coordinates.
 // The storage object is injected so the module is testable and survives blocked/full storage.
 export const KEYS = Object.freeze({
-  recents: 'besrah:recents', favs: 'besrah:favs', last: 'besrah:last', theme: 'besrah:theme', prefs: 'besrah:prefs', suggest: 'besrah:suggest-location', choices: 'besrah:explicit-saves:v1', mealPlan: 'besrah:meal-plan:v1', dismissed: 'besrah:dismissed-suggestions:v1', activeTrip: 'besrah:active-trip:v1', snapp: 'besrah:snapp-session:v1', snappPay: 'besrah:snapppay-session:v1',
+  recents: 'besrah:recents', favs: 'besrah:favs', last: 'besrah:last', theme: 'besrah:theme', prefs: 'besrah:prefs', suggest: 'besrah:suggest-location', choices: 'besrah:explicit-saves:v1', mealPlan: 'besrah:meal-plan:v1', dismissed: 'besrah:dismissed-suggestions:v1', activeTrip: 'besrah:active-trip:v1', snapp: 'besrah:snapp-session:v1', tapsi: 'besrah:tapsi-session:v1', snappPay: 'besrah:snapppay-session:v1',
   places: 'besrah:places:v1', activePlace: 'besrah:active-place:v1', routine: 'besrah:routine:v1', routineAnswers: 'besrah:routine-answers:v1', creditHistory: 'besrah:snapppay-credit-history:v1',
 });
 const MAX_NAME = 64;
@@ -77,6 +77,9 @@ export function sanitizeMealPlanEntry(input) {
 }
 // A Snapp session the person created by logging in to their own Snapp inside Besrah. It stays on this device; it is
 // sent only with Snapp price requests and removed by «قطع اتصال».
+// The person's own Tapsi session (two JWT-like tokens), kept on this device only.
+export const validTapsiSession = s => Boolean(s) && typeof s.accessToken === 'string' && typeof s.refreshToken === 'string'
+  && /^[A-Za-z0-9._~+/=-]{20,4096}$/.test(s.accessToken) && /^[A-Za-z0-9._~+/=-]{20,4096}$/.test(s.refreshToken);
 export const validSnappSession = s => Boolean(s) && typeof s.access === 'string' && typeof s.refresh === 'string' && typeof s.deviceId === 'string'
   && s.access.length > 20 && s.access.length < 4096 && s.refresh.length > 10 && s.refresh.length < 2048 && /^[0-9a-f-]{36}$/i.test(s.deviceId);
 // A Snapp Pay session the person created by logging in to their own Snapp Pay inside Besrah (F6). It stays on this device;
@@ -231,7 +234,8 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
     emit(key);
   };
 
-  let snapp = null, snappPay = null;
+  let snapp = null, snappPay = null, tapsi = null;
+  try { const v = JSON.parse(read(KEYS.tapsi)); if (v && validTapsiSession(v.session) && /^\d{4}$/.test(v.phoneHint ?? '')) tapsi = { session: v.session, phoneHint: v.phoneHint, since: Number(v.since) || null }; } catch { tapsi = null; }
   try { const v = JSON.parse(read(KEYS.snappPay)); if (v && validSnappPaySession(v.session) && /^\d{4}$/.test(v.phoneHint ?? '')) snappPay = { session: v.session, phoneHint: v.phoneHint, since: Number(v.since) || null }; } catch { snappPay = null; }
   try { const v = JSON.parse(read(KEYS.snapp)); if (v && validSnappSession(v.session) && /^\d{4}$/.test(v.phoneHint ?? '')) snapp = { session: v.session, phoneHint: v.phoneHint, since: Number(v.since) || null }; } catch { snapp = null; }
   return {
@@ -242,6 +246,14 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
       if (!validSnappPaySession(session)) return;
       snappPay = { session, phoneHint: /^\d{4}$/.test(phoneHint ?? '') ? phoneHint : (snappPay?.phoneHint ?? '0000'), since: snappPay?.since ?? Date.now() };
       write(KEYS.snappPay, JSON.stringify(snappPay)); emit('snappPay');
+    },
+    tapsiLink: () => (tapsi ? { phoneHint: tapsi.phoneHint, since: tapsi.since } : null),
+    tapsiSession: () => tapsi?.session ?? null,
+    setTapsiSession(session, phoneHint) {
+      if (session === null) { tapsi = null; try { storage?.removeItem(KEYS.tapsi); } catch { /* ignore */ } emit('tapsi'); return; }
+      if (!validTapsiSession(session)) return;
+      tapsi = { session: { accessToken: session.accessToken, refreshToken: session.refreshToken }, phoneHint: /^\d{4}$/.test(phoneHint ?? '') ? phoneHint : (tapsi?.phoneHint ?? '0000'), since: tapsi?.since ?? Date.now() };
+      write(KEYS.tapsi, JSON.stringify(tapsi)); emit('tapsi');
     },
     snappLink: () => (snapp ? { phoneHint: snapp.phoneHint, since: snapp.since } : null),
     snappSession: () => snapp?.session ?? null,

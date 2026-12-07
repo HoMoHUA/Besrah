@@ -6,6 +6,7 @@ import { fa } from '../format.js';
 import { sanitizePrefs } from '../store.js';
 import { createReminders } from '../reminders.js';
 import { createSnappLinkCard } from '../ui/snapp-link.js';
+import { createTapsiLinkCard } from '../ui/tapsi-ride.js';
 import { createSnappPayLinkCard } from '../ui/snapppay-link.js';
 
 const WALK = [5, 10, 15, 20, 30];
@@ -28,6 +29,7 @@ export function createProfileView(ctx) {
   const el = h('div', { class: 'view view--profile', dataset: { view: 'profile' } });
   // Snapp login lives in its own card so a redraw of the profile never loses a half-typed number or code.
   const snappCard = typeof api?.snappOtp === 'function' && typeof store?.snappLink === 'function' ? createSnappLinkCard({ api, store, insights: ctx.snappInsights }) : null;
+  const tapsiCard = typeof api?.tapsiOtp === 'function' && typeof store?.tapsiLink === 'function' ? createTapsiLinkCard({ api, store }) : null;
   const snappPayCard = typeof api?.snappPayLogin === 'function' && typeof store?.snappPayLink === 'function' ? createSnappPayLinkCard({ api, store }) : null;
   const body = h('div', { class: 'pf-body' });
   const tgInitData = () => { try { return globalThis.window?.Telegram?.WebApp?.initData || ''; } catch { return ''; } };
@@ -238,7 +240,7 @@ export function createProfileView(ctx) {
   // The Snapp and Snapp Pay cards are never taken out of the page: removing a card, even to put it straight back, takes the
   // focus from its code field and closes the phone keyboard. Only the parts around them are rebuilt.
   const top = h('div', { class: 'pf-slot' }), rest = h('div', { class: 'pf-slot' });
-  body.append(...[top, snappCard?.el, snappPayCard?.el, rest].filter(Boolean));
+  body.append(...[top, snappCard?.el, tapsiCard?.el, snappPayCard?.el, rest].filter(Boolean));
   function draw() {
     top.replaceChildren(...[S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard()].filter(Boolean));
     rest.replaceChildren(...[placesCard(), reminderCard(), codeCard(), prefsCard(), savedCard(), privacyCard()].filter(Boolean));
