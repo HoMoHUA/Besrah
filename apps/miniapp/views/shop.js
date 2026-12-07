@@ -4,6 +4,7 @@
 import { h, backButton, backLink } from '../ui/dom.js';
 import { placeRow } from '../ui/places.js';
 import { fa } from '../format.js';
+import { creditSnapshot } from '../snapppay.js';
 import { createSnappPayBarcode, createSnappPayLinkCard, snappPayAccountBlock, snappPayErrorText } from '../ui/snapppay-link.js';
 import { productCard as spayProductCard, storeChip, branchCard } from '../ui/snapppay-cards.js';
 
@@ -77,13 +78,13 @@ export function createShopView(ctx) {
   async function loadAccount() {
     if (!linked()) { S.acct = { status: 'idle', data: null }; drawAccount(); return; }
     S.acct = { status: 'loading', data: S.acct.data }; drawAccount();
-    try { S.acct = { status: 'ok', data: await snappPay.account() }; }
+    try { S.acct = { status: 'ok', data: await snappPay.account() }; store?.recordCredit?.(creditSnapshot(S.acct.data)); }
     catch (e) { S.acct = { status: e?.kind === 'unauthenticated' ? 'unauthenticated' : 'error', data: null }; }
     drawAccount();
   }
   function drawAccount() {
     if (!snappPay) { acctBox.replaceChildren(h('div', { class: 'pay-soon', role: 'note' }, h('b', { text: 'پرداخت و کیف پول' }), h('span', { class: 'cm-badge', text: 'به زودی' }))); return; }
-    if (linked()) { acctBox.replaceChildren(snappPayAccountBlock(S.acct.data, { status: S.acct.status === 'idle' ? 'loading' : S.acct.status, onRetry: loadAccount })); return; }
+    if (linked()) { acctBox.replaceChildren(snappPayAccountBlock(S.acct.data, { status: S.acct.status === 'idle' ? 'loading' : S.acct.status, onRetry: loadAccount, history: store?.creditHistory?.() ?? [] })); return; }
     linkCard?.draw();
     // The login card stays where it is while the person types the code (taking it out closes the keyboard).
     if (linkCard && acctBox.children?.[0] !== linkCard.el) acctBox.replaceChildren(linkCard.el);
@@ -254,7 +255,7 @@ export function createShopView(ctx) {
       optionChips(),
       sp.corrected ? h('p', { class: 'fd-note', text: `نتیجه برای «${sp.corrected}»` }) : null,
       sp.stores.length ? h('div', { class: 'spay-stores' }, h('h3', { class: 'spay-subhead', text: 'فروشگاه‌ها' }), h('div', { class: 'fd-scroll' }, sp.stores.slice(0, 12).map(st => storeChip(st, { openLink })))) : null,
-      ...sp.products.map(pr => spayProductCard(pr, { openLink })),
+      ...sp.products.map(pr => spayProductCard(pr, { openLink, account: S.acct.status === 'ok' ? S.acct.data : null })),
       sp.hasNext ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: sp.status === 'more' ? 'true' : null, onClick: () => runSnappPay(false) }, sp.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
       h('p', { class: 'fd-note', text: 'قیمت‌ها از اسنپ‌پی، همین لحظه. خرید در سایت خود فروشگاه انجام می‌شود و قسط اول خرید آنلاین در درگاه همان فروشگاه پرداخت می‌شود.' }));
   }

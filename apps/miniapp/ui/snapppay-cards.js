@@ -1,6 +1,7 @@
 // Snapp Pay results in بسپی (F6): an online product, a shop, and an in-store branch near the person with how to get there.
 import { h } from './dom.js';
 import { fa } from '../format.js';
+import { installmentSplit, affordable } from '../snapppay.js';
 
 const toman = v => `${Number(v).toLocaleString('fa-IR')} تومان`;
 export const distanceText = m => (!Number.isFinite(m) ? '' : m < 1000 ? `${fa(Math.max(10, Math.round(m / 10) * 10))} متر` : `${(Math.round(m / 100) / 10).toLocaleString('fa-IR')} کیلومتر`);
@@ -9,7 +10,8 @@ const logo = (src, size = 40) => (typeof src === 'string' && /^https:\/\/(web-cd
   ? h('img', { class: 'spay-logo', src, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', width: size, height: size, onError: e => e?.target?.remove?.() }) : null);
 const chips = list => (list?.length ? h('p', { class: 'tp-labels' }, list.map(t => h('span', { class: 'tp-label', text: t }))) : null);
 
-export function productCard(p, { openLink }) {
+export function productCard(p, { openLink, account = null }) {
+  const split = p.payWays?.some(w => /قسط/.test(w)) ? installmentSplit(p.priceToman) : null, fits = affordable(p.priceToman, account);
   return h('article', { class: 'cm-card spay-prod' },
     h('div', { class: 'spay-prod__main' },
       p.image ? h('img', { class: 'spay-prod__img', src: p.image, alt: '', loading: 'lazy', width: 64, height: 64, referrerpolicy: 'no-referrer' }) : null,
@@ -22,6 +24,8 @@ export function productCard(p, { openLink }) {
       p.discount ? h('span', { class: 'cm-badge', text: `${fa(p.discount)}٪ تخفیف` }) : null,
       p.cashback ? h('span', { class: 'cm-badge cm-badge--soft', text: `${fa(p.cashback)}٪ بازگشت وجه` }) : null),
     chips(p.payWays),
+    split ? h('p', { class: 'fd-note spay-prod__plan', text: `چهار قسط: ${toman(split.first)} هنگام خرید، سپس ۳ قسط ${toman(split.rest)}` }) : null,
+    fits === false ? h('p', { class: 'fd-note spay-acct__warn', text: `بیشتر از اعتبار قابل استفادهٔ شما (${toman(account.balanceToman)})؛ کل مبلغ از اعتبار کم می‌شود.` }) : fits === true ? h('p', { class: 'fd-note spay-prod__fits', text: 'با اعتبار فعلی شما جا می‌شود.' }) : null,
     p.link ? h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm'], onClick: () => openLink(p.link) }, 'خرید در فروشگاه')) : null);
 }
 
