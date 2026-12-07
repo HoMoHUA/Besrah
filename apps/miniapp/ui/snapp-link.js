@@ -152,6 +152,19 @@ export function snappNearbyBlock(nearby, { onGate } = {}) {
     h('p', { class: 'fd-note', text: 'تعداد و فاصله را اسنپ همین لحظه می‌دهد؛ تضمین نمی‌کند راننده درخواست شما را بپذیرد.' }));
 }
 
+/** The same card for Tapsi: how many free cars are around the pickup and how near the nearest is (Tapsi's own pin service). */
+export function tapsiNearbyBlock(nearby) {
+  if (!nearby || !Number.isFinite(nearby.count)) return null;
+  const dist = m => (m < 1000 ? `${fa(Math.max(10, Math.round(m / 10) * 10))} متر` : `${fa((m / 1000).toFixed(1))} کیلومتر`);
+  return h('section', { class: 'cm-card snapp-near snapp-near--tapsi', 'aria-label': 'ماشین‌های تپسی اطراف' },
+    h('h3', { class: 'snapp-price__title', text: 'ماشین‌های تپسی اطراف مبدأ' }),
+    nearby.count > 0
+      ? h('ul', { class: 'snapp-near__list' }, h('li', null, h('span', { text: 'تپسی' }), h('b', { text: `${fa(nearby.count)} ماشین` }),
+        Number.isFinite(nearby.nearestM) ? h('small', { text: `نزدیک‌ترین ${dist(nearby.nearestM)}` }) : null))
+      : h('p', { class: 'fd-note', text: 'الان ماشین تپسی آزادی کنار مبدأ دیده نمی‌شود.' }),
+    h('p', { class: 'fd-note', text: 'تعداد و فاصله را تپسی همین لحظه می‌دهد؛ تضمین نمی‌کند راننده درخواست شما را بپذیرد.' }));
+}
+
 const walk = m => `حدود ${fa(Math.max(10, Math.round(m / 10) * 10))} متر`;
 /** «کمترین قیمت ممکن»: the button, the progress while points are priced, and what was found. Exported so the trip view can
  * update only this part while the search runs (the rest of the results stays still). */
@@ -159,7 +172,9 @@ const walk = m => `حدود ${fa(Math.max(10, Math.round(m / 10) * 10))} متر`
 const MORE_LABEL = { 1: 'نقطه‌های بیشتر و دورتر را هم بپرس (تا ۳۲۰ متر)', 2: 'باز هم دورتر بپرس (تا ۴۵۰ متر)' };
 export function snappSearchPart(search, { onFind, onRequest, onShow, onMore } = {}) {
   const moreBtn = (r, cls = ['cm-btn', 'cm-btn--ghost']) => (onMore && (search.level ?? 1) < 3 ? h('button', { type: 'button', class: cls, onClick: () => onMore((search.level ?? 1) + 1) }, MORE_LABEL[search.level ?? 1]) : null);
-  if (!search || search.status === 'idle') return h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: onFind }, 'کمترین قیمت ممکن را پیدا کن'));
+  if (!search || search.status === 'idle') return h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'snapp-find'], onClick: onFind },
+    h('span', { class: 'snapp-find__t', text: 'ارزان‌ترین سفر اسنپ را پیدا کن' }),
+    h('span', { class: 'snapp-find__s', text: 'چند قدم جابه‌جایی مبدأ یا مقصد، چند هزار تومان کمتر' })));
   if (search.status === 'running') {
     const pct = search.total ? Math.round((search.step / search.total) * 100) : 4;
     const fill = h('span');

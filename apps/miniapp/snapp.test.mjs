@@ -5,7 +5,7 @@ import { createStore, validSnappSession } from './store.js';
 import { createApi } from './api.js';
 import { createSnappLinkCard, snappPriceBlock } from './ui/snapp-link.js';
 import { createTripView } from './views/trip.js';
-import { installFoodDom, flushView, findAll, button } from './test-support/food-dom.mjs';
+import { installFoodDom, byClass, flushView, findAll, button } from './test-support/food-dom.mjs';
 
 const SESSION = { access: 'a'.repeat(40), refresh: 'r'.repeat(30), deviceId: '11111111-2222-4333-8444-555555555555' };
 const PRICE = { schemaVersion: 1, source: 'snapp_live', sessionKind: 'shared', retrievedAt: '2026-11-20T10:00:00Z', ttlS: 300, services: [
@@ -167,7 +167,7 @@ test('price block: «کمترین قیمت ممکن» button, progress, and the 
   const user = { ...PRICE, sessionKind: 'user' };
   let clicked = 0;
   const idle = snappPriceBlock(user, { onFind: () => clicked++, search: { status: 'idle' } });
-  button(idle, 'کمترین قیمت ممکن را پیدا کن').listeners.get('click')();
+  byClass(idle, 'snapp-find').listeners.get('click')();
   assert.equal(clicked, 1);
   assert.match(text(snappPriceBlock(user, { onFind() {}, search: { status: 'running', step: 3, total: 13 } })), /۳ از ۱۳/);
   const done = snappPriceBlock(user, { onFind() {}, search: { status: 'done', result: { tried: new Array(13), best: { price: 181000, saving: 19000, pickup: { street: 'ب', walkM: 72 }, dropoff: null } } } });

@@ -10,7 +10,12 @@ const logo = (src, size = 40) => (typeof src === 'string' && /^https:\/\/(web-cd
   ? h('img', { class: 'spay-logo', src, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', width: size, height: size, onError: e => e?.target?.remove?.() }) : null);
 const chips = list => (list?.length ? h('p', { class: 'tp-labels' }, list.map(t => h('span', { class: 'tp-label', text: t }))) : null);
 
-export function productCard(p, { openLink, account = null }) {
+const sameName = (a, b) => { const n = t => String(t ?? '').replace(/[\s‌]+/g, '').toLowerCase(); return Boolean(n(a)) && n(a) === n(b); };
+/** Where «buy» goes: the product's own address, else the address of the same seller among the shops of this answer. */
+export const productLink = (p, stores = []) => p.link ?? stores.find(st => st.link && (sameName(st.name, p.merchant) || sameName(st.venture, p.merchant)))?.link ?? null;
+
+export function productCard(p, { openLink, account = null, stores = [], onSeller = null }) {
+  const link = productLink(p, stores);
   const split = p.payWays?.some(w => /قسط/.test(w)) ? installmentSplit(p.priceToman) : null, fits = affordable(p.priceToman, account);
   return h('article', { class: 'cm-card spay-prod' },
     h('div', { class: 'spay-prod__main' },
@@ -26,7 +31,10 @@ export function productCard(p, { openLink, account = null }) {
     chips(p.payWays),
     split ? h('p', { class: 'fd-note spay-prod__plan', text: `چهار قسط: ${toman(split.first)} هنگام خرید، سپس ۳ قسط ${toman(split.rest)}` }) : null,
     fits === false ? h('p', { class: 'fd-note spay-acct__warn', text: `بیشتر از اعتبار قابل استفادهٔ شما (${toman(account.balanceToman)})؛ کل مبلغ از اعتبار کم می‌شود.` }) : fits === true ? h('p', { class: 'fd-note spay-prod__fits', text: 'با اعتبار فعلی شما جا می‌شود.' }) : null,
-    p.link ? h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm'], onClick: () => openLink(p.link) }, 'خرید در فروشگاه')) : null);
+    link ? h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm'], onClick: () => openLink(link) }, 'خرید در فروشگاه'))
+      : h('div', { class: 'fd-actions' },
+        p.merchant && onSeller ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => onSeller(p.merchant) }, `کالاهای «${p.merchant}»`) : null,
+        h('span', { class: 'fd-note', text: 'اسنپ‌پی برای این کالا نشانی خرید نداده است.' })));
 }
 
 export function storeChip(s, { openLink }) {
@@ -40,11 +48,11 @@ export function branchCard(b, { onRoute, canRoute }) {
   return h('article', { class: 'cm-card spay-branch' },
     h('header', { class: 'fd-card__head' },
       logo(b.logo),
-      h('div', { class: 'fd-card__title' }, h('h3', { text: b.name }), h('p', { class: 'fd-card__sub', text: [where.branch, where.city && !where.branch?.includes(where.city) ? where.city : null].filter(Boolean).join(' · ') })),
+      h('div', { class: 'fd-card__title' }, h('h3', { text: b.name }), b.category ? h('p', { class: 'spay-branch__cat', text: b.category }) : null, h('p', { class: 'fd-card__sub', text: [where.branch, where.city && !where.branch?.includes(where.city) ? where.city : null].filter(Boolean).join(' · ') })),
       Number.isFinite(where.distanceM) ? h('span', { class: 'cm-badge', text: distanceText(where.distanceM) }) : null),
     where.address ? h('p', { class: 'spay-branch__addr', text: faDigits(where.address) }) : null,
     where.hours ? h('p', { class: 'fd-card__sub', text: `ساعت کار: ${faDigits(where.hours)}` }) : null,
-    chips([...(b.payWays ?? []), b.category].filter(Boolean)),
+    chips([...(b.payWays ?? [])].filter(Boolean)),
     h('div', { class: 'fd-actions' },
       Number.isFinite(where.lat) && canRoute(where) ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm'], onClick: () => onRoute(where, b) }, 'مسیر') : null,
       where.phone ? h('a', { class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], href: `tel:${where.phone}` }, 'تماس') : null),

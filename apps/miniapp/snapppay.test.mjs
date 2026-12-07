@@ -334,3 +334,29 @@ test('credit history stays on the device, one snapshot a day, and the card lists
   const out = text(snappPayAccountBlock(parseAccount(HOME.response), { history: h2 }));
   assert.match(out, /سقف از ۲۰ میلیون به ۲۵ میلیون/);
 });
+
+test('a product without its own address buys through the same seller\'s shop; with none it offers the seller\'s other goods', async t => {
+  installFoodDom(t);
+  const { productLink, productCard } = await import('./ui/snapppay-cards.js');
+  const stores = [{ name: 'ساعتیکا', venture: 'saatica', link: 'https://re.searchwise.ir/?puc=s1' }];
+  assert.equal(productLink({ link: 'https://re.searchwise.ir/?puc=p1', merchant: 'x' }, stores), 'https://re.searchwise.ir/?puc=p1');
+  assert.equal(productLink({ link: null, merchant: 'ساعتیکا' }, stores), 'https://re.searchwise.ir/?puc=s1');
+  assert.equal(productLink({ link: null, merchant: 'ساعتی کا' }, stores), 'https://re.searchwise.ir/?puc=s1');
+  assert.equal(productLink({ link: null, merchant: 'ناشناس' }, stores), null);
+  const seen = [];
+  const card = productCard({ name: 'کالا', priceToman: 1000, merchant: 'ناشناس', link: null }, { openLink() {}, stores, onSeller: n => seen.push(n) });
+  const btn = findAll(card, n => n.tagName === 'button')[0];
+  assert.ok(btn, 'a button for the seller\'s goods');
+  btn.listeners?.get('click')?.() ?? btn.onclick?.();
+  assert.deepEqual(seen, ['ناشناس']);
+});
+
+test('the Tapsi cars card states the count and the nearest distance', async t => {
+  installFoodDom(t);
+  const { tapsiNearbyBlock } = await import('./ui/snapp-link.js');
+  const flat = n => n.textContent;
+  assert.equal(tapsiNearbyBlock(null), null);
+  const txt = flat(tapsiNearbyBlock({ count: 3, nearestM: 120, cars: [] }));
+  assert.match(txt, /تپسی/); assert.match(txt, /۳ ماشین/); assert.match(txt, /۱۲۰ متر/);
+  assert.match(flat(tapsiNearbyBlock({ count: 0, nearestM: null, cars: [] })), /دیده نمی‌شود/);
+});
