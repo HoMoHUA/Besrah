@@ -31,7 +31,7 @@ final class NativeBridge {
     }
 
     @JavascriptInterface
-    public int version() { return 9; }   // 9: phone care (device, notifications, battery, App launch, navigation, screen on); 8: open Snapp or Tapsi with a destination (geo intent, as Telegram's «باز کردن با…»); 4: ride status and cancel; 5: Snapp map search, saved places, cancel heads-up, driver rating and live position; 6: cars around the pickup; 7: account summary, ride history, super-app search
+    public int version() { return 10; }   // 10: hand-offs outside Besrah (a provider's app on its vendor page, the browser, the map apps' «open with» list); 9: phone care (device, notifications, battery, App launch, navigation, screen on); 8: open Snapp or Tapsi with a destination (geo intent, as Telegram's «باز کردن با…»); 4: ride status and cancel; 5: Snapp map search, saved places, cancel heads-up, driver rating and live position; 6: cars around the pickup; 7: account summary, ride history, super-app search
 
     /**
      * Opens the Snapp (provider "snapp") or Tapsi ("tapsi") app on a point, with the same geo: intent Telegram sends for a shared
@@ -120,4 +120,30 @@ final class NativeBridge {
 
     @JavascriptInterface
     public void keepScreenOn(boolean on) { if (fromOurPage()) DeviceCare.keepScreenOn(activity, on); }
+
+    // ── 10: hand-offs outside Besrah (see OpenOutside) ──
+
+    /** The vendor page (https, the provider's own host) in SnappFood («snappfood») or Tapsi Food («tapsifood»); false when the app cannot take it. */
+    @JavascriptInterface
+    public boolean openInApp(String provider, String url) { return fromOurPage() && OpenOutside.inApp(activity, provider, url); }
+
+    /** Whether the provider's app is installed at all. */
+    @JavascriptInterface
+    public boolean hasApp(String provider) { return fromOurPage() && OpenOutside.hasApp(activity, provider); }
+
+    /** The provider's app on its first screen. */
+    @JavascriptInterface
+    public boolean openAppHome(String provider) { return fromOurPage() && OpenOutside.appHome(activity, provider); }
+
+    /** A website in the browser (after the page asked the person). */
+    @JavascriptInterface
+    public boolean openWeb(String url) { return fromOurPage() && OpenOutside.inBrowser(activity, url); }
+
+    /** An https or geo: address as Android opens it. */
+    @JavascriptInterface
+    public boolean openUrl(String url) { return fromOurPage() && OpenOutside.view(activity, url); }
+
+    /** A point in the phone's map apps (Android's «open with» list). */
+    @JavascriptInterface
+    public boolean openNavigation(double lat, double lon, String label) { return fromOurPage() && OpenOutside.navigation(activity, lat, lon, label); }
 }

@@ -65,6 +65,17 @@ public class MainActivity extends Activity {
     private GeolocationPermissions.Callback pendingGeo;
     private String pendingGeoOrigin;
 
+    /**
+     * A link that is not Besrah's: provider hand-offs (SnappFood, TapsiFood, sellers, maps) open in their own apps or the
+     * browser. An intent: address (as Chrome follows it) starts the named app or its browser fallback; geo: lists the map apps.
+     */
+    void handOff(Uri uri) {
+        String scheme = uri.getScheme();
+        if ("intent".equals(scheme)) { OpenOutside.intentUri(this, uri.toString()); return; }
+        if (!"https".equals(scheme) && !"geo".equals(scheme) && !"tel".equals(scheme)) return;
+        try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (ActivityNotFoundException ignored) { }
+    }
+
     static boolean isOurs(Uri uri) {
         return uri != null && "https".equals(uri.getScheme()) && HOST.equals(uri.getHost());
     }
@@ -119,12 +130,37 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (isOurs(uri)) return false;
-                // Provider hand-offs (SnappFood, TapsiFood, sellers, maps) open in their own apps or the browser.
-                try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (ActivityNotFoundException ignored) { }
+                handOff(uri);
                 return true;
             }
         });
+        // window.open() from the page (a seller's site, a payment gateway, a provider's page): the new window is never shown;
+        // its first address is handed to Android like any other link that is not Besrah's (the WebView ignored them before).
+        s.setSupportMultipleWindows(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
         web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
+                if (!isUserGesture) return false;
+                final WebView probe = new WebView(MainActivity.this);
+                probe.setWebViewClient(new WebViewClient() {
+                    private boolean done;
+                    private void take(Uri uri) {
+                        if (done || uri == null || "about".equals(uri.getScheme())) return;
+                        done = true;
+                        if (isOurs(uri)) web.loadUrl(uri.toString()); else handOff(uri);
+                        probe.post(probe::destroy);
+                    }
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) { take(r.getUrl()); return true; }
+                    @Override
+                    public void onPageStarted(WebView w, String url, android.graphics.Bitmap favicon) { take(Uri.parse(url)); w.stopLoading(); }
+                });
+                WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                transport.setWebView(probe);
+                resultMsg.sendToTarget();
+                return true;
+            }
             @Override
             public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
                 if (!isOurs(Uri.parse(origin))) { callback.invoke(origin, false, false); return; }

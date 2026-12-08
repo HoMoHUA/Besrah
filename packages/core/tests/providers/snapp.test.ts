@@ -198,6 +198,23 @@ describe('confirmed Snapp requests', () => {
       await app.close();
     }
   });
+
+  it('a refused ride carries Snapp’s own Persian reason to the passenger, never an English code', async () => {
+    let answer = { status: 400, data: { message: 'شما یک سفر فعال دارید.' } } as Record<string, unknown>;
+    const { client } = fakeSnapp(() => json(answer, 400));
+    const app = buildServer({ snapp: { client, service: memoryService(SESSION) } });
+    const from = { lat: 36.2975, lon: 59.6059 }, to = { lat: 36.3341, lon: 59.5462 };
+    try {
+      const refused = await post(app, '/app/api/snapp/request', { from, to, serviceId: 1, session: SESSION });
+      expect(refused.statusCode).toBe(503);
+      expect(refused.json()).toEqual({ error: 'unavailable', message: 'شما یک سفر فعال دارید.' });
+      answer = { status: 400, message: 'invalid_request' };
+      const quiet = await post(app, '/app/api/snapp/request', { from, to, serviceId: 1, session: { ...SESSION, access: 'b'.repeat(40) } });
+      expect(quiet.json()).toEqual({ error: 'unavailable' });
+    } finally {
+      await app.close();
+    }
+  });
 });
 
 describe('price slider (flexi)', () => {

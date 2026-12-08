@@ -81,7 +81,10 @@ export function createRidePicker({ snapp = null, tapsi = null, state = {}, can =
     });
     const tabBar = tabs.length > 1 ? h('div', { class: 'rpk__tabs', role: 'tablist' }, tabs.map(g => h('button', { type: 'button', role: 'tab', class: 'rpk__tab', 'aria-selected': String(g === state.tab),
       onClick: () => { if (g !== state.tab) { state.tab = g; state.id = null; draw(); } } }, g === 'car' ? 'ماشین' : 'موتور'))) : null;
-    const cta = h('button', { type: 'button', class: ['rpk__cta', sel && `rpk__cta--${sel.provider}`] });
+    // One click handler for the life of the button: it reads the row and the price step at the moment of the tap. (It was
+    // added again on every price-step move, so one tap after moving the slider sent the request two or more times at once.)
+    const cta = h('button', { type: 'button', class: ['rpk__cta', sel && `rpk__cta--${sel.provider}`],
+      onClick: () => { if (!sel || cta.disabled) return; if (can(sel.provider)) onRequest?.(sel, state.index); else onOpenApp?.(sel.provider); } });
     const both = onTogether ? h('button', { type: 'button', class: 'rpk__both', 'aria-label': 'اسنپ و تپسی با هم', title: 'اسنپ و تپسی با هم', onClick: () => onTogether() },
       h('img', { src: BRANDS.snapp.logo, alt: '', width: 18, height: 18 }), h('img', { src: BRANDS.tapsi.logo, alt: '', width: 18, height: 18 }), h('span', { text: 'با هم' })) : null;
     const linkNote = h('p', { class: 'rpk__note' });
@@ -90,7 +93,6 @@ export function createRidePicker({ snapp = null, tapsi = null, state = {}, can =
       cta.disabled = false;
       const direct = can(sel.provider);
       cta.textContent = direct ? `درخواست ${sel.name}` : `ادامه در ${NAME[sel.provider]}`;
-      cta.addEventListener('click', () => (direct ? onRequest?.(sel, state.index) : onOpenApp?.(sel.provider)));
       linkNote.hidden = direct || !onLink;
       linkNote.replaceChildren(...(direct || !onLink ? [] : [h('span', { text: `برای درخواست از همین‌جا، ` }),
         h('button', { type: 'button', class: 'tp-link', onClick: () => onLink(sel.provider) }, `حساب ${NAME[sel.provider]} را وصل کنید`), h('span', { text: '.' })]));

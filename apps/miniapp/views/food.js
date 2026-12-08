@@ -1,6 +1,6 @@
 // Besfood: real food search over the stored vendor/menu snapshot, with vendor menus and a hand-off to the platform.
 // Location is only ever read after an explicit tap, rounded to ~100 m and sent only to this app's own server to sort one search.
-import { openVendorApp } from '../ui/app-link.js';
+import { openVendor } from '../ui/vendor-open.js';
 import { h, backButton, backLink } from '../ui/dom.js';
 import { placeRow } from '../ui/places.js';
 import { canOpenLocationSettings, locationAdvice, normalize, openLocationSettings, resolveUserCoords } from '../logic.js';
@@ -30,10 +30,11 @@ export const dayLabel = iso => {
 export const distanceLabel = meters => (meters < 1000 ? `${fa(Math.max(50, Math.round(meters / 50) * 50))} متر` : `${fa((meters / 1000).toFixed(1).replace('.', '٫'))} کیلومتر`);
 const round3 = n => Math.round(n * 1000) / 1000;
 
-// The vendor opens in the provider's own app (people are logged in there), the website only as the fallback; see ui/app-link.js.
-function openPlatformVendor(provider, code, webUrl) {
+// The vendor opens in the provider's own app (people are logged in there); the website only after a confirmation that a
+// new login may be needed there (owner 2026-12-08). See ui/vendor-open.js.
+function openPlatformVendor(provider, webUrl, sheet) {
   if (typeof window === 'undefined') return;
-  if (!openVendorApp(provider, webUrl)) window.open(webUrl, '_blank', 'noopener,noreferrer');
+  openVendor(provider, webUrl, { sheet });
 }
 
 function priceLine(item) {
@@ -210,7 +211,7 @@ export function createFoodView(ctx) {
           'aria-pressed': String(Boolean(store?.isSavedChoice?.('food',v.id))),
           onClick: () => { store.toggleSavedChoice('food', {id:v.id,title:v.name,vertical:v.vertical}); draw(); } },
           store?.isSavedChoice?.('food',v.id) ? 'حذف از ذخیره‌ها' : 'ذخیره فروشگاه') : null,
-        h('button', { type: 'button', class: ['cm-btn'], onClick: () => openPlatformVendor(v.provider, v.orderCode, v.orderUrl, v.vertical) }, `${v.vertical && !['restaurant','fast_food','cafe'].includes(v.vertical) ? 'مشاهدهٔ محصولات در' : 'سفارش در'} ${PROVIDERS[v.provider]}`)));
+        h('button', { type: 'button', class: ['cm-btn'], onClick: () => openPlatformVendor(v.provider, v.orderUrl, ctx.sheet) }, `${v.vertical && !['restaurant','fast_food','cafe'].includes(v.vertical) ? 'مشاهدهٔ محصولات در' : 'سفارش در'} ${PROVIDERS[v.provider]}`)));
   }
 
   function results() {
@@ -241,7 +242,7 @@ export function createFoodView(ctx) {
         h('p', { class: 'fd-card__meta' }, priceLine(item), v.distanceM != null ? h('span', { text: distanceLabel(v.distanceM) }) : null, v.rating ? h('span', { text: `امتیاز ${fa(Math.round(v.rating * 10) / 10)}` }) : null),
         h('div', { class: 'fd-actions fd-dish__actions' },
           h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => openVendor(v.id) }, 'منوی کامل'),
-          h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm'], onClick: () => openPlatformVendor(v.provider, v.orderCode, v.orderUrl) }, `سفارش در ${PROVIDERS[v.provider]}`))));
+          h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm'], onClick: () => openPlatformVendor(v.provider, v.orderUrl, ctx.sheet) }, `سفارش در ${PROVIDERS[v.provider]}`))));
   }
 
   function itemResults() {
@@ -300,7 +301,7 @@ export function createFoodView(ctx) {
         h('span', { text: v.minOrderState === 'known' ? `حداقل سفارش ${toman(v.minOrderToman)}` : 'حداقل سفارش نامشخص' })),
       h('p', { class: 'fd-snapshot', text: `منو و قیمت ها آخرین ثبت: ${dayLabel(v.capturedAt)}. هزینهٔ ارسال، تخفیف روز و محدودهٔ ارسال را در پلتفرم ببینید.` }),
       statusPanel(v),
-      h('button', { type: 'button', class: 'cm-btn fd-order', onClick: () => openPlatformVendor(v.provider, v.orderCode, v.orderUrl, v.vertical) }, `${v.vertical && !['restaurant','fast_food','cafe'].includes(v.vertical) ? 'مشاهدهٔ محصولات در' : 'سفارش در'} ${PROVIDERS[v.provider]}`),
+      h('button', { type: 'button', class: 'cm-btn fd-order', onClick: () => openPlatformVendor(v.provider, v.orderUrl, ctx.sheet) }, `${v.vertical && !['restaurant','fast_food','cafe'].includes(v.vertical) ? 'مشاهدهٔ محصولات در' : 'سفارش در'} ${PROVIDERS[v.provider]}`),
       v.itemCount ? filter : null,
       v.itemCount ? h('div', { class: 'fd-row', role: 'group', 'aria-label': 'ترتیب منو' },
         [['menu', 'ترتیب منو'], ['cheap', 'ارزان‌ترین'], ['dear', 'گران‌ترین']].map(([k, label]) => chip(label, (d.sort ?? 'menu') === k, () => { d.sort = k; draw(); }))) : null,

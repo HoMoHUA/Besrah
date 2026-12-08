@@ -36,6 +36,20 @@ export function nativeSnapp(native, key, body, bearer = '', extra = '', timeoutM
 // ── The requested ride: same reading as parseRide in packages/core/src/providers/snapp.ts. ──
 export const RIDE_PHASE = { 1: 'searching', 2: 'accepted', 3: 'arrived', 4: 'boarded', 5: 'finished', 6: 'cancelled', 7: 'cancelled_by_driver', 8: 'cancelled', 9: 'no_driver', 10: 'failed',
   11: 'cancelled', 12: 'boarded', 13: 'cancelled', 14: 'finished', 15: 'finished', 16: 'boarded', 17: 'boarded', 18: 'searching', 19: 'cancelled', 20: 'finished', 21: 'finished' };
+/**
+ * Snapp's own reason when it refuses something (e.g. an unpaid debt, a ride already running, a service not offered here):
+ * the first Persian sentence in its usual answer fields, cleaned and short; null when there is none.
+ */
+export function snappMessage(body) {
+  if (!body || typeof body !== 'object') return null;
+  const d = body.data && typeof body.data === 'object' ? body.data : {};
+  const first = list => (Array.isArray(list) ? list[0]?.message ?? list[0] : null);
+  for (const v of [body.message, d.message, body.error?.message, d.error?.message, body.error, d.error, first(body.errors), first(d.errors), body.title, d.title, body.description, d.description]) {
+    const t = typeof v === 'string' ? v.replace(/<[^>]*>/g, ' ').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 160) : '';
+    if (t && /[؀-ۿ]/.test(t)) return t;
+  }
+  return null;
+}
 /** Phases after which nothing changes any more: polling stops. */
 export const RIDE_DONE = new Set(['finished', 'cancelled', 'cancelled_by_driver', 'no_driver', 'failed']);
 export const cancelStep = state => (state === 1 || state === 18 ? 'waiting' : state === 2 || state === 3 ? 'inride' : null);
@@ -318,20 +332,46 @@ export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
   }
   const captchaAnswer = code => freshCaptcha(CAPTCHA_REQUIRED[code] ?? CAPTCHA_TYPES[(code % 10) - 1] ?? 'numeric', CAPTCHA_WRONG.has(code));
   const codeOf = r => (typeof r.body?.status === 'number' ? r.body.status : r.status);
+  let rideBusy = false, rideQuietUntil = 0;
+  // A fresh access token from the refresh token (Snapp rotates both); throws «unauthenticated» when the link has ended.
+  async function refreshed(s) {
+    const c = await cfg();
+    const f = await nativeSnapp(native, 'refresh', { grant_type: 'refresh_token', client_id: c.clientId, client_secret: c.clientSecret, device_id: s.deviceId, refresh_token: s.refresh });
+    if (f.status !== 200 || typeof f.body?.access_token !== 'string') throw fail('unauthenticated', 'unauthorized', 401);
+    return { access: f.body.access_token, refresh: typeof f.body.refresh_token === 'string' ? f.body.refresh_token : s.refresh, deviceId: s.deviceId };
+  }
   return {
     ...api,
     deviceSnapp: true,
     snappRequestAvailable: canRequestRide,
     async snappRequest(from, to, serviceId, session, flexiStep) {
       if (!canRequestRide || !session?.access || !requestableService(serviceId) || (flexiStep !== undefined && !validFlexiStep(flexiStep))) throw fail('server', 'unavailable');
-      const r = await nativeSnapp(native, 'ride', {
-        origin_lat: from.lat, origin_lng: from.lon, destination_lat: to.lat, destination_lng: to.lon,
-        service_type: serviceId, preferences: {}, is_paid_by_recipient: false, ...(flexiStep ? { flexi_step: flexiStep } : {}),
-      }, session.access);
-      const accepted = r.status === 204 || (r.status >= 200 && r.status < 300
-        && r.body && typeof r.body === 'object' && !(r.body.status >= 400));
-      if (!accepted) throw fail('server', 'unavailable', r.status);
-      return { status: 'requested' };
+      // One ride request at a time from this phone, and none again for a short while after Snapp took one (as the server does).
+      if (rideBusy || now() < rideQuietUntil) throw fail('rate_limited', 'in_flight', 429);
+      rideBusy = true;
+      try {
+        const body = { origin_lat: from.lat, origin_lng: from.lon, destination_lat: to.lat, destination_lng: to.lon,
+          service_type: serviceId, preferences: {}, is_paid_by_recipient: false, ...(flexiStep ? { flexi_step: flexiStep } : {}) };
+        let s = session, rotated = null;
+        let r = await nativeSnapp(native, 'ride', body, s.access);
+        // 401/403: Snapp refused the stale access token, so no ride exists; a fresh token and one more try are safe.
+        if (r.status === 401 || r.status === 403) {
+          s = rotated = await refreshed(s);
+          r = await nativeSnapp(native, 'ride', body, s.access);
+          if (r.status === 401 || r.status === 403) throw fail('unauthenticated', 'unauthorized', r.status);
+        }
+        const accepted = r.status === 204 || (r.status >= 200 && r.status < 300
+          && r.body && typeof r.body === 'object' && !(r.body.status >= 400));
+        if (!accepted) {
+          const e = fail(r.status === 429 ? 'rate_limited' : 'server', r.status === 0 ? 'no_answer' : r.status === 429 ? 'rate_limited' : 'refused', r.status);
+          const said = snappMessage(r.body);
+          if (said) e.providerMessage = said;
+          if (rotated) e.session = rotated;
+          throw e;
+        }
+        rideQuietUntil = now() + 20_000;
+        return { status: 'requested', ...(rotated ? { session: rotated } : {}) };
+      } finally { rideBusy = false; }
     },
     async snappRideStatus(session) {
       if (!canTrackRide) return api.snappRideStatus(session);
@@ -450,10 +490,7 @@ export function withDeviceSnapp(api, native, { now = () => Date.now() } = {}) {
       let s = session, rotated = null;
       let r = await nativeSnapp(native, 'price', body, s.access);
       if (r.status === 401 || r.status === 403) {
-        const c = await cfg();
-        const f = await nativeSnapp(native, 'refresh', { grant_type: 'refresh_token', client_id: c.clientId, client_secret: c.clientSecret, device_id: s.deviceId, refresh_token: s.refresh });
-        if (f.status !== 200 || typeof f.body?.access_token !== 'string') throw fail('unauthenticated', 'unauthorized', 401);
-        s = rotated = { access: f.body.access_token, refresh: typeof f.body.refresh_token === 'string' ? f.body.refresh_token : s.refresh, deviceId: s.deviceId };
+        s = rotated = await refreshed(s);
         r = await nativeSnapp(native, 'price', body, s.access);
       }
       if (r.status === 429) throw fail('rate_limited', 'rate_limited', 429);
