@@ -11,7 +11,8 @@
 //   status    GET  v2.3/ride/{rideId} -> {data: {ride: {status, driver: {profile, vehicle, location}, …}}}
 //             (406 RIDE_NOT_FOUND once a request was withdrawn before any driver took it)
 //   cancel    while finding a driver: DELETE v3/ride-request/request-batch/{batchId} (old: DELETE v2.1/ride/request/{id});
-//             after a driver took it: GET v3/active-ride/{id}/cancelReasons, then DELETE v2/ride/{id} {cancellationReason}.
+//             after a driver took it: GET v3/active-ride/{id}/cancelReasons, then DELETE v2/ride/{id} {cancellationReason}
+//             (verified live 2026-12-08: cancelled 50 s after acceptance, no warning, ride CANCELED).
 import { createTapsiLiveFeed, type TapsiLive, type TapsiLiveFeed } from './tapsi-live.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { clientKey, createWindowLimiter } from '../journey-beta/limits.js';

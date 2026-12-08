@@ -1,3 +1,4 @@
+import { HOLIDAY_SOURCE, holidayName } from '../holidays.js';
 // Read-only journey beta DTO. Model-only, same line, platform to platform: never live, never door-to-door.
 import { randomBytes } from 'node:crypto';
 import { epochToTehranHms, tehranDay, tehranToEpoch } from '../time.js';
@@ -62,6 +63,7 @@ export function calendarDto(calendars: readonly CalendarResolution[], readyDate:
   if (!c) return { state: 'unknown', dayType: null, label: 'برنامهٔ این روز در مدل تأیید نشده است', warning: true, serviceDate: readyDate };
   const label = c.state === 'unknown' ? 'برنامهٔ این روز در مدل تأیید نشده است'
     : c.state === 'estimated' ? `${CALENDAR_LABEL[c.dayType ?? 'normal']} (تخمینی؛ تعطیلی رسمی بررسی نشده)`
+      : c.sourceId === 'besrah:' + HOLIDAY_SOURCE ? `${CALENDAR_LABEL[c.dayType ?? 'normal']} (${holidayName(c.date) ? `تعطیل رسمی: ${holidayName(c.date)}` : 'روز کاری در تقویم رسمی'})`
       : c.sourceId === 'besrah:gregorian-weekday' ? `${CALENDAR_LABEL[c.dayType ?? 'friday']} (تعطیلات رسمی تأیید نشده)`
         : `${CALENDAR_LABEL[c.dayType ?? 'friday']} (طبق تقویم اعلام شده؛ نه تضمین عملیاتی)`;
   // Even a known Friday model is a schedule model, not an operational guarantee: keep a gentle warning for estimated/unknown only.

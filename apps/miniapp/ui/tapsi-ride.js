@@ -201,7 +201,8 @@ export function tapsiTracker({ api, store, ride, pickup = null, pollMs = TAPSI_P
       try { const s = session(); if (s) { r = await api.tapsiCancelReasons(s, last.rideId); keepSession(r); } } catch { /* cancelled without a reason */ }
       warn.textContent = r.warning || 'راننده سفر را پذیرفته است؛ لغو در این مرحله ممکن است هزینه داشته باشد.';
       warn.hidden = false;
-      chosen = r.reasons[0]?.key ?? null;
+      // «منصرف شدم» first when offered: a reason the person did not pick must not blame the driver.
+      chosen = (r.reasons.find(x => x.key === 'PASSENGER_REFUSED') ?? r.reasons[0])?.key ?? null;
       reasons.replaceChildren(...r.reasons.map(x => h('label', { class: 'tapsi-ride__reason' },
         h('input', { type: 'radio', name: `tapsi-reason-${last.rideId}`, value: x.key, ...(x.key === chosen ? { checked: '' } : {}), onChange: () => { chosen = x.key; } }), h('span', { text: x.text }))));
       reasons.hidden = !r.reasons.length;
