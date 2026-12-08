@@ -2090,3 +2090,18 @@ html[data-motion="reduce"] .pw *, html[data-motion="reduce"] .pf-type * { animat
 .pf-type__go { justify-self: start; }
 .about-card .pf-type__name, .pf-type__name { margin: 2px 0 0; color: var(--ink); font-size: 26px; font-weight: 900; line-height: 1.5; text-align: center; }
 .pf-type__summary { margin: 2px 0; }
+
+/* ── Sign in / sign up with a mobile number and a password (ui/phone-login.js) ── */
+.pf-phone[hidden] { display: none; }
+.pf-phone__form { display: grid; gap: 12px; }
+.pf-phone__field { display: grid; gap: 6px; }
+.pf-phone__names { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.pf-phone__pwrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.pf-phone__pw { letter-spacing: .04em; }
+.pf-phone__eye { flex: none; }
+.pf-phone__who { display: inline-flex; align-items: center; gap: 8px; justify-self: start; margin: 0; font-weight: 800; color: var(--ink); }
+.pf-phone__who .hms { color: var(--accent); font-size: 20px; }
+.pf-phone__go { min-height: 48px; }
+.pf-phone__err { margin: 0; }
+.pf-phone input.fd-input { min-height: 48px; font-size: 16px; }
+@media (max-width: 380px) { .pf-phone__names { grid-template-columns: minmax(0, 1fr); } }

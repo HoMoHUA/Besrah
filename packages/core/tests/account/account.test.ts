@@ -69,7 +69,7 @@ const make = () => {
 describe('account routes', () => {
   it('guest by default; login sets an HttpOnly SameSite cookie and never returns the token in the body', async () => {
     const { app, get, login } = make();
-    expect((await get('/app/api/account/session')).json()).toMatchObject({ authenticated: false, available: true, loginMethods: { telegram: true } });
+    expect((await get('/app/api/account/session')).json()).toMatchObject({ authenticated: false, available: true, loginMethods: { telegram: true, phone: true } });
     const { res, cookie, set } = await login(777001);
     expect(res.statusCode).toBe(200);
     expect(set).toMatch(/HttpOnly/); expect(set).toMatch(/SameSite=Lax/);
@@ -150,7 +150,7 @@ describe('account routes', () => {
     await post('/app/api/account/consents', { purpose: 'sync_preferences', granted: true }, cookie);
     await post('/app/api/account/preferences', { expectedVersion: 0, values: { transitMaxWalkMin: 10 } }, cookie);
     const exp = (await post('/app/api/account/export', {}, cookie)).json();
-    expect(exp).toMatchObject({ schemaVersion: 1, identities: [{ provider: 'telegram' }], preferences: { version: 1, values: { transitMaxWalkMin: 10 } } });
+    expect(exp).toMatchObject({ schemaVersion: 2, person: null, identities: [{ provider: 'telegram' }], preferences: { version: 1, values: { transitMaxWalkMin: 10 } } });
     expect(JSON.stringify(exp)).not.toMatch(/777|"33"|token/);
     expect((await post('/app/api/account/delete', { confirm: 'nope' }, cookie)).statusCode).toBe(400);
     expect((await post('/app/api/account/delete', { confirm: 'DELETE' }, cookie)).json()).toEqual({ deleted: true });
@@ -161,7 +161,7 @@ describe('account routes', () => {
 
   it('without a database the app stays guest-only and the metro is untouched', async () => {
     const app = buildServer({ now: () => NOW_MS, account: { store: null } });
-    expect((await app.inject({ url: '/app/api/account/session' })).json()).toEqual({ authenticated: false, available: false, loginMethods: { telegram: false } });
+    expect((await app.inject({ url: '/app/api/account/session' })).json()).toEqual({ authenticated: false, available: false, loginMethods: { telegram: false, phone: false } });
     expect((await app.inject({ method: 'POST', url: '/app/api/account/telegram', payload: JSON.stringify({ initData: 'x' }), headers: { 'content-type': 'application/json' } })).statusCode).toBe(503);
     expect((await app.inject({ url: '/app/api/stations' })).statusCode).toBe(200);
     await app.close();

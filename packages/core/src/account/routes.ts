@@ -3,7 +3,10 @@
 // strict body schemas, and every read/write is scoped to the account that owns the session (no id ever comes from the client).
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { clientKey, createWindowLimiter } from '../journey-beta/limits.js';
+import { createHash } from 'node:crypto';
 import { CONSENT_PURPOSES, CONSENT_VERSION, validatePreferences, type AccountStore, type ConsentPurpose } from './store.js';
+import { cleanName, normalizeIranMobile } from './identity.js';
+import { dummyHash, hashPassword, passwordProblem, verifyPassword } from './password.js';
 import { verifyTelegramInitData, TELEGRAM_PUBLIC_KEY_PROD } from './telegram.js';
 import { describeProfileCode } from '../profile/code.js';
 import { describeProfileType, encodeProfileType, PROFILE_TYPE_PATTERN, questionnaire } from '../profile/type.js';
@@ -36,6 +39,11 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
   const get = (): AccountStore | null => { if (store !== undefined) return store; try { store = opts.open?.() ?? null; } catch { store = null; } return store; };
   const botId = opts.botId ?? '9195157620', secure = opts.secureCookie ?? true;
   const general = createWindowLimiter(60, 60_000, clock), logins = createWindowLimiter(10, 60_000, clock), globalLogins = createWindowLimiter(120, 60_000, clock, 1);
+  // Phone sign-in: the number check is the only door that says whether a number has an account (the owner wants the sign-up form
+  // right there), so it is limited hard; wrong passwords also lock the number itself (store.throttle*), not only the client.
+  const phoneChecks = createWindowLimiter(15, 60_000, clock), phoneLogins = createWindowLimiter(10, 60_000, clock), globalPhoneLogins = createWindowLimiter(120, 60_000, clock, 1);
+  const signups = createWindowLimiter(5, 60_000, clock), globalSignups = createWindowLimiter(60, 60_000, clock, 1), pwChanges = createWindowLimiter(6, 60_000, clock);
+  const throttleKey = (kind: string, id: string) => createHash('sha256').update(`${kind}:${id}`).digest('hex');
   app.addHook('onClose', async () => { try { store?.close(); } catch { /* already closed */ } });
 
   const cookie = (token: string, maxAge: number) => `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
@@ -61,7 +69,8 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
   };
   const view = (accountId: string) => {
     const s = get()!, consents = s.consents(accountId);
-    return { authenticated: true, available: true, methods: ['telegram'], consents, consentVersion: CONSENT_VERSION };
+    const person = s.getPerson(accountId);
+    return { authenticated: true, available: true, methods: s.methods(accountId), ...(person ? { person } : {}), consents, consentVersion: CONSENT_VERSION };
   };
   const unauth = (reply: FastifyReply) => reply.code(401).send({ error: 'unauthenticated' });
   const unavailable = (reply: FastifyReply) => reply.code(503).send({ error: 'accounts_unavailable' });
@@ -69,9 +78,9 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
   app.get('/app/api/account/session', async (req, reply) => {
     if (!guard(req, reply, false)) return reply;
     const s = get();
-    if (!s) return { authenticated: false, available: false, loginMethods: { telegram: false } };
+    if (!s) return { authenticated: false, available: false, loginMethods: { telegram: false, phone: false } };
     const session = sessionOf(req);
-    return session ? view(session.accountId) : { authenticated: false, available: true, loginMethods: { telegram: true } };
+    return session ? view(session.accountId) : { authenticated: false, available: true, loginMethods: { telegram: true, phone: true } };
   });
 
   app.post('/app/api/account/telegram', { bodyLimit: 6144 }, async (req, reply) => {
@@ -87,6 +96,100 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     const { token, expiresAt } = s.createSession(accountId, nowSec);
     reply.header('Set-Cookie', cookie(token, expiresAt - nowSec));
     return { ...view(accountId), created, displayName: verdict.firstName };
+  });
+
+  // ── Mobile number + password ────────────────────────────────────────────────────────────────────────────────────────
+  const rejectBody = (reply: FastifyReply, field: string) => reply.code(400).send({ error: 'bad_request', field });
+  const startSession = (req: FastifyRequest, reply: FastifyReply, s: AccountStore, accountId: string, nowSec: number) => {
+    const old = sessionOf(req); if (old) s.revokeSession(old.token);   // rotate: a sign-in never reuses a session
+    const { token, expiresAt } = s.createSession(accountId, nowSec);
+    reply.header('Set-Cookie', cookie(token, expiresAt - nowSec));
+  };
+  const limited = (req: FastifyRequest, reply: FastifyReply, one: ReturnType<typeof createWindowLimiter>, all?: ReturnType<typeof createWindowLimiter>): boolean => {
+    if (!guard(req, reply, true, one) || (all && !all.allow('all'))) { if (!reply.sent) reply.code(429).send({ error: 'rate_limited' }); return false; }
+    return true;
+  };
+
+  // Does this number have an account? Decides which form the app shows next (password, or sign-up).
+  app.post('/app/api/account/phone/check', { bodyLimit: 256 }, async (req, reply) => {
+    if (!limited(req, reply, phoneChecks)) return reply;
+    const s = get(); if (!s) return unavailable(reply);
+    const b = req.body as { phone?: unknown } | null;
+    if (!b || typeof b !== 'object' || !hasOnly(b, ['phone'])) return rejectBody(reply, 'body');
+    const phone = normalizeIranMobile(b.phone);
+    if (!phone) return rejectBody(reply, 'phone');
+    return { phone, exists: s.findPhoneAccount(phone) !== null };
+  });
+
+  app.post('/app/api/account/phone/register', { bodyLimit: 1024 }, async (req, reply) => {
+    if (!limited(req, reply, signups, globalSignups)) return reply;
+    const s = get(); if (!s) return unavailable(reply);
+    const b = req.body as { phone?: unknown; password?: unknown; firstName?: unknown; lastName?: unknown } | null;
+    if (!b || typeof b !== 'object' || !hasOnly(b, ['phone', 'password', 'firstName', 'lastName'])) return rejectBody(reply, 'body');
+    const phone = normalizeIranMobile(b.phone), firstName = cleanName(b.firstName), lastName = cleanName(b.lastName);
+    if (!phone) return rejectBody(reply, 'phone');
+    if (!firstName) return rejectBody(reply, 'firstName');
+    if (!lastName) return rejectBody(reply, 'lastName');
+    const problem = passwordProblem(b.password, phone);
+    if (problem) return reply.code(400).send({ error: 'weak_password', reason: problem });
+    const passwordHash = await hashPassword(b.password as string);
+    const nowSec = Math.floor(now() / 1000), made = s.registerPhoneAccount({ phone, passwordHash, firstName, lastName }, nowSec);
+    if (!made.ok) return reply.code(409).send({ error: 'phone_taken' });
+    startSession(req, reply, s, made.accountId, nowSec);
+    return { ...view(made.accountId), created: true };
+  });
+
+  app.post('/app/api/account/phone/login', { bodyLimit: 1024 }, async (req, reply) => {
+    if (!limited(req, reply, phoneLogins, globalPhoneLogins)) return reply;
+    const s = get(); if (!s) return unavailable(reply);
+    const b = req.body as { phone?: unknown; password?: unknown } | null;
+    if (!b || typeof b !== 'object' || !hasOnly(b, ['phone', 'password'])) return rejectBody(reply, 'body');
+    const phone = normalizeIranMobile(b.phone);
+    if (!phone) return rejectBody(reply, 'phone');
+    if (typeof b.password !== 'string' || b.password.length < 1 || b.password.length > 256) return rejectBody(reply, 'password');
+    const nowSec = Math.floor(now() / 1000), key = throttleKey('phone', phone), lock = s.throttleCheck(key, nowSec);
+    if (lock.locked) return reply.code(429).header('Retry-After', String(lock.retryAfterSec)).send({ error: 'locked', retryAfterS: lock.retryAfterSec });
+    const accountId = s.findPhoneAccount(phone), stored = accountId ? s.getPasswordHash(accountId) : null;
+    // An unknown number and a wrong password take the same time and give the same answer.
+    const ok = await verifyPassword(b.password, stored ?? await dummyHash());
+    if (!ok || !accountId || !stored) { s.throttleFail(key, nowSec); return reply.code(401).send({ error: 'invalid_credentials' }); }
+    s.throttleClear(key);
+    startSession(req, reply, s, accountId, nowSec);
+    return { ...view(accountId), created: false };
+  });
+
+  // Change the password: needs the current one; every other device is signed out, this one gets a fresh session.
+  app.post('/app/api/account/password', { bodyLimit: 1024 }, async (req, reply) => {
+    if (!limited(req, reply, pwChanges)) return reply;
+    const session = sessionOf(req); if (!session) return unauth(reply);
+    const s = get()!;
+    const b = req.body as { current?: unknown; next?: unknown } | null;
+    if (!b || typeof b !== 'object' || !hasOnly(b, ['current', 'next'])) return rejectBody(reply, 'body');
+    if (typeof b.current !== 'string' || b.current.length < 1 || b.current.length > 256) return rejectBody(reply, 'current');
+    const nowSec = Math.floor(now() / 1000), key = throttleKey('acct', session.accountId), lock = s.throttleCheck(key, nowSec);
+    if (lock.locked) return reply.code(429).header('Retry-After', String(lock.retryAfterSec)).send({ error: 'locked', retryAfterS: lock.retryAfterSec });
+    const stored = s.getPasswordHash(session.accountId);
+    if (!stored) return reply.code(409).send({ error: 'no_password' });
+    if (!await verifyPassword(b.current, stored)) { s.throttleFail(key, nowSec); return reply.code(401).send({ error: 'invalid_credentials' }); }
+    const problem = passwordProblem(b.next, s.getPerson(session.accountId)?.phone ?? null);
+    if (problem) return reply.code(400).send({ error: 'weak_password', reason: problem });
+    s.throttleClear(key);
+    s.setPasswordHash(session.accountId, await hashPassword(b.next as string), nowSec);
+    s.revokeAllSessions(session.accountId);
+    startSession(req, reply, s, session.accountId, nowSec);
+    return view(session.accountId);
+  });
+
+  app.post('/app/api/account/person', { bodyLimit: 512 }, async (req, reply) => {
+    if (!guard(req, reply, true)) return reply;
+    const session = sessionOf(req); if (!session) return unauth(reply);
+    const b = req.body as { firstName?: unknown; lastName?: unknown } | null;
+    if (!b || typeof b !== 'object' || !hasOnly(b, ['firstName', 'lastName'])) return rejectBody(reply, 'body');
+    const firstName = cleanName(b.firstName), lastName = cleanName(b.lastName);
+    if (!firstName) return rejectBody(reply, 'firstName');
+    if (!lastName) return rejectBody(reply, 'lastName');
+    get()!.setPersonName(session.accountId, firstName, lastName, Math.floor(now() / 1000));
+    return view(session.accountId);
   });
 
   app.post('/app/api/account/logout', { bodyLimit: 64 }, async (req, reply) => {

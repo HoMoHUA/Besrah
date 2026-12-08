@@ -51,6 +51,10 @@ export function validatePreferences(input: unknown): { ok: true; value: Preferen
 
 const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 
+export interface Person { firstName: string; lastName: string; phone: string | null; phoneVerified: boolean; hasPassword: boolean }
+/** 5 wrong passwords within 15 minutes lock that number for 15 minutes. */
+export const THROTTLE_MAX_FAILS = 5, THROTTLE_WINDOW_SEC = 900, THROTTLE_LOCK_SEC = 900;
+
 export interface ConsentState { status: 'granted' | 'revoked'; version: number; updatedAt: number }
 /** v2 codes carry the type's two-word name (derived from the stored code; see profile/type.ts). */
 export interface StoredProfile { code: string; codeVersion: number; updatedAt: number; name?: string }
@@ -69,6 +73,20 @@ export interface AccountStore {
   /** Derives the code from the given (already validated) preferences and stores only the code. */
   putProfile(accountId: string, values: Preferences, nowSec: number): StoredProfile;
   clearProfile(accountId: string): void;
+  /** The account that signed up with this stored `09…` number, if any. */
+  findPhoneAccount(phone: string): string | null;
+  /** One transaction: account + `phone` identity + password hash + name. `phone_taken` when the number already has an account. */
+  registerPhoneAccount(input: { phone: string; passwordHash: string; firstName: string; lastName: string }, nowSec: number): { ok: true; accountId: string } | { ok: false; reason: 'phone_taken' };
+  getPasswordHash(accountId: string): string | null;
+  setPasswordHash(accountId: string, hash: string, nowSec: number): void;
+  /** Sign-in methods of the account, e.g. ['phone'], ['telegram'], ['telegram', 'phone']. */
+  methods(accountId: string): string[];
+  getPerson(accountId: string): Person | null;
+  setPersonName(accountId: string, firstName: string, lastName: string, nowSec: number): void;
+  /** Failed-attempt lockout: `key` is a hash, never the number itself. */
+  throttleCheck(key: string, nowSec: number): { locked: boolean; retryAfterSec: number };
+  throttleFail(key: string, nowSec: number): void;
+  throttleClear(key: string): void;
   exportAll(accountId: string, nowSec: number): unknown;
   deleteAccount(accountId: string): void;
   close(): void;
@@ -86,7 +104,10 @@ export function openAccountStore(path: string): AccountStore {
     CREATE TABLE IF NOT EXISTS consent(account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE, purpose TEXT NOT NULL, status TEXT NOT NULL, version INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(account_id, purpose));
     CREATE TABLE IF NOT EXISTS pref(account_id TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE, version INTEGER NOT NULL, json TEXT NOT NULL, updated_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS profile(account_id TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE, code TEXT NOT NULL, code_version INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-    INSERT INTO meta(k, v) VALUES('schema', '2') ON CONFLICT(k) DO UPDATE SET v = '2' WHERE CAST(v AS INTEGER) < 2;`);
+    CREATE TABLE IF NOT EXISTS credential(account_id TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE, password_hash TEXT NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS person(account_id TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE, first_name TEXT NOT NULL, last_name TEXT NOT NULL, phone_verified INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS auth_throttle(key TEXT PRIMARY KEY, fails INTEGER NOT NULL, window_start INTEGER NOT NULL, locked_until INTEGER NOT NULL);
+    INSERT INTO meta(k, v) VALUES('schema', '3') ON CONFLICT(k) DO UPDATE SET v = '3' WHERE CAST(v AS INTEGER) < 3;`);
   const q = {
     findIdentity: db.prepare('SELECT account_id AS accountId FROM identity WHERE provider = ? AND subject = ?'),
     insertAccount: db.prepare('INSERT INTO account(id, created_at) VALUES(?, ?)'),
@@ -106,6 +127,17 @@ export function openAccountStore(path: string): AccountStore {
     getProfile: db.prepare('SELECT code, code_version AS codeVersion, updated_at AS updatedAt FROM profile WHERE account_id = ?'),
     upsertProfile: db.prepare('INSERT INTO profile(account_id, code, code_version, updated_at) VALUES(?, ?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET code = excluded.code, code_version = excluded.code_version, updated_at = excluded.updated_at'),
     delProfile: db.prepare('DELETE FROM profile WHERE account_id = ?'),
+    findPhone: db.prepare("SELECT account_id AS accountId FROM identity WHERE provider = 'phone' AND subject = ?"),
+    insertCredential: db.prepare('INSERT INTO credential(account_id, password_hash, updated_at) VALUES(?, ?, ?)'),
+    insertPerson: db.prepare('INSERT INTO person(account_id, first_name, last_name, phone_verified, updated_at) VALUES(?, ?, ?, 0, ?)'),
+    getPassword: db.prepare('SELECT password_hash AS hash FROM credential WHERE account_id = ?'),
+    setPassword: db.prepare('INSERT INTO credential(account_id, password_hash, updated_at) VALUES(?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET password_hash = excluded.password_hash, updated_at = excluded.updated_at'),
+    getPerson: db.prepare("SELECT p.first_name AS firstName, p.last_name AS lastName, p.phone_verified AS verified, (SELECT subject FROM identity WHERE account_id = p.account_id AND provider = 'phone') AS phone, EXISTS(SELECT 1 FROM credential WHERE account_id = p.account_id) AS hasPassword FROM person p WHERE p.account_id = ?"),
+    upsertPerson: db.prepare('INSERT INTO person(account_id, first_name, last_name, phone_verified, updated_at) VALUES(?, ?, ?, 0, ?) ON CONFLICT(account_id) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name, updated_at = excluded.updated_at'),
+    getThrottle: db.prepare('SELECT fails, window_start AS windowStart, locked_until AS lockedUntil FROM auth_throttle WHERE key = ?'),
+    putThrottle: db.prepare('INSERT INTO auth_throttle(key, fails, window_start, locked_until) VALUES(?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET fails = excluded.fails, window_start = excluded.window_start, locked_until = excluded.locked_until'),
+    delThrottle: db.prepare('DELETE FROM auth_throttle WHERE key = ?'),
+    purgeThrottle: db.prepare('DELETE FROM auth_throttle WHERE window_start + ? <= ? AND locked_until <= ?'),
     account: db.prepare('SELECT created_at AS createdAt FROM account WHERE id = ?'),
     identities: db.prepare('SELECT provider, linked_at AS linkedAt FROM identity WHERE account_id = ?'),
     delAccount: db.prepare('DELETE FROM account WHERE id = ?'),
@@ -175,9 +207,37 @@ export function openAccountStore(path: string): AccountStore {
     clearProfile: accountId => { q.delProfile.run(accountId); },
     exportAll(accountId, nowSec) {
       const account = q.account.get(accountId) as { createdAt: number } | undefined;
-      return { schemaVersion: 1, exportedAt: nowSec, account: account ? { createdAt: account.createdAt } : null,
-        identities: q.identities.all(accountId), consents: store.consents(accountId), preferences: store.getPreferences(accountId), profile: store.getProfile(accountId) };
+      const person = store.getPerson(accountId);
+      return { schemaVersion: 2, exportedAt: nowSec, account: account ? { createdAt: account.createdAt } : null,
+        person, identities: q.identities.all(accountId), consents: store.consents(accountId), preferences: store.getPreferences(accountId), profile: store.getProfile(accountId) };
     },
+    findPhoneAccount(phone) { return (q.findPhone.get(phone) as { accountId: string } | undefined)?.accountId ?? null; },
+    registerPhoneAccount: (input, nowSec) => tx(() => {
+      if (q.findPhone.get(input.phone)) return { ok: false as const, reason: 'phone_taken' as const };
+      const accountId = randomUUID();
+      q.insertAccount.run(accountId, nowSec); q.insertIdentity.run('phone', input.phone, accountId, nowSec);
+      q.insertCredential.run(accountId, input.passwordHash, nowSec); q.insertPerson.run(accountId, input.firstName, input.lastName, nowSec);
+      return { ok: true as const, accountId };
+    }),
+    getPasswordHash: accountId => (q.getPassword.get(accountId) as { hash: string } | undefined)?.hash ?? null,
+    setPasswordHash(accountId, hash, nowSec) { q.setPassword.run(accountId, hash, nowSec); },
+    methods: accountId => (q.identities.all(accountId) as Array<{ provider: string }>).map(r => r.provider).sort(),
+    getPerson(accountId) {
+      const r = q.getPerson.get(accountId) as { firstName: string; lastName: string; verified: number; phone: string | null; hasPassword: number } | undefined;
+      return r ? { firstName: r.firstName, lastName: r.lastName, phone: r.phone, phoneVerified: r.verified === 1, hasPassword: r.hasPassword === 1 } : null;
+    },
+    setPersonName(accountId, firstName, lastName, nowSec) { q.upsertPerson.run(accountId, firstName, lastName, nowSec); },
+    throttleCheck(key, nowSec) {
+      const row = q.getThrottle.get(key) as { lockedUntil: number } | undefined;
+      return row && row.lockedUntil > nowSec ? { locked: true, retryAfterSec: row.lockedUntil - nowSec } : { locked: false, retryAfterSec: 0 };
+    },
+    throttleFail: (key, nowSec) => tx(() => {
+      q.purgeThrottle.run(THROTTLE_WINDOW_SEC, nowSec, nowSec);
+      const row = q.getThrottle.get(key) as { fails: number; windowStart: number } | undefined;
+      const fresh = !row || row.windowStart + THROTTLE_WINDOW_SEC <= nowSec, fails = fresh ? 1 : row.fails + 1;
+      q.putThrottle.run(key, fails, fresh ? nowSec : row.windowStart, fails >= THROTTLE_MAX_FAILS ? nowSec + THROTTLE_LOCK_SEC : 0);
+    }),
+    throttleClear(key) { q.delThrottle.run(key); },
     deleteAccount: accountId => { q.delAccount.run(accountId); },
     close: () => { db.close(); },
   };
