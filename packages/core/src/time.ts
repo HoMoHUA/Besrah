@@ -1,3 +1,4 @@
+import { IRAN_HOLIDAY_DAYS } from './holidays.js';
 // All domain times are epoch seconds. Iran has no DST (UTC+03:30 fixed), but we still
 // go through Intl with Asia/Tehran so the day type is never computed from server time.
 
@@ -42,8 +43,8 @@ export function tehranDay(epoch: number): string {
   return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
 }
 
-/** Friday -> friday; Thursday -> thursday; everything else is a normal (Sat-Wed) day. Holidays not yet handled. */
-export function dayTypeOf(epoch: number, holidays: ReadonlySet<string> = new Set()): DayType {
+/** Friday and official holidays -> friday; Thursday -> thursday; everything else is a normal (Sat-Wed) day. */
+export function dayTypeOf(epoch: number, holidays: ReadonlySet<string> = IRAN_HOLIDAY_DAYS): DayType {
   const p = tehranParts(epoch);
   if (holidays.has(tehranDay(epoch))) return 'friday';
   if (p.weekday === 'Fri') return 'friday';

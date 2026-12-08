@@ -6,9 +6,9 @@ import { planJourney } from '../../src/transit-journey/planner.js';
 const scenarios = [
   { date: '2026-10-16', dayType: 'friday', mode: 'strict', calendarState: 'known',
     confidenceA: 'measured_phase', confidenceB: 'measured_phase' },
-  { date: '2026-10-22', dayType: 'thursday', mode: 'weekday_baseline', calendarState: 'estimated',
+  { date: '2026-10-22', dayType: 'thursday', mode: 'weekday_baseline', calendarState: 'known',
     confidenceA: 'site_headway_assumed_phase', confidenceB: 'official_sheet_phase' },
-  { date: '2026-10-19', dayType: 'normal', mode: 'weekday_baseline', calendarState: 'estimated',
+  { date: '2026-10-19', dayType: 'normal', mode: 'weekday_baseline', calendarState: 'known',
     confidenceA: 'site_headway_assumed_phase', confidenceB: 'site_headway_assumed_phase' },
 ] as const;
 type Scenario = typeof scenarios[number];
@@ -17,8 +17,7 @@ function query(scenario: Scenario, line: 1 | 2, originId: string, destinationId:
   readyAt = `${scenario.date}T14:00:00+03:30`): JourneyRequest {
   return { schemaVersion: 1, requestId: `integration:${line}:${scenario.date}`, line,
     originId, destinationId, readyAt, searchSeconds: 7200, maxCandidates: 64,
-    // Monday and Thursday explicitly select a weekday model. This is not a
-    // claim about whether either historical civil date was a real holiday.
+    // Monday and Thursday are working days in the official 1405 holiday calendar (src/holidays.ts).
     calendar: { mode: scenario.mode }, decisionPermission: 'granted' };
 }
 

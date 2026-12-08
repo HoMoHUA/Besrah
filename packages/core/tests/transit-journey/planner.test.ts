@@ -42,9 +42,9 @@ describe('same-line platform journey planning',()=>{
   const s=source(),get=s.getDay;s.getDay=async(...args)=>({...await get(...args),complete:false,rejectedTrips:1,issues:[{code:'invalid_trip'}]});const r=await planJourney(request(),s);expect(r.status).toBe('partial');expect(r.diagnostics.rejectedTrips).toBe(1);
  });
  it('separates previous service date from civil arrival date across midnight',async()=>{
-  const t=trip('fixture:overnight','2026-11-01');t.stops=[{sequence:0,stationId:'fixture:a',lineIndex:0,arrive:epoch('23:50:00','2026-11-01'),depart:epoch('23:50:00','2026-11-01')},{sequence:1,stationId:'fixture:b',lineIndex:1,arrive:epoch('23:59:00','2026-11-01'),depart:epoch('00:02:00')},{sequence:2,stationId:'fixture:g',lineIndex:2,arrive:epoch('00:08:00'),depart:epoch('00:15:00')}];
-  const q=request({readyAt:DAY+'T00:00:00+03:30',calendar:{mode:'strict',days:[{date:'2026-11-01',dayType:'normal',sourceId:'fixture:calendar',dataVersion:'v1'},{date:DAY,dayType:'normal',sourceId:'fixture:calendar',dataVersion:'v1'}]}});
-  const r=await planJourney(q,source([t]));expect(r.status).toBe('ok');expect(r.journeys[0].serviceDate).toBe('2026-11-01');expect(r.journeys[0].arrivalEpochSeconds).toBe(epoch('00:08:00'));
+  const t=trip('fixture:overnight','2027-04-04');t.stops=[{sequence:0,stationId:'fixture:a',lineIndex:0,arrive:epoch('23:50:00','2027-04-04'),depart:epoch('23:50:00','2027-04-04')},{sequence:1,stationId:'fixture:b',lineIndex:1,arrive:epoch('23:59:00','2027-04-04'),depart:epoch('00:02:00')},{sequence:2,stationId:'fixture:g',lineIndex:2,arrive:epoch('00:08:00'),depart:epoch('00:15:00')}];
+  const q=request({readyAt:DAY+'T00:00:00+03:30',calendar:{mode:'strict',days:[{date:'2027-04-04',dayType:'normal',sourceId:'fixture:calendar',dataVersion:'v1'},{date:DAY,dayType:'normal',sourceId:'fixture:calendar',dataVersion:'v1'}]}});
+  const r=await planJourney(q,source([t]));expect(r.status).toBe('ok');expect(r.journeys[0].serviceDate).toBe('2027-04-04');expect(r.journeys[0].arrivalEpochSeconds).toBe(epoch('00:08:00'));
   q.calendar.days!.pop();expect((await planJourney(q,source([t]))).status).toBe('partial');
  });
 

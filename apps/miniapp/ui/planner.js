@@ -339,9 +339,10 @@ export function createPlanner({ api, state, controller: supplied, storage, searc
     // cards; the calendar warning and refresh controls follow the cards. The notice is shown exactly once.
     const notice = !embedded || s.response || s.error || s.busy === 'plan' ? para(FIXED_NOTICE, 'journey-notice') : null;
     const calendarWarning = [];
-    // Calendar mode is server configuration, never a device weekday inference. Friday remains model-only too.
+    // Calendar mode is server configuration, never a device weekday inference. A day the server knows from the official
+    // holiday calendar (state 'known') needs no warning; an estimated or unknown one keeps it.
     if (s.response && (s.response.calendar?.warning || s.response.calendar?.state === 'estimated' ||
-        (s.config.calendarMode === 'weekday_baseline' && s.response.calendar?.dayType !== 'friday'))) calendarWarning.push(para(WEEKDAY_WARNING, 'journey-warning'));
+        (s.config.calendarMode === 'weekday_baseline' && s.response.calendar?.dayType !== 'friday' && s.response.calendar?.state !== 'known'))) calendarWarning.push(para(WEEKDAY_WARNING, 'journey-warning'));
     if (!embedded) box.append(...[notice, ...calendarWarning].filter(Boolean));
     if (s.busy === 'plan') box.append(para('در حال محاسبه برنامه مدل…', 'journey-status'));
     if (s.error) {

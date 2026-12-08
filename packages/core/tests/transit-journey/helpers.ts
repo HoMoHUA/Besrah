@@ -1,6 +1,6 @@
 import { createStationCatalog } from '../../src/transit-journey/registry.js';
 import type { JourneyRequest, ModelDay, ModelTrip, TimetableSource } from '../../src/transit-journey/contracts.js';
-export const DAY='2026-11-02';
+export const DAY='2027-04-05';
 export const epoch=(hms:string,date=DAY)=>Date.parse(date+'T'+hms+'+03:30')/1000;
 export function catalog(){return createStationCatalog([{id:'fixture:a',name:'A',lines:[1]},{id:'fixture:b',name:'B',lines:[1,2]},{id:'fixture:g',name:'G',lines:[1]},{id:'fixture:air',name:'Airport',lines:[1]},{id:'fixture:l2a',name:'L2A',lines:[2]},{id:'fixture:l2b',name:'L2B',lines:[2]}],['A','B','G','Airport'],['L2A','B','L2B'],'fixture:g');}
 export function trip(id='fixture:trip',date=DAY):ModelTrip{return {id,sourceTrainId:id,serviceDate:date,line:1,service:'A',direction:'out',confidence:'fixture:modeled',derivedExtension:false,stops:[{sequence:0,stationId:'fixture:a',lineIndex:0,arrive:epoch('09:55:00',date),depart:epoch('09:55:00',date)},{sequence:1,stationId:'fixture:b',lineIndex:1,arrive:epoch('09:59:00',date),depart:epoch('10:01:00',date)},{sequence:2,stationId:'fixture:g',lineIndex:2,arrive:epoch('10:05:00',date),depart:epoch('10:12:00',date)}]};}

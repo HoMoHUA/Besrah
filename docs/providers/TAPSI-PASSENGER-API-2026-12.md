@@ -227,7 +227,15 @@ Besrah will confirm it; if Tapsi refuses the exchange the card says «تپسی �
   handshake. Checked live 2026-12-08 with a real session (no ride): connected, Tapsi sends `v1/ping` with an ack id every few seconds
   and expects `"o"`; every message carrying an `id` is acknowledged with `v1/ack {id}` as the app does.
 - Channel `ride/location` (v1): first argument `{id, params: {location: {driverLocation{latitude, longitude, bearing}, eta{arrivalTime, type: PICKUP | IN_RIDE, distance}, timestamp}}}`.
-  Not yet seen with a real ride: the parser accepts the location object under any params key that holds `driverLocation`.
+  Seen live on 2026-12-08 (owner-approved STANDARD test ride, Mashhad): the object sits at `payload.params["ride/location"]` as
+  `{driverLocation{bearing, latitude, longitude}, eta{arrivalTime, type: "PICKUP"}, id: <rideId>, timestamp}`; no `distance` field.
+  One push every ~5 s, `autoAck: true`; Tapsi's clock was within 0.3-1.6 s of ours. The parser read all 10 real pushes.
+- The same socket also sends `ride` (the whole ride, `assumedStatus` = the next state, e.g. DRIVER_ARRIVED while the driver is
+  still coming) and `v1/chat` (system lines such as «سفیر در حال حرکت به مبدأ شماست.»), both acknowledged with `v1/ack`.
+- Polled ride during the same test: `driverArrivalEstimation` 2 then 1 minute, `arrivalTime` absent; the socket said ~1 minute.
+- Cancel after a driver accepted, verified live the same day: `GET v3/active-ride/{id}/cancelReasons` gave five reasons
+  (DRIVER_WAS_FAR_AWAY, DRIVER_ASKED, DRIVER_DID_NOT_ANSWER, PASSENGER_REFUSED «منصرف شدم», OTHER_REASONS) and no warning;
+  `DELETE v2/ride/{id}` 50 s after acceptance worked and the ride went to CANCELED.
 - Besrah: the status route starts one follower per ride (Engine.IO long-polling over fetch, no dependency) while the phase is
   accepted / arrived / boarded, gives the live position and `pickupEta {etaAt, etaMin, source}` (socket, else the ride's
   `arrivalTime`, else `driverArrivalEstimation`), and drops the follower 45 s after the last status poll, at the end of the ride, or

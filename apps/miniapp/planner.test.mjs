@@ -116,8 +116,8 @@ test('uncertain delivery retries the exact report after expiry, without allowing
   c.closeFeedback(); c.openFeedback();
   assert.equal(c.availableFeedback().timing_quality, false);
 });
-test('weekday baseline warning cannot disappear just because a DTO forgets its warning bit',async t=>{
-  installFoodDom(t);const c=make({journey:async()=>({...dto(),calendar:{...dto().calendar,state:'known',warning:false}})});await ready(c);await c.plan();const view=planner.createPlanner({controller:c,state:state()});assert.ok(view.el.textContent.includes(WEEKDAY_WARNING));
+test('a day the server knows from the official holiday calendar shows no weekday warning',async t=>{
+  installFoodDom(t);const c=make({journey:async()=>({...dto(),calendar:{...dto().calendar,state:'known',warning:false}})});await ready(c);await c.plan();const view=planner.createPlanner({controller:c,state:state()});assert.ok(!view.el.textContent.includes(WEEKDAY_WARNING),'a day known from the official calendar needs no warning');
 });
 test('midnight dates are visibly distinct and all user/server text remains text nodes',async t=>{
   installFoodDom(t);const data=dto();data.options[0]={...data.options[0],toward:'<img src=x>',departAt:'23:59',arriveAt:'00:20',arriveDate:'2026-11-04'};
