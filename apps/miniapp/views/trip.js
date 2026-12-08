@@ -1316,7 +1316,10 @@ export function createTripView(ctx) {
   };
   // Opening Besrah's map: it goes to where the person is (as Tapsi does), the pin on them and their street in the box.
   // The origin stays «my current position» until they confirm or pick another; a refusal is quiet (the city centre stays).
-  async function centerOnMe() {
+  // `toNext`: the home card «کجا می روید؟ … از موقعیت فعلی شما» promises the destination question with the origin at the
+  // person's position. When the position is found the origin is set to it and the page moves on to the destination;
+  // otherwise it stays on the origin step (Snapp's order), as on every other entry. No keyboard is raised over the map.
+  async function centerOnMe({ toNext = false } = {}) {
     if (S.step !== 'from' || S.from || (S.denials ?? 0) > 0 || setting('mapLocate') === false) return;
     S.touched = false;
     try {
@@ -1324,6 +1327,12 @@ export function createTripView(ctx) {
       if (S.touched || S.step !== 'from' || S.from) return;   // the person moved the map or chose meanwhile
       const at = { lat: Math.round(c.latitude * 1e5) / 1e5, lon: Math.round(c.longitude * 1e5) / 1e5 };
       S.here = at;
+      if (toNext) {
+        S.from = { ...at, name: 'موقعیت من', precision: 'gps' }; S.gps = false;
+        drawChosen(); drawSubmit(); drawOrigin(); setStep('to');
+        map.recenter?.(at, TRIP_ZOOM.here, { animate: true }); map.redraw?.();
+        return;
+      }
       map.recenter?.(at, TRIP_ZOOM.here, { animate: true }); map.redraw?.();
     } catch (error) { if (error?.kind === 'denied') S.denials = (S.denials ?? 0) + 1; }
   }
@@ -1334,11 +1343,11 @@ export function createTripView(ctx) {
     if (S.liveRide?.request.live) return;   // a ride is running: the map stays on it
     if (acceptDestination(options?.to)) return;
     if (acceptOrigin(options?.from)) return;
-    if (!options?.fromText) centerOnMe();
+    if (!options?.fromText) centerOnMe({ toNext: options?.focus === 'to' && !options?.toText });
     const from = prefill('from', options?.fromText), to = prefill('to', options?.toText);
     if (from) { S.gps = false; drawChosen(); drawSubmit(); drawOrigin(); }   // a typed origin replaces «my location»
-    // Snapp's order holds on every entry (the home card too): the origin first. Only an origin already typed in «از بسراه
-    // بپرس» moves on to the destination.
+    // Snapp's order holds on every entry: the origin first. An origin typed in «از بسراه بپرس» moves on to the destination,
+    // and so does the home card once the person's position is found (centerOnMe above).
     if (from) setStep('to');
     if (to && from) inputs.to?.focus?.(); }, onHide() { stopCars(); stopFollow(); map.stop(); if (scanStarted) { scanStarted = false; scanMap.stop(); } tripController?.abort(); for (const k of ['from', 'to']) { controllers[k]?.abort(); clearTimeout(timers[k]); } } };
 }

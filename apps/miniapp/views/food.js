@@ -65,8 +65,13 @@ export function createFoodView(ctx) {
     q: S.q.trim() || undefined, source: S.source === 'all' ? undefined : S.source, vertical: S.vertical === 'all' ? undefined : S.vertical, maxPrice: S.budget ?? undefined,
     sort: itemView() ? sortNow() : S.sort === 'distance' && !S.near ? undefined : S.sort === 'relevance' ? undefined : S.sort,
     lat: S.near ? round3(S.near.lat) : undefined, lon: S.near ? round3(S.near.lon) : undefined, limit: itemView() ? 20 : 10, offset: offset || undefined,
+    // «cheapest near me»: with a position, the cheapest dishes are those within delivery reach, not 14 km across the city
+    // (2026-12-08 user pass). Sorted by distance the list needs no limit.
+    radiusKm: nearbyCap() ?? undefined,
     view: itemView() ? 'items' : undefined,
   });
+  const NEAR_KM = 5;
+  const nearbyCap = () => (itemView() && S.near && sortNow() === 'price' ? NEAR_KM : null);
   // Dishes across all menus (cheapest first) need a dish to look for; with an empty box the list is by vendor.
   const itemView = () => S.view === 'items' && Boolean(S.q.trim());
   // the item view has two orders only: cheapest first, or nearest first once the position is known
@@ -249,7 +254,7 @@ export function createFoodView(ctx) {
     if (!S.items.length) return h('div', { class: 'empty-state' }, h('p', { text: 'این غذا با قیمت معلوم در منوها پیدا نشد. عبارت دیگری بنویسید یا سقف قیمت را بالاتر ببرید.' }),
       S.notes.length ? h('p', { class: 'fd-note', text: S.notes.at(-1) }) : null);
     return h('div', { class: 'fd-results' },
-      h('p', { class: 'fd-count', role: 'status', text: `${fa(S.total)} قلم «${S.q.trim()}» در منوها، ${S.sort === 'distance' && S.near ? 'نزدیک‌ترین' : 'ارزان‌ترین'} اول` }),
+      h('p', { class: 'fd-count', role: 'status', text: `${fa(S.total)} قلم «${S.q.trim()}» در منوها، ${S.sort === 'distance' && S.near ? 'نزدیک‌ترین' : 'ارزان‌ترین'} اول${nearbyCap() ? `، تا ${fa(NEAR_KM)} کیلومتری` : ''}` }),
       snapshotNote(),
       ...S.items.map(itemCard),
       S.items.length < S.total ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: S.status === 'more' ? 'true' : null, onClick: () => run(false) }, S.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
