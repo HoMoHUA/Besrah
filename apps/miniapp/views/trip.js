@@ -201,6 +201,7 @@ function navMark(arrow, extra = '') {
 }
 
 export function createTripView(ctx) {
+  const setting = k => ctx?.store?.setting?.(k);
   const { actions, api, store, sheet, snappInsights } = ctx;
   const S = { step: 'from', gps: true, from: null, to: null, result: null, status: 'idle', locating: 'idle', pick: { from: { q: '', status: 'idle', places: [] }, to: { q: '', status: 'idle', places: [] } } };
   let timers = { from: 0, to: 0 }, controllers = { from: null, to: null }, tripController = null;
@@ -573,7 +574,7 @@ export function createTripView(ctx) {
     ].filter(Boolean));
     if (still()) { map.redraw?.(); drawOut(); }
   }
-  function startCars() { if (carsTimer || typeof setInterval !== 'function') return; carsTimer = setInterval(refreshCars, CARS_MS); carsTimer.unref?.(); }
+  function startCars() { if (carsTimer || typeof setInterval !== 'function') return; carsTimer = setInterval(refreshCars, setting('dataSaver') ? 30000 : CARS_MS); carsTimer.unref?.(); }
   function stopCars() { clearInterval(carsTimer); carsTimer = null; carsController?.abort?.(); carsController = null; }
   async function snappPrice(from, to) {
     S.snapp = null; S.snappSearch = null; S.snappScan = null; S.snappNearby = null; S.snappUsual = null; S.snappTrip = { from, to };
@@ -711,7 +712,7 @@ export function createTripView(ctx) {
     // One list, as in ride apps: both providers' services, cheapest first; the chosen one is requested with one button.
     S.ridePick ??= {};
     const picker = createRidePicker({
-      snapp: S.snapp?.data ?? null, tapsi: S.tapsi?.data ?? null, state: S.ridePick,
+      snapp: S.snapp?.data ?? null, tapsi: S.tapsi?.data ?? null, state: S.ridePick, prefer: setting('rideFirst') ?? 'cheapest', boost: setting('rideBoost') ?? 0,
       can: p => (p === 'snapp' ? canSnapp : canTapsi),
       onRequest: (row, i) => (row.provider === 'snapp' ? requestSnapp(row.service, null, { step: row.stepOf(i), autoSend: true }) : requestTapsi(row.service, { step: row.stepOf(i), autoSend: true })),
       onOpenApp: p => openRideApp(p, { from: trip.from, to: trip.to, label: S.to?.name ?? '' }),
@@ -954,6 +955,9 @@ export function createTripView(ctx) {
     if (F.state.status === 'off_route' && !F.rerouting && (o?.kind === 'car' || o?.kind === 'walk') && F.reroutes < 5 && Date.now() - F.lastReroute > 60_000) reroute();
   }
   async function keepAwake(on) {
+    if (on && setting('keepAwake') === false) return;
+    // The Android app holds the screen on itself (FLAG_KEEP_SCREEN_ON); a browser uses the Wake Lock API.
+    try { globalThis.window?.BesrahNative?.keepScreenOn?.(Boolean(on)); } catch { /* older app */ }
     try {
       if (on && !F.wake && navigator.wakeLock?.request) F.wake = await navigator.wakeLock.request('screen');
       if (!on && F.wake) { await F.wake.release?.(); F.wake = null; }
@@ -1055,9 +1059,9 @@ export function createTripView(ctx) {
   const map = createMapPicker({
     inline: true, label: 'نقطه', zoom: TRIP_ZOOM.open, focusY: PIN_Y, onLocate: () => locateOnMap(),
     // Metro stations (M) and every bus stop, tappable: the station's board or the stop's live arrivals open over the map.
-    transit: { busStops: true, stations: () => ctx.state?.get?.().stations ?? [], onStation: st => (actions?.stationSheet ?? actions?.openStation)?.(st.name), onBusStop: openBusStop },
+    transit: { busStops: true, stations: () => (setting('mapTransit') === false ? [] : ctx.state?.get?.().stations ?? []), onStation: st => (actions?.stationSheet ?? actions?.openStation)?.(st.name), onBusStop: openBusStop },
     // while navigating only the destination is marked; the person's own dot is the start (as in other map apps)
-    markers: () => [S.rideSearch && { ...S.rideSearch, kind: 'radar' }, !F.on && S.step !== 'from' && S.from && { ...S.from, kind: 'from' }, S.step !== 'to' && S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }, ...(S.snappDriver ? [] : (S.snappNearby?.cars ?? []).map(c => ({ ...c, kind: 'car', brand: 'snapp' }))), ...(S.snappDriver ? [] : (S.tapsiNearby?.cars ?? []).slice(0, 25).map(c => ({ ...c, kind: 'car', brand: 'tapsi' }))), ...bestMarks()].flat().filter(Boolean),
+    markers: () => [S.rideSearch && { ...S.rideSearch, kind: 'radar' }, !F.on && S.step !== 'from' && S.from && { ...S.from, kind: 'from' }, S.step !== 'to' && S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }, ...(S.snappDriver || setting('mapCars') === false ? [] : (S.snappNearby?.cars ?? []).map(c => ({ ...c, kind: 'car', brand: 'snapp' }))), ...(S.snappDriver || setting('mapCars') === false ? [] : (S.tapsiNearby?.cars ?? []).slice(0, 25).map(c => ({ ...c, kind: 'car', brand: 'tapsi' }))), ...bestMarks()].flat().filter(Boolean),
     routes: () => routeLines(),
     live: () => (F.on || F.state?.status === 'arrived' ? (F.fixes.length ? { ...F.fixes.at(-1), heading: headingOf(F.fixes) } : null) : null),
     onInteract: () => { S.touched = true; if (F.on) queueMicrotask(drawNav); },
@@ -1227,7 +1231,7 @@ export function createTripView(ctx) {
   // Opening Besrah's map: it goes to where the person is (as Tapsi does), the pin on them and their street in the box.
   // The origin stays «my current position» until they confirm or pick another; a refusal is quiet (the city centre stays).
   async function centerOnMe() {
-    if (S.step !== 'from' || S.from || (S.denials ?? 0) > 0) return;
+    if (S.step !== 'from' || S.from || (S.denials ?? 0) > 0 || setting('mapLocate') === false) return;
     S.touched = false;
     try {
       const c = await resolveUserCoords(tg());
@@ -1237,7 +1241,7 @@ export function createTripView(ctx) {
       map.recenter?.(at, TRIP_ZOOM.here, { animate: true }); map.redraw?.();
     } catch (error) { if (error?.kind === 'denied') S.denials = (S.denials ?? 0) + 1; }
   }
-  return { applyViewToken, viewToken: stepToken, el, onShow(options) { fillSelect('from'); fillSelect('to'); drawPlaces(); map.start(); startCars();
+  return { applyViewToken, viewToken: stepToken, el, onShow(options) { fillSelect('from'); fillSelect('to'); drawPlaces(); map.setBusStops?.(setting('mapTransit') !== false); map.start(); stopCars(); startCars();
     // Coming back through Back/Forward: the entry says which step it was.
     if (options?.restoring) { applyViewToken(options.viewToken ?? null); return; }
     syncView({ replace: true });   // a fresh entry for a page that kept its step: the entry takes the step it shows

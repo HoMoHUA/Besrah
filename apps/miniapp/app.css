@@ -1897,3 +1897,47 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .spay-stores__row { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: max-content; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 4px; }
 .spay-stores__row::-webkit-scrollbar { display: none; }
 .spay-stores__row .spay-chip { min-height: 36px; padding: 4px 12px; font-size: 13px; white-space: nowrap; }
+
+/* «همیشه آرام» (settings): every CSS animation and transition ends at once, as with the phone's reduced-motion setting. */
+html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-motion="reduce"] *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+
+/* ── Settings ─────────────────────────────────────────────── */
+.view--settings .set-card { display: grid; gap: 12px; }
+.set-group { display: grid; gap: 8px; }
+.set-label { display: grid; gap: 2px; }
+.set-label b { font-weight: 800; font-size: 14px; }
+.set-label small, .set-acc__text small { color: var(--muted, #5b6b66); font-size: 12px; line-height: 1.7; }
+.set-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.set-choices .cm-chip[aria-checked="true"] { background: var(--primary, #0b4f45); color: #fff; border-color: transparent; }
+.set-accounts { display: grid; gap: 8px; }
+.set-acc { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); }
+.set-acc__dot { inline-size: 10px; block-size: 10px; border-radius: 50%; background: #b8c4c0; }
+.set-acc.is-on .set-acc__dot { background: #12a150; box-shadow: 0 0 0 4px rgba(18, 161, 80, .15); }
+.set-acc__text { display: grid; gap: 2px; min-width: 0; }
+.set-acc__text b { font-weight: 800; }
+.set-version { text-align: center; opacity: .7; }
+
+/* «گوشی شما»: one row per check, a coloured dot, a state word; the steps open under the row. */
+.care { display: grid; gap: 12px; }
+.care__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.care__device { margin: 2px 0 0; font-size: 12px; color: var(--muted, #5b6b66); line-height: 1.7; }
+.care__score { flex: none; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; }
+.care__score.is-ok { background: #e3f5ea; color: #0a6a3a; }
+.care__score.is-todo { background: #fff1e0; color: #9a4508; }
+.care__tip { margin: 0; padding: 8px 12px; border-radius: 12px; background: #eef6ff; color: #1d3f8f; }
+.care__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.care__item { border-radius: 14px; background: var(--surface-2); overflow: hidden; }
+.care__row { inline-size: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 12px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.care__dot { inline-size: 12px; block-size: 12px; border-radius: 50%; background: #8fa3c7; }
+.care__item.is-ok .care__dot { background: #12a150; }
+.care__item.is-todo .care__dot { background: #e8890c; box-shadow: 0 0 0 4px rgba(232, 137, 12, .18); }
+.care__item.is-warn .care__dot { background: #d33; }
+.care__text { display: grid; gap: 2px; min-width: 0; }
+.care__text b { font-weight: 800; font-size: 14px; }
+.care__text small { font-size: 12px; line-height: 1.7; color: var(--muted, #5b6b66); }
+.care__state { font-size: 11.5px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: var(--surface, #fff); white-space: nowrap; }
+.care__item.is-ok .care__state { color: #0a6a3a; }
+.care__item.is-todo .care__state { color: #9a4508; }
+.care__more { display: grid; gap: 10px; padding: 0 12px 12px 12px; }
+.care__steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; font-size: 13px; line-height: 1.8; }
+.care__actions { display: flex; flex-wrap: wrap; gap: 8px; }

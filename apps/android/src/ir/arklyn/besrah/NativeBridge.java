@@ -31,7 +31,7 @@ final class NativeBridge {
     }
 
     @JavascriptInterface
-    public int version() { return 8; }   // 8: open Snapp or Tapsi with a destination (geo intent, as Telegram's «باز کردن با…»); 4: ride status and cancel; 5: Snapp map search, saved places, cancel heads-up, driver rating and live position; 6: cars around the pickup; 7: account summary, ride history, super-app search
+    public int version() { return 9; }   // 9: phone care (device, notifications, battery, App launch, navigation, screen on); 8: open Snapp or Tapsi with a destination (geo intent, as Telegram's «باز کردن با…»); 4: ride status and cancel; 5: Snapp map search, saved places, cancel heads-up, driver rating and live position; 6: cars around the pickup; 7: account summary, ride history, super-app search
 
     /**
      * Opens the Snapp (provider "snapp") or Tapsi ("tapsi") app on a point, with the same geo: intent Telegram sends for a shared
@@ -90,4 +90,34 @@ final class NativeBridge {
     public void endTrip() {
         if (fromOurPage()) TripNotifier.cancel(activity);
     }
+
+    // ── 9: phone care for the «تنظیمات» page ──
+
+    /** One JSON line: maker, model, Android/HarmonyOS/EMUI versions and the state of every permission the app relies on. */
+    @JavascriptInterface
+    public String deviceInfo() { return fromOurPage() ? DeviceCare.info(activity, activity.hasLocation()) : "{}"; }
+
+    /** Opens one system screen: notifications, battery, launch (Huawei App launch / autostart), app, location, navigation. */
+    @JavascriptInterface
+    public boolean openSystem(String which) {
+        if (!fromOurPage() || which == null) return false;
+        activity.runOnUiThread(() -> {
+            switch (which) {
+                case "notifications": activity.openNotificationSettings(); break;
+                case "battery": DeviceCare.askBattery(activity); break;
+                case "launch": DeviceCare.openLaunchManager(activity); break;
+                case "location": DeviceCare.openLocationSettings(activity); break;
+                case "navigation": DeviceCare.openNavigationSettings(activity); break;
+                default: DeviceCare.openAppSettings(activity);
+            }
+        });
+        return true;
+    }
+
+    /** Asks for the notification permission (Android 13+); the page hears «besrah:native-resume» when the answer is in. */
+    @JavascriptInterface
+    public void askNotifications() { if (fromOurPage()) activity.runOnUiThread(activity::askNotificationPermission); }
+
+    @JavascriptInterface
+    public void keepScreenOn(boolean on) { if (fromOurPage()) DeviceCare.keepScreenOn(activity, on); }
 }

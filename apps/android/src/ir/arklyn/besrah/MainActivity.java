@@ -172,6 +172,31 @@ public class MainActivity extends Activity {
         if (intent != null && ACTION_TEST_LIVE.equals(intent.getAction())) runLiveTest();
     }
 
+    /** From the «تنظیمات» page: ask once; when Android will not ask again, open the app's notification settings. */
+    void askNotificationPermission() {
+        if (canNotify() && DeviceCare.notificationsOn(this)) { tellPage(); return; }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                && (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) || !askedNotifyOnce)) {
+            askedNotifyOnce = true;
+            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIFY);
+            return;
+        }
+        openNotificationSettings();
+    }
+    private boolean askedNotifyOnce = false;
+
+    /** The page re-reads the phone's state when the person comes back from a system screen or answers a permission. */
+    void tellPage() {
+        if (web != null && currentUrl != null && isOurs(Uri.parse(currentUrl)))
+            web.evaluateJavascript("window.dispatchEvent(new Event('besrah:native-resume'))", null);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        tellPage();
+    }
+
     void ensureNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIFY);
@@ -184,6 +209,7 @@ public class MainActivity extends Activity {
             pendingGeo.invoke(pendingGeoOrigin, hasLocation(), false);
             pendingGeo = null; pendingGeoOrigin = null;
         }
+        if (code == REQ_NOTIFY) tellPage();
         if (code == REQ_NOTIFY && pendingLiveTest) {
             pendingLiveTest = false;
             if (canNotify()) runLiveTest();
@@ -201,7 +227,9 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+        // The page keeps its own steps in history (trip: origin ← destination ← route), so Back walks them first. At the
+        // first page the app goes to the background instead of closing: a running ride or route keeps its state.
+        if (web.canGoBack()) web.goBack(); else moveTaskToBack(true);
     }
 
     @Override
