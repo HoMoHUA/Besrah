@@ -2,10 +2,28 @@
 // The storage object is injected so the module is testable and survives blocked/full storage.
 export const KEYS = Object.freeze({
   recents: 'besrah:recents', favs: 'besrah:favs', last: 'besrah:last', theme: 'besrah:theme', prefs: 'besrah:prefs', suggest: 'besrah:suggest-location', choices: 'besrah:explicit-saves:v1', mealPlan: 'besrah:meal-plan:v1', dismissed: 'besrah:dismissed-suggestions:v1', activeTrip: 'besrah:active-trip:v1', snapp: 'besrah:snapp-session:v1', tapsi: 'besrah:tapsi-session:v1', snappPay: 'besrah:snapppay-session:v1',
-  places: 'besrah:places:v1', activePlace: 'besrah:active-place:v1', routine: 'besrah:routine:v1', routineAnswers: 'besrah:routine-answers:v1', creditHistory: 'besrah:snapppay-credit-history:v1',
+  places: 'besrah:places:v1', activePlace: 'besrah:active-place:v1', routine: 'besrah:routine:v1', routineAnswers: 'besrah:routine-answers:v1', creditHistory: 'besrah:snapppay-credit-history:v1', settings: 'besrah:settings:v1',
 });
 const MAX_NAME = 64;
 const THEMES = ['auto', 'light', 'dark'];
+/** App settings (the «تنظیمات» page): every key, its default and the values it may take. Anything else is dropped. */
+export const SETTINGS = Object.freeze({
+  mapCars: { def: true, ok: v => typeof v === 'boolean' },          // cars of Snapp and Tapsi around the pickup on the map
+  mapTransit: { def: true, ok: v => typeof v === 'boolean' },       // metro stations and bus stops on the map
+  mapLocate: { def: true, ok: v => typeof v === 'boolean' },        // the trip map opens on the person's position
+  rideFirst: { def: 'cheapest', ok: v => ['cheapest', 'snapp', 'tapsi'].includes(v) },   // the ride chosen first in the list
+  rideBoost: { def: 0, ok: v => v === 0 || v === 1 },               // the price offer starts at the base price or one step up
+  dataSaver: { def: false, ok: v => typeof v === 'boolean' },       // fewer refreshes (cars every 30 s, not 10)
+  keepAwake: { def: true, ok: v => typeof v === 'boolean' },        // the screen stays on while a route is followed
+  motion: { def: 'auto', ok: v => ['auto', 'reduce'].includes(v) }, // animations: as the phone says, or always calm
+  liveTrip: { def: true, ok: v => typeof v === 'boolean' },
+  launchDone: { def: false, ok: v => typeof v === 'boolean' },      // the person says Huawei «App launch» is set to manual         // «trip in progress» notification in the Android app
+});
+export function sanitizeSettings(input) {
+  const out = {};
+  for (const [k, spec] of Object.entries(SETTINGS)) out[k] = input && Object.hasOwn(input, k) && spec.ok(input[k]) ? input[k] : spec.def;
+  return out;
+}
 // Same whitelist and ranges as the server (packages/core/src/account/store.ts): a value that would be rejected there is dropped here.
 export const PREF_RANGES = Object.freeze({ transitMaxWalkMin: [3, 40], foodBudgetToman: [20000, 5000000], shopBudgetToman: [50000, 1000000000] });
 export function sanitizePrefs(input) {
@@ -161,6 +179,7 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
     routine: sanitizeRoutine(null),
     routineAnswers: {},
     creditHistory: [],
+    settings: sanitizeSettings(null),
   };
   try { state.prefs = sanitizePrefs(JSON.parse(read(KEYS.prefs))); } catch { state.prefs = {}; }
   state.suggestLocation = read(KEYS.suggest) === '1';
@@ -213,6 +232,7 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
   } catch { state.creditHistory = []; }
   try { const last = JSON.parse(read(KEYS.last)); if (isName(last)) state.last = last; } catch { /* ignore */ }
   { const theme = read(KEYS.theme); if (THEMES.includes(theme)) state.theme = theme; }
+  try { state.settings = sanitizeSettings(JSON.parse(read(KEYS.settings))); } catch { state.settings = sanitizeSettings(null); }
 
   const emit = key => listeners.forEach(fn => { try { fn(key); } catch { /* listener errors never break state */ } });
   const save = key => {
@@ -231,6 +251,7 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
     else if (key === 'routine') write(KEYS.routine, JSON.stringify(state.routine));
     else if (key === 'routineAnswers') write(KEYS.routineAnswers, JSON.stringify(state.routineAnswers));
     else if (key === 'creditHistory') write(KEYS.creditHistory, JSON.stringify(state.creditHistory));
+    else if (key === 'settings') write(KEYS.settings, JSON.stringify(state.settings));
     emit(key);
   };
 
@@ -267,6 +288,10 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
     favourites: () => [...state.favs],
     last: () => state.last,
     themePref: () => state.theme,
+    settings: () => ({ ...state.settings }),
+    setting: key => state.settings[key] ?? SETTINGS[key]?.def,
+    setSetting(key, value) { const spec = SETTINGS[key]; if (!spec || !spec.ok(value) || state.settings[key] === value) return; state.settings = { ...state.settings, [key]: value }; save('settings'); },
+    resetSettings() { state.settings = sanitizeSettings(null); save('settings'); },
     savedChoices: () => state.savedChoices.map(x => ({...x})),
     mealPlan: () => state.mealPlan.map(x => ({...x})),
     setMealPlanEntry(entry) {
@@ -312,7 +337,7 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
       const safe = sanitizeActiveTrip({ ...trip, startedAt: nowSec });
       if (!safe || nowSec >= safe.endsAt) return false;
       state.activeTrip = safe; save('activeTrip');
-      nativeTrip('start', safe);
+      if (state.settings.liveTrip !== false) nativeTrip('start', safe);
       return true;
     },
     endActiveTrip() { if (state.activeTrip) { state.activeTrip = null; save('activeTrip'); } nativeTrip('end'); },

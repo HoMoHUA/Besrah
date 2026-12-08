@@ -50,7 +50,8 @@ export function trapFocus(container) {
   return () => container.removeEventListener('keydown', onKey);
 }
 
-export const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+// «همیشه آرام» in the settings (html[data-motion=reduce]) counts as well as the phone's own setting.
+export const reducedMotion = () => globalThis.document?.documentElement?.dataset?.motion === 'reduce' || (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
 
 // One back control for every page and detail panel: a 44px round button with the RTL back arrow (points right).
 export function backButton(label, onClick) {

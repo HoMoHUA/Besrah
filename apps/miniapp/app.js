@@ -75,6 +75,8 @@ function applyTheme(pref = store.themePref()) {
   paintMenu();
 }
 function setTheme(pref) { store.setThemePref(pref); applyTheme(pref); }
+function applyMotion() { try { const m = store.setting?.('motion'); if (document.documentElement?.dataset) document.documentElement.dataset.motion = m === 'reduce' ? 'reduce' : 'auto'; } catch { /* default motion */ } }
+applyMotion();
 tg.onThemeChanged(() => { if (store.themePref() === 'auto') applyTheme('auto'); });
 matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => { if (store.themePref() === 'auto') applyTheme('auto'); });
 syncTelegramColors();
@@ -285,7 +287,7 @@ const reload = () => loadStations();
 const combinedOrder = () => { const { order, order2 } = state.get(); return [...order, ...order2.filter(n => !order.includes(n))]; };
 
 const actions = {
-  go, swap, back: onBack, viewToken, pushView, markView, openStation, stationSheet: stationSheetHere, locate, openRoadmap, reload, unsupported, setTheme,
+  go, swap, back: onBack, viewToken, pushView, markView, openStation, stationSheet: stationSheetHere, locate, openRoadmap, reload, unsupported, setTheme, applyMotion,
   locateStation: locate,
   async metroModeChanged(active) {
     // Unified quick actions need station identity, not two extra summary boards.

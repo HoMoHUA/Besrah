@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ir.arklyn.besrah"
-    android:versionCode="9"
-    android:versionName="0.9.0">
+    android:versionCode="10"
+    android:versionName="0.10.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Only for the "trip in progress" live notification. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Haptic feedback (navigator.vibrate in the page), when the person turns «لرزش» on. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- The system dialog «run without battery limits», opened only from the «تنظیمات» page after a tap. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:label="@string/app_name"

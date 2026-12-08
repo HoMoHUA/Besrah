@@ -43,18 +43,22 @@ export function rideRows({ snapp = null, tapsi = null } = {}) {
  * can(provider): the request can be sent from Besrah (account linked); otherwise the button opens the provider's app.
  * onRequest(row, index), onOpenApp(provider), onTogether(), onLink(provider).
  */
-export function createRidePicker({ snapp = null, tapsi = null, state = {}, can = () => false, onRequest, onOpenApp, onTogether = null, onLink = null }) {
+export function createRidePicker({ snapp = null, tapsi = null, state = {}, can = () => false, onRequest, onOpenApp, onTogether = null, onLink = null, prefer = 'cheapest', boost = 0 }) {
   const all = rideRows({ snapp, tapsi });
   if (!all.length) return null;
   const tabs = ['car', 'moto'].filter(g => all.some(r => r.group === g));
   if (!tabs.includes(state.tab)) state.tab = tabs[0];
   const el = h('section', { class: 'rpk', 'aria-label': 'انتخاب سرویس' });
   const firstOk = list => list.find(r => r.enabled) ?? null;
+  // The settings choose the first selection only (the list stays cheapest first): a preferred provider, and the price
+  // offer one step above the base price.
+  const firstPick = list => (prefer === 'snapp' || prefer === 'tapsi' ? list.find(r => r.enabled && r.provider === prefer) : null) ?? firstOk(list);
+  const startAt = r => Math.min(r.prices.length - 1, r.base + (boost === 1 && r.prices.length > 1 ? 1 : 0));
   function draw() {
     const list = all.filter(r => r.group === state.tab);
-    let sel = list.find(r => r.id === state.id && r.enabled) ?? firstOk(list);
-    if (sel && sel.id !== state.id) { state.id = sel.id; state.index = sel.base; }
-    if (sel && !(state.index >= 0 && state.index < sel.prices.length)) state.index = sel.base;
+    let sel = list.find(r => r.id === state.id && r.enabled) ?? firstPick(list);
+    if (sel && sel.id !== state.id) { state.id = sel.id; state.index = startAt(sel); }
+    if (sel && !(state.index >= 0 && state.index < sel.prices.length)) state.index = startAt(sel);
     const cheapest = firstOk(list);
     const priceEls = new Map();
     const rows = list.map(r => {
@@ -63,7 +67,7 @@ export function createRidePicker({ snapp = null, tapsi = null, state = {}, can =
       priceEls.set(r.id, price);
       const row = h('li', { class: ['rpk__row', on && 'is-on', !r.enabled && 'is-off'] },
         h('button', { type: 'button', class: 'rpk__pick', disabled: r.enabled ? null : 'true', 'aria-pressed': String(Boolean(on)),
-          onClick: () => { if (!r.enabled || on) return; state.id = r.id; state.index = r.base; draw(); } },
+          onClick: () => { if (!r.enabled || on) return; state.id = r.id; state.index = startAt(r); draw(); } },
           h('img', { class: 'rpk__mark', src: BRANDS[r.provider].logo, alt: NAME[r.provider], width: 40, height: 40 }),
           h('span', { class: 'rpk__text' },
             h('span', { class: 'rpk__name' }, h('span', { text: r.name }), r === cheapest && list.filter(x => x.enabled).length > 1 ? h('em', { class: 'rpk__tag', text: 'ارزان‌ترین' }) : null),
