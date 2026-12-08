@@ -114,6 +114,12 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (typeof data?.code !== 'string' || !Array.isArray(data?.positions)) throw new ApiError('server');
       return data;
     },
+    // The type questionnaire (texts and icons; the scoring stays on the server).
+    async profileQuestions(signal) {
+      const data = await get('api/profile/questions', signal);
+      if (!Array.isArray(data?.questions) || !data.questions.every(q => typeof q?.id === 'string' && Array.isArray(q.options))) throw new ApiError('server');
+      return data;
+    },
     async accountProfile(signal) { return get('api/account/profile', signal); },
     async accountSaveProfile(values, signal) { return post('api/account/profile', { values }, signal); },
     async homeSuggestions(point, signal, preferredVerticals = [], intent = 'now') {

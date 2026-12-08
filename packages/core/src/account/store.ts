@@ -6,7 +6,8 @@ import { FOOD_VERTICALS, type FoodVertical } from '../food/verticals.js';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { encodeProfile, PROFILE_CODE_PATTERN, PROFILE_CODE_VERSION, SHOP_PRIORITIES, type ShopPriority } from '../profile/code.js';
+import { PROFILE_CODE_PATTERN, SHOP_PRIORITIES, type ShopPriority } from '../profile/code.js';
+import { encodeProfileType, nameOfStoredType, PROFILE_TYPE_STORED, PROFILE_TYPE_VERSION, storedFormOf, validAnswers, type ProfileAnswers } from '../profile/type.js';
 
 // `profile_code` (D17): store only the derived 4-character profile code on the server, not the preferences it came from.
 export const CONSENT_PURPOSES = ['sync_preferences', 'saved_places', 'history', 'notifications', 'profile_code'] as const;
@@ -15,8 +16,10 @@ export const CONSENT_VERSION = 1;
 export const SESSION_TTL_SEC = 14 * 86400;
 export const MAX_SESSIONS = 8;
 
-export interface Preferences { transitMaxWalkMin?: number; transitPriority?: 'time' | 'walk' | 'cost' | 'balanced'; foodBudgetToman?: number; shopBudgetToman?: number; foodPreferredVerticals?: FoodVertical[]; shopPriority?: ShopPriority }
-export const PREFERENCE_KEYS = ['transitMaxWalkMin', 'transitPriority', 'foodBudgetToman', 'shopBudgetToman', 'foodPreferredVerticals', 'shopPriority'] as const;
+export interface Preferences { transitMaxWalkMin?: number; transitPriority?: 'time' | 'walk' | 'cost' | 'balanced'; foodBudgetToman?: number; shopBudgetToman?: number; foodPreferredVerticals?: FoodVertical[]; shopPriority?: ShopPriority;
+  /** Answers to the type questionnaire (profile/type.ts): question id -> option id, only what the person chose. */
+  profileAnswers?: ProfileAnswers }
+export const PREFERENCE_KEYS = ['transitMaxWalkMin', 'transitPriority', 'foodBudgetToman', 'shopBudgetToman', 'foodPreferredVerticals', 'shopPriority', 'profileAnswers'] as const;
 
 /** Strict, whitelisted validation. Unknown keys and out-of-range values are rejected, never clamped silently. */
 export function validatePreferences(input: unknown): { ok: true; value: Preferences } | { ok: false; field: string } {
@@ -38,13 +41,19 @@ export function validatePreferences(input: unknown): { ok: true; value: Preferen
     out.foodPreferredVerticals = [...a] as FoodVertical[];
   }
   if (v.shopPriority !== undefined) { if (!(SHOP_PRIORITIES as readonly unknown[]).includes(v.shopPriority)) return { ok: false, field: 'shopPriority' }; out.shopPriority = v.shopPriority as ShopPriority; }
+  if (v.profileAnswers !== undefined) {
+    const a = validAnswers(v.profileAnswers);
+    if (!a) return { ok: false, field: 'profileAnswers' };
+    if (Object.keys(a).length) out.profileAnswers = a;
+  }
   return { ok: true, value: out };
 }
 
 const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 
 export interface ConsentState { status: 'granted' | 'revoked'; version: number; updatedAt: number }
-export interface StoredProfile { code: string; codeVersion: number; updatedAt: number }
+/** v2 codes carry the type's two-word name (derived from the stored code; see profile/type.ts). */
+export interface StoredProfile { code: string; codeVersion: number; updatedAt: number; name?: string }
 export interface AccountStore {
   loginTelegram(telegramId: string, nowSec: number): { accountId: string; created: boolean };
   createSession(accountId: string, nowSec: number): { token: string; expiresAt: number };
@@ -155,12 +164,13 @@ export function openAccountStore(path: string): AccountStore {
     clearPreferences: accountId => { q.delPref.run(accountId); },
     getProfile(accountId) {
       const row = q.getProfile.get(accountId) as StoredProfile | undefined;
+      if (row && PROFILE_TYPE_STORED.test(row.code)) return { code: row.code.slice(0, 6), name: nameOfStoredType(row.code), codeVersion: row.codeVersion, updatedAt: row.updatedAt };
       return row && PROFILE_CODE_PATTERN.test(row.code) ? { code: row.code, codeVersion: row.codeVersion, updatedAt: row.updatedAt } : null;
     },
     putProfile(accountId, values, nowSec) {
-      const { code } = encodeProfile(values);
-      q.upsertProfile.run(accountId, code, PROFILE_CODE_VERSION, nowSec);
-      return { code, codeVersion: PROFILE_CODE_VERSION, updatedAt: nowSec };
+      const t = encodeProfileType(values), stored = storedFormOf(t);
+      q.upsertProfile.run(accountId, stored, PROFILE_TYPE_VERSION, nowSec);
+      return { code: t.code, name: nameOfStoredType(stored), codeVersion: PROFILE_TYPE_VERSION, updatedAt: nowSec };
     },
     clearProfile: accountId => { q.delProfile.run(accountId); },
     exportAll(accountId, nowSec) {
