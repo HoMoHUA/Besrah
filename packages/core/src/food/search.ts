@@ -41,12 +41,15 @@ export interface FoodIndex {
 // (a 3 000 toman spoon is not the cheapest chelo kabab) unless the query itself asks for them.
 const SIDE_WORDS = /قاشق|چنگال|ظرف|بسته بندی|کیسه|سس|ترشی|زیتون|دوغ|نوشابه|نوشیدنی|آب معدنی|لواش|سنگک|بربری|تافتون|ماست|اضافات|افزودنی|هزینه|کالابرگ/;
 const SIDE_START = /^(قاشق|چنگال|ظرف|بسته بندی|کیسه|سس|ترشی|زیتون|دوغ|نوشابه|آب معدنی|نان|ماست|پیاز|لیمو|سیب زمینی)( |$)/;
+// An extra named anywhere in the item: «پنیر پیتزا اضافه», «قارچ اضافی», «تاپینگ …» are not the dish (2026-12-08 user pass:
+// they headed the cheapest «پیتزا» list at 20,000 toman).
+const SIDE_ANY = /(^| )(اضافه|اضافی|افزودنی|اکسترا|تاپینگ|پنیر پیتزا)( |$)/;
 export function parseFoodIndex(bytes: Buffer): FoodIndex {
   const raw = JSON.parse(gunzipSync(bytes).toString('utf8')) as RawIndex;
   if (raw.v !== 1 || !Array.isArray(raw.vendors)) throw new Error('unsupported food index');
   const vendors = raw.vendors.map<IndexedVendor>(v => ({ raw: v, vText: normalizeFa(`${v.n} ${v.b} ${v.t}`), iText: v.i.map(it => normalizeFa(`${it[0]} ${it[1]} ${it[4]}`)),
     iName: v.i.map(it => normalizeFa(`${it[0]} ${it[1]}`)),
-    iSide: v.i.map(it => SIDE_WORDS.test(normalizeFa(it[4])) || SIDE_START.test(normalizeFa(it[0]))),
+    iSide: v.i.map(it => SIDE_WORDS.test(normalizeFa(it[4])) || SIDE_START.test(normalizeFa(it[0])) || SIDE_ANY.test(normalizeFa(it[0]))),
     assessment: assessVertical(v.t, v.n, v.i.map(it => it[4])) }));
   return { vendors, byId: new Map(vendors.map(v => [v.raw.id, v])), capturedFrom: raw.capturedFrom, capturedTo: raw.capturedTo, itemCount: vendors.reduce((t, v) => t + v.raw.i.length, 0) };
 }
@@ -121,7 +124,7 @@ type Hit = { v: IndexedVendor; items: RawItem[]; score: number; dist: number | n
 /** Every vendor that matches the query, with the items that match in it (shared by the vendor and the item views). */
 function collectHits(index: FoodIndex, query: FoodQuery) {
   const tokens = normalizeFa(query.q ?? '').split(' ').filter(Boolean).slice(0, 6);
-  const askedForSide = tokens.some(t => SIDE_WORDS.test(t) || SIDE_START.test(t));
+  const askedForSide = tokens.some(t => SIDE_WORDS.test(t) || SIDE_START.test(t) || SIDE_ANY.test(t)) || SIDE_ANY.test(tokens.join(' '));
   const near = query.near ?? null;
   const radius = near && query.radiusM ? query.radiusM : null;
   const priced = query.maxPrice != null || query.minPrice != null;

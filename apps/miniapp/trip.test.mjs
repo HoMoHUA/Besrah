@@ -170,6 +170,19 @@ test('opening from the home card starts with the origin, as in Snapp (no keyboar
   view.onHide?.();
 });
 
+test('the home card «کجا می روید؟ … از موقعیت فعلی شما»: once the position is found the origin is «موقعیت من» and the page asks for the destination', async t => {
+  const gps = { latitude: 36.2969, longitude: 59.606, accuracy: 20 };
+  const { view } = setup(t, { browser: ok => ok({ coords: gps }) });
+  let focused = 0;
+  findAll(view.el, n => n.tagName === 'input' && n.getAttribute('aria-label') === 'مقصد')[0].focus = () => { focused++; };
+  view.onShow({ focus: 'to' });
+  for (let i = 0; i < 4; i++) await flushView();
+  assert.equal(button(view.el, 'تأیید مقصد').hidden, false, 'on the destination step');
+  assert.equal(button(view.el, 'تأیید مبدأ').hidden, true);
+  assert.equal(focused, 0, 'no keyboard over the map');
+  view.onHide?.();
+});
+
 test('a stated walking limit from the profile is sent with the trip request, and nothing else is inferred', async t => {
   const { view, requests } = setup(t, { prefs: { transitMaxWalkMin: 10, foodBudgetToman: 100000 } });
   await choose(view, 'مبدأ', 'فردوسی', 'دانشگاه فردوسی'); await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');

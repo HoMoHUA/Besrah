@@ -73,6 +73,7 @@ export function summarizeBoard(board, maxDirections = 2) {
   const mixed = new Set(all.map(p => p.line).filter(Boolean)).size > 1;
   return groupPasses(all).slice(0, maxDirections).map(([toward, passes]) => ({
     heading: headingFor(toward) + (mixed && passes[0].line ? ` · خط ${fa(passes[0].line)}` : ''),
-    eta: passes[0].eta_min, text: etaText(passes[0].eta_min),
+    // Past an hour a count of minutes means nothing to read («۳۵۱ دقیقه» after midnight): the clock time is shown instead.
+    eta: passes[0].eta_min, text: passes[0].eta_min > 60 && passes[0].arrive ? `ساعت ${clockLabel(passes[0].arrive)}` : etaText(passes[0].eta_min),
   }));
 }

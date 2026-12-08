@@ -99,3 +99,8 @@ test('arrival wording: 2 minutes is the smallest countdown, at most 60 s (or alr
   assert.equal(arrivalText(NaN), '');
   assert.equal(arrivalState(null), null);
 });
+
+test('a next train more than an hour away is told by its clock time, not «۳۵۱ دقیقه»', () => {
+  const rows = summarizeBoard({ passes: [{ line: 2, toward: 'شهید فکوری', eta_min: 351, arrive: '06:15:30' }, { line: 2, toward: 'طبرسی', eta_min: 12, arrive: '00:36:00' }] });
+  assert.deepEqual(rows.map(r => r.text), ['ساعت ۰۶:۱۵', '۱۲ دقیقه']);
+});

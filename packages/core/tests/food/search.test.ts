@@ -60,6 +60,13 @@ describe('searchFood on a small fixture', () => {
     expect(searchFood(side, { q: 'نوشابه' }, NOW).vendors[0].matched.map(i => i.name)).toEqual(['نوشابه']);
     expect(searchFood(side, { q: 'قاشق' }, NOW).total).toBe(1);
   });
+  it('extras named anywhere («پنیر پیتزا اضافه») do not head the cheapest pizza list; asking for them finds them', () => {
+    const idx = parseFoodIndex(gzipSync(Buffer.from(JSON.stringify({ v: 1, capturedFrom: CAP, capturedTo: CAP, vendors: [
+      vendor('t:eee', 'فست فود دنیا', { i: [['پیتزا مخصوص', '', 290000, null, 'پیتزا'], ['پنیر پیتزا اضافه', '', 40000, null, 'پیتزا'], ['قارچ اضافی', '', 30000, null, 'پیتزا']] }),
+    ] }))));
+    expect(searchFoodItems(idx, { q: 'پیتزا', sort: 'price' }, NOW).items.map(r => r.item.name)).toEqual(['پیتزا مخصوص']);
+    expect(searchFoodItems(idx, { q: 'پنیر پیتزا', sort: 'price' }, NOW).items.map(r => r.item.name)).toContain('پنیر پیتزا اضافه');
+  });
   it('an item filed under the dish category but not named for it is a fallback, never listed beside real dishes', () => {
     const f = parseFoodIndex(gzipSync(Buffer.from(JSON.stringify({ v: 1, capturedFrom: CAP, capturedTo: CAP, vendors: [
       vendor('t:fff', 'کبابی الف', { i: [['چلو کباب کوبیده', '', 300000, null, 'چلو کباب'], ['گوجه کبابی (یک سیخ)', '', 85000, null, 'چلو کباب'], ['چلو کباب برگ', '', 450000, null, 'چلو کباب']] }),
