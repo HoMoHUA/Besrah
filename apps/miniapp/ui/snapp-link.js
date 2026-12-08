@@ -5,7 +5,7 @@
 import { h } from './dom.js';
 import { brandMark, openRideApp, routeLine } from './ride-brand.js';
 import { priceSteps } from './price-steps.js';
-import { searchingView, driverCard } from './ride-status.js';
+import { searchingView, driverCard, pickupMinutes } from './ride-status.js';
 import { fa } from '../format.js';
 import { keepFocus, otpDigits, otpField, phoneDigits } from './otp.js';
 import { RIDE_DONE, cancelStep } from '../snapp-device.js';
@@ -223,7 +223,14 @@ const RIDE_POLL_MAX_MS = 20 * 60 * 1000;
  * Snapp session every few seconds and stops at the end of the ride, after 20 minutes, or when the sheet closes.
  */
 const DRIVER_ON_MAP = new Set(['accepted', 'arrived', 'boarded']);
-export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, onDriverLocation = null, onPhase = null }) {
+// «۵ دقیقه» / «کمتر از یک دقیقه» (Snapp's formatted arrival) -> minutes.
+export function textMinutes(t) {
+  if (typeof t !== 'string') return null;
+  if (/کمتر از (یک|۱)/.test(t)) return 0;
+  const m = /([0-9۰-۹]+)\s*دقیقه/.exec(t);
+  return m ? Number(m[1].replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))) : null;
+}
+export function rideTracker({ api, store, pickup = null, pollMs = RIDE_POLL_MS, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, onDriverLocation = null, onPhase = null }) {
   const title = h('p', { class: 'snapp-ride__state', role: 'status', 'aria-live': 'polite' }, 'در حال ثبت درخواست در اسنپ…');
   const visual = h('div', { class: 'rst-slot' });
   let searching = null, more = '';
@@ -234,7 +241,7 @@ export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Dat
   const cancel = h('button', { type: 'button', class: 'cm-btn cm-btn--ghost', hidden: true }, 'لغو سفر');
   const el = h('section', { class: ['snapp-ride'], 'aria-label': 'وضعیت سفر اسنپ' }, title, visual, eta, warn, h('div', { class: ['fd-actions', 'rst-actions'] }, cancel, keep));
   const started = now();
-  let timer = null, stopped = false, last = null, misses = 0, asking = false, confirming = false, driverFor = null;
+  let timer = null, stopped = false, last = null, misses = 0, asking = false, confirming = false, driverFor = null, pickupEta = null;
   function draw(r) {
     last = r;
     title.textContent = RIDE_LABEL[r.phase] ?? RIDE_LABEL.unknown;
@@ -245,7 +252,7 @@ export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Dat
       searching.update({ messages: r.messages ?? [] });
     } else {
       searching?.stop(); searching = null;
-      visual.replaceChildren(...(d ? [driverCard({ brand: 'snapp', driver: { ...d, more: more || null }, arrived: r.phase === 'arrived' })]
+      visual.replaceChildren(...(d ? [driverCard({ brand: 'snapp', driver: { ...d, more: more || null }, etaMin: r.phase === 'accepted' ? pickupEta?.min ?? null : null, etaAt: pickupEta?.at ?? null, arrived: r.phase === 'arrived' })]
         : (r.messages ?? []).length ? [h('ul', { class: 'snapp-ride__notes' }, r.messages.map(t => h('li', { text: t })))] : []));
     }
     cancel.hidden = !(r.rideId && cancelStep(r.state));
@@ -319,13 +326,11 @@ export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Dat
     try {
       const loc = (await api.snappDriverLocation(session, r.rideId))?.location ?? null;
       if (stopped) return;
-      eta.hidden = !(loc?.eta && r.phase === 'accepted');
-      if (!eta.hidden) {
-        // Snapp's «۳ دقیقه» plus the clock time it works out to (eta.value is seconds from the position's own time).
-        const at = Number.isInteger(loc.etaS) ? new Date(now() + loc.etaS * 1000).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' }) : '';
-        eta.textContent = `رسیدن راننده به مبدأ: ${loc.eta}${at ? ` (حدود ساعت ${at})` : ''}`;
-      }
-      onDriverLocation?.(loc ? { ...loc, phase: r.phase } : null);
+      // Snapp's own arrival (eta.value: seconds), in the driver card with its clock time, never below what the distance allows.
+      pickupEta = r.phase === 'accepted' && loc ? pickupMinutes({ providerMin: Number.isFinite(loc.etaS) ? Math.ceil(loc.etaS / 60) : textMinutes(loc.eta), driver: loc, pickup, now: now() }) : null;
+      eta.hidden = true;
+      if (last && r.phase === 'accepted') draw(last);
+      onDriverLocation?.(loc ? { ...loc, phase: r.phase, etaMin: pickupEta?.min ?? null } : null);
     } catch { /* the state stands without the position */ }
   }
   function stop() { stopped = true; searching?.stop(); searching = null; if (timer !== null) clearTimer(timer); timer = null; eta.hidden = true; onDriverLocation?.(null); }
@@ -374,7 +379,7 @@ export function createSnappRequest({ api, store, service, from, to, fromName, to
       ok = true;
       message.textContent = 'درخواست در اسنپ ثبت شد.';
       if (typeof api.snappRideStatus === 'function') {
-        tracker = rideTracker({ api, store, onDriverLocation, onPhase });
+        tracker = rideTracker({ api, store, pickup: from, onDriverLocation, onPhase });
         trackerSlot.replaceChildren(tracker.el);
         flexiBox.hidden = true; later.hidden = true;
         tracker.start();

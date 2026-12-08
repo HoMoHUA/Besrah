@@ -12,6 +12,7 @@
 //             (406 RIDE_NOT_FOUND once a request was withdrawn before any driver took it)
 //   cancel    while finding a driver: DELETE v3/ride-request/request-batch/{batchId} (old: DELETE v2.1/ride/request/{id});
 //             after a driver took it: GET v3/active-ride/{id}/cancelReasons, then DELETE v2/ride/{id} {cancellationReason}.
+import { createTapsiLiveFeed, type TapsiLive, type TapsiLiveFeed } from './tapsi-live.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { clientKey, createWindowLimiter } from '../journey-beta/limits.js';
 import { validPoint } from './snapp.js';
@@ -47,8 +48,12 @@ export interface TapsiRide {
   code: string | null;
   serviceKey: string | null;
   driver: { name: string | null; phone: string | null; vehicle: string | null; plate: string | null; plateParts: PlateParts | null; photo: string | null; lat: number | null; lon: number | null; bearing: number | null } | null;
-  /** minutes until the driver reaches the origin, as Tapsi estimates it */
+  /** minutes until the driver reaches the origin, the polled figure (Tapsi's app does not show it while its socket is on) */
   driverEtaMin: number | null;
+  /** Tapsi's own clock time of arrival (epoch ms), when the ride carries one */
+  arrivalAt: number | null;
+  /** the pickup point of the ride */
+  origin: Point | null;
   expiresAt: string | null;
 }
 export interface TapsiRequestResult { rideId: string; batchId: string | null; phase: TapsiPhase; priceToman: number | null; code: string | null; statusText: string | null; expiresAt: string | null }
@@ -109,6 +114,9 @@ export function parseRide(body: unknown): TapsiRide | null {
   const statusInfo = r.statusInfo as { text?: unknown } | undefined;
   const price = num(r.passengerShare) ?? num(r.passengerPrice);
   const eta = num(r.driverArrivalEstimation);
+  const arrival = num(r.arrivalTime);
+  const o = (r.origin as { location?: Record<string, unknown> } | undefined)?.location;
+  const olat = num(o?.latitude), olon = num(o?.longitude);
   return {
     rideId, status, phase: PHASE[status] ?? 'unknown',
     statusText: str(statusInfo?.text) ?? str(details?.description) ?? str(details?.title),
@@ -117,6 +125,8 @@ export function parseRide(body: unknown): TapsiRide | null {
     serviceKey: str(r.serviceKey, 40) ?? str(r.service, 40),
     driver,
     driverEtaMin: eta !== null && eta >= 0 && eta < 600 ? Math.round(eta) : null,
+    arrivalAt: arrival !== null && arrival > 1e12 ? arrival : null,
+    origin: olat !== null && olon !== null ? { lat: olat, lon: olon } : null,
     expiresAt: iso(r.requestExpiresAt),
   };
 }
@@ -301,8 +311,26 @@ async function withSession<T>(c: TapsiRideClient, s: TapsiSession, fn: (s: Tapsi
 
 const PHONE = /^09\d{9}$/;
 
-export function registerTapsiRide(app: FastifyInstance, opts: { client?: TapsiRideClient | null; limiterClock?: () => number } = {}) {
+export interface TapsiPickupEta { etaAt: number; etaMin: number; source: 'tapsi_live' | 'tapsi_ride_time' | 'tapsi_ride' }
+/**
+ * The driver's arrival at the pickup as Tapsi's own app shows it: the socket's PICKUP time while it is fresh, else the
+ * ride's clock time, else the polled minutes (the last is what Besrah showed before; it can be the wrong figure).
+ */
+export function pickupEta(ride: TapsiRide, live: TapsiLive | null, now = Date.now()): TapsiPickupEta | null {
+  if (ride.phase !== 'accepted') return null;
+  const mins = (at: number) => Math.max(0, Math.ceil((at - now) / 60_000));
+  if (live?.etaType === 'PICKUP' && live.etaAt !== null && now - live.at < 90_000) return { etaAt: live.etaAt, etaMin: mins(live.etaAt), source: 'tapsi_live' };
+  if (ride.arrivalAt !== null && ride.arrivalAt > now - 60_000 && ride.arrivalAt < now + 3 * 3600_000) return { etaAt: ride.arrivalAt, etaMin: mins(ride.arrivalAt), source: 'tapsi_ride_time' };
+  if (ride.driverEtaMin !== null) return { etaAt: now + ride.driverEtaMin * 60_000, etaMin: ride.driverEtaMin, source: 'tapsi_ride' };
+  return null;
+}
+
+export function registerTapsiRide(app: FastifyInstance, opts: { client?: TapsiRideClient | null; limiterClock?: () => number; live?: TapsiLiveFeed | null; now?: () => number } = {}) {
   const client = opts.client !== undefined ? opts.client : createTapsiRideClient();
+  // The live feed follows a ride only while a driver has it (see tapsi-live.ts); tests pass null.
+  const live = opts.live !== undefined ? opts.live : opts.client === undefined ? createTapsiLiveFeed() : null;
+  const clockNow = opts.now ?? Date.now;
+  if (live) app.addHook('onClose', async () => live.close());
   const clock = opts.limiterClock ?? Date.now;
   const otpLimit = createWindowLimiter(4, 10 * 60_000, clock), verifyLimit = createWindowLimiter(10, 10 * 60_000, clock);
   const requestLimit = createWindowLimiter(6, 10 * 60_000, clock), statusLimit = createWindowLimiter(60, 60_000, clock), cancelLimit = createWindowLimiter(12, 60_000, clock);
@@ -380,7 +408,16 @@ export function registerTapsiRide(app: FastifyInstance, opts: { client?: TapsiRi
     if (!statusLimit.allow(clientKey(req))) return reply.code(429).header('Retry-After', '5').send({ error: 'rate_limited' });
     try {
       const r = await withSession(client, s, x => client.ride(x, b.rideId as string));
-      return withNew({ result: r.result ? { ride: r.result } : { ride: null, phase: 'none' }, session: r.session });
+      const ride = r.result;
+      if (!ride) { live?.stop(b.rideId); return withNew({ result: { ride: null, phase: 'none' }, session: r.session }); }
+      // While a driver has the ride: Tapsi's live position and arrival time (the socket), else the ride's own figures.
+      const following = ride.phase === 'accepted' || ride.phase === 'arrived' || ride.phase === 'boarded';
+      const pos = following && live ? live.follow(ride.rideId, (r.session ?? s).accessToken) : null;
+      if (!following) live?.stop(ride.rideId);
+      const t = clockNow();
+      const fresh = pos && t - pos.at < 90_000 ? pos : null;
+      const driver = ride.driver && fresh ? { ...ride.driver, lat: fresh.lat, lon: fresh.lon, bearing: fresh.bearing ?? ride.driver.bearing } : ride.driver;
+      return withNew({ result: { ride: { ...ride, driver, pickupEta: pickupEta(ride, fresh, t), positionAt: fresh ? new Date(fresh.at).toISOString() : null } }, session: r.session });
     } catch (e) { return fail(reply, e); }
   });
 

@@ -1869,13 +1869,19 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .view--trip .tp-map[data-step="done"] .tp-map__pin, .view--trip .tp-map[data-step="done"] .tp-map__shadow { display: none; }
 .view--trip .tp-submit.is-done { display: none; }
 /* A placed ride whose sheet was closed: its status stays on the map, one tap brings the sheet back. */
-.tp-live { position: absolute; inset-inline: 16px; top: 92px; z-index: 6; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border: 0; border-radius: 16px; background: var(--brand-live, #0e8a86); color: #fff; font: 700 14px/1.4 var(--font-sans); box-shadow: 0 8px 22px rgba(0, 0, 0, .22); text-align: start; }
-.tp-live[hidden] { display: none; }
-.tp-live[data-brand="tapsi"] { --brand-live: var(--brand-tapsi, #f05623); }
-.tp-live[data-brand="snapp"] { --brand-live: var(--brand-snapp, #06c167); }
-.tp-live span { flex: 1; min-width: 0; }
-.tp-live b { font: 800 13px/1 var(--font-sans); padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, .22); }
-.tp-live__dot { width: 10px; height: 10px; border-radius: 50%; background: #fff; animation: rst-beat 1.2s ease-in-out infinite; }
+.tp-ride { position: absolute; z-index: 4; inset-inline: 10px; bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 20px);
+  max-height: min(46dvh, 430px); overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 14px; border-radius: 20px;
+  border-top: 4px solid var(--ride-brand, var(--accent)); background: var(--surface); box-shadow: 0 6px 18px #0003; touch-action: pan-y; }
+.tp-ride[hidden] { display: none; }
+.tp-ride[data-brand="tapsi"] { --ride-brand: var(--brand-tapsi, #f05623); }
+.tp-ride[data-brand="snapp"] { --ride-brand: var(--brand-snapp, #06c167); }
+/* The request keeps its own layout in the panel (on this page .tp-map is otherwise the full-screen map). */
+.view--trip .tp-ride .tp-map { position: static; inset: auto; display: grid; gap: 10px; border: 0; border-radius: 0; background: none; }
+/* In the panel the request's own «بستن» and the route line are not needed: the ride stays until it is over. */
+.tp-ride .tp-map__head > .cm-btn, .tp-ride .ride-together__head > .cm-btn { display: none; }
+.tp-ride .tp-map__head h2 { font-size: 1rem; }
+.tp-ride__done { inline-size: 100%; margin-top: 10px; }
+.view--trip.is-riding .tp-step-actions, .view--trip.is-riding .tp-recenter { display: none; }
 
 /* A long address wraps (two lines at most) inside the summary card instead of pushing the card wider than the screen. */
 .view--trip .tp-summary { grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; box-sizing: border-box; }

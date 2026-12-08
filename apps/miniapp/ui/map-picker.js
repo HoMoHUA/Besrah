@@ -502,7 +502,14 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       if (dot.kind === 'car') { drawCar(context, point.x * world - x0, point.y * world - y0, dot, color); continue; }
       if (dot.kind === 'radar') { drawRadar(context, point.x * world - x0, point.y * world - y0, dot, color); radarOn = true; continue; }
       if (dot.kind === 'scan') { scanDots.push([dot, point.x * world - x0, point.y * world - y0]); continue; }
-      if (dot.kind === 'driver') { drawDriver(context, point.x * world - x0, point.y * world - y0, dot.bearing, color); continue; }
+      if (dot.kind === 'driver') {
+        const dx = point.x * world - x0, dy = point.y * world - y0;
+        // On the way to the pickup: a dashed line to it and the minutes left on a tag over the car (owner 2026-12-08).
+        if (dot.toward && Number.isFinite(dot.toward.lat)) { const q = projectMapPoint(dot.toward); drawToward(context, dx, dy, q.x * world - x0, q.y * world - y0, color); }
+        drawDriver(context, dx, dy, dot.bearing, color);
+        if (dot.tag) drawTag(context, dx, dy - 22, dot.tag, color, style.fontFamily);
+        continue;
+      }
       const fill = color(dot.kind === 'from' ? '--map-from' : dot.kind === 'to' ? '--map-to' : dot.kind === 'alt' ? '--map-alt' : '--map-previous');
       if (dot.kind === 'from' || dot.kind === 'to') drawEnd(context, point.x * world - x0, point.y * world - y0, dot.kind, fill, color('--surface') || '#fff', style.fontFamily);
       else { context.beginPath(); context.arc(point.x * world - x0, point.y * world - y0, 7, 0, Math.PI * 2); context.fillStyle = fill; context.fill(); context.stroke(); }
@@ -612,6 +619,23 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
   }
 
   /** A Snapp driver: a larger dot in the ride colour with a white ring and, when Snapp gives a heading, a pointer ahead of it. */
+  /** The driver's way to the pickup: a dashed straight line (the route itself is the provider's). */
+  function drawToward(ctx, x1, y1, x2, y2, color) {
+    ctx.save(); ctx.lineCap = 'round';
+    ctx.setLineDash([2, 7]); ctx.lineWidth = 4; ctx.strokeStyle = color('--map-driver') || '#0891b2';
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.restore();
+  }
+  /** A small dark tag with white text, centred above a point («۹ دقیقه»). */
+  function drawTag(ctx, x, y, text, color, family = 'sans-serif') {
+    ctx.save();
+    ctx.font = `700 12px ${family}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(text).width + 14, hgt = 22;
+    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x - w / 2, y - hgt / 2, w, hgt, 6); else ctx.rect(x - w / 2, y - hgt / 2, w, hgt);
+    ctx.fillStyle = color('--ink') || '#132d2e'; ctx.fill();
+    ctx.fillStyle = color('--surface') || '#fff'; ctx.fillText(text, x, y + 0.5);
+    ctx.restore();
+  }
   function drawDriver(ctx, x, y, bearing, color) {
     const fill = color('--map-driver') || color('--accent') || '#0e8a86';
     ctx.save();

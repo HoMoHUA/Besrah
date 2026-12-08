@@ -216,3 +216,21 @@ Besrah will confirm it; if Tapsi refuses the exchange the card says «تپسی �
 - `POST /app/api/tapsi/nearby {at, session?}` → `{cars:[{lat,lon,bearing,vehicle:'car'|'moto'}], count, nearestM}`: `v2/location/drivers`, free vehicles only, no driver ids, nearest 40. A person's own session when linked (rotated session returned), else the shared one with a 20 s cache per ~110 m cell; 30/min per client. Drawn on the map in Tapsi's orange next to Snapp's green cars.
 - A ride's driver now also carries `plateParts {first, letter, second, province, moto}` (drawn as an Iranian plate) and `photo` (`profile.pictureUrl`, only from a `tapsi` host).
 - nginx: `location = /api/tapsi/nearby` and `/api/tapsi/address`, POST only, `besrah_api` zone, no logs (deploy/nginx-besrah-snapp.conf).
+
+## Live ride feed (2026-12-08, `packages/core/src/providers/tapsi-live.ts`)
+
+- Tapsi's app shows the driver's arrival from its socket, not from the polled ride: with the socket on, «N دقیقه تا رسیدن راننده»
+  is `rideLocationInfo.eta.arrivalTime` (type `PICKUP`) minus now; only without it does the app use `arrivalTime` / `driverArrivalEstimation`.
+  The owner saw Besrah say «۲ دقیقه» (the polled field) while the driver was still dropping the previous passenger and Tapsi said «۹ دقیقه».
+- Socket: socket.io v4, `https://api.tapsi.cab/socket.io/`, namespace `/` (`/api` answers «Invalid namespace»), query
+  `socketVersion=v2&token=<accessToken>`, header `Subscribed-Channels: base64(JSON{channel: version})`. A wrong token gets 401 at the
+  handshake. Checked live 2026-12-08 with a real session (no ride): connected, Tapsi sends `v1/ping` with an ack id every few seconds
+  and expects `"o"`; every message carrying an `id` is acknowledged with `v1/ack {id}` as the app does.
+- Channel `ride/location` (v1): first argument `{id, params: {location: {driverLocation{latitude, longitude, bearing}, eta{arrivalTime, type: PICKUP | IN_RIDE, distance}, timestamp}}}`.
+  Not yet seen with a real ride: the parser accepts the location object under any params key that holds `driverLocation`.
+- Besrah: the status route starts one follower per ride (Engine.IO long-polling over fetch, no dependency) while the phase is
+  accepted / arrived / boarded, gives the live position and `pickupEta {etaAt, etaMin, source}` (socket, else the ride's
+  `arrivalTime`, else `driverArrivalEstimation`), and drops the follower 45 s after the last status poll, at the end of the ride, or
+  after 3 h. At most 40 at once. The token stays in memory only.
+- The Mini App never shows a pickup time below what the driver's straight-line distance allows (×1.3 for streets, 30 km/h);
+  the same guard applies to Snapp's arrival.

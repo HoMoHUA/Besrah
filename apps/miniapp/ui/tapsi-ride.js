@@ -5,7 +5,7 @@
 import { h } from './dom.js';
 import { priceSteps } from './price-steps.js';
 import { brandMark, openRideApp, routeLine } from './ride-brand.js';
-import { searchingView, driverCard } from './ride-status.js';
+import { searchingView, driverCard, pickupMinutes } from './ride-status.js';
 import { fa } from '../format.js';
 import { keepFocus, otpDigits, otpField, phoneDigits } from './otp.js';
 
@@ -111,7 +111,7 @@ const POLL_MAX_MS = 20 * 60 * 1000;
  * After a request: Tapsi's state every few seconds (searching, the driver with car, plate and phone, arrival), with a cancel
  * button while it is possible. `onPhase(phase)` lets the «both at once» sheet react when this side finds a driver.
  */
-export function tapsiTracker({ api, store, ride, pollMs = TAPSI_POLL_MS, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, onPhase = null, onDriverLocation = null }) {
+export function tapsiTracker({ api, store, ride, pickup = null, pollMs = TAPSI_POLL_MS, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, onPhase = null, onDriverLocation = null }) {
   const title = h('p', { class: 'snapp-ride__state', role: 'status', 'aria-live': 'polite' }, TAPSI_LABEL.searching);
   const visual = h('div', { class: 'rst-slot' });
   const info = h('p', { class: 'fd-note' });
@@ -123,7 +123,7 @@ export function tapsiTracker({ api, store, ride, pollMs = TAPSI_POLL_MS, now = (
   const el = h('section', { class: ['snapp-ride', 'tapsi-ride'], 'aria-label': 'وضعیت سفر تپسی' }, title, visual, info, warn, reasons, h('div', { class: ['fd-actions', 'rst-actions'] }, cancel, keep));
   const started = now();
   let last = { rideId: ride.rideId, batchId: ride.batchId ?? null, phase: ride.phase ?? 'searching', statusText: ride.statusText ?? null, priceToman: ride.priceToman ?? null, driver: null };
-  let timer = null, stopped = false, busy = false, confirming = false, chosen = null;
+  let timer = null, stopped = false, busy = false, confirming = false, chosen = null, eta = null;
   const session = () => store?.tapsiSession?.();
   const keepSession = r => { if (r?.session) store.setTapsiSession(r.session); };
 
@@ -138,7 +138,7 @@ export function tapsiTracker({ api, store, ride, pollMs = TAPSI_POLL_MS, now = (
       searching?.stop(); searching = null;
       const d = last.driver;
       visual.replaceChildren(...(d && (p === 'accepted' || p === 'arrived' || p === 'boarded')
-        ? [driverCard({ brand: 'tapsi', driver: d, etaMin: p === 'accepted' ? last.driverEtaMin : null, priceToman: last.priceToman, status: last.statusText, arrived: p === 'arrived' })] : []));
+        ? [driverCard({ brand: 'tapsi', driver: d, etaMin: p === 'accepted' ? eta?.min ?? null : null, etaAt: eta?.at ?? null, priceToman: last.priceToman, status: last.statusText, arrived: p === 'arrived' })] : []));
       info.textContent = d ? '' : [last.statusText, Number.isInteger(last.priceToman) ? `مبلغ سفر: ${toman(last.priceToman)} (نقدی)` : null].filter(Boolean).join(' · ');
     }
     const canCancel = p === 'searching' || p === 'accepted' || p === 'arrived';
@@ -161,8 +161,11 @@ export function tapsiTracker({ api, store, ride, pollMs = TAPSI_POLL_MS, now = (
       if (stopped) return;
       if (r.ride) last = { ...last, ...r.ride };
       else if (!busy) last = { ...last, phase: last.phase === 'searching' && now() - started > 5 * 60_000 ? 'no_driver' : 'none', driver: null };
+      // The time Tapsi's own app shows (its live feed, through the server), never below what the driver's distance allows.
+      const pe = last.pickupEta;
+      eta = last.phase === 'accepted' ? pickupMinutes({ providerMin: pe && Number.isFinite(pe.etaAt) ? Math.ceil((pe.etaAt - now()) / 60_000) : last.driverEtaMin, driver: last.driver, pickup: last.origin ?? pickup, now: now() }) : null;
       draw();
-      if (last.driver && Number.isFinite(last.driver.lat) && Number.isFinite(last.driver.lon)) onDriverLocation?.({ lat: last.driver.lat, lon: last.driver.lon, bearing: last.driver.bearing, phase: last.phase });
+      if (last.driver && Number.isFinite(last.driver.lat) && Number.isFinite(last.driver.lon)) onDriverLocation?.({ lat: last.driver.lat, lon: last.driver.lon, bearing: last.driver.bearing, phase: last.phase, etaMin: eta?.min ?? null });
       if (DONE.has(last.phase)) { stop(); return; }
     } catch (e) {
       if (stopped) return;
@@ -276,7 +279,7 @@ export function createTapsiRequest({ api, store, service, from, to, fromName, to
       if (r.session) store.setTapsiSession(r.session);
       message.textContent = `درخواست در تپسی ثبت شد${r.code ? ` (کد سفر ${r.code})` : ''}.`;
       stepBox.hidden = true; confirm.hidden = true; later.hidden = true;
-      tracker = tapsiTracker({ api, store, ride: r, onPhase, onDriverLocation });
+      tracker = tapsiTracker({ api, store, ride: r, pickup: from, onPhase, onDriverLocation });
       trackerSlot.replaceChildren(tracker.el);
       tracker.start();
       return true;

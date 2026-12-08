@@ -458,8 +458,9 @@ test('after a driver accepts, the tracker follows the driver’s position for th
   tr.start(); await flushView();
   assert.equal(asked, 0, 'no position while searching');
   await queued.shift()(); await flushView();
-  assert.equal(asked, 1); assert.deepEqual(seen.at(-1), { lat: 36.29, lon: 59.61, bearing: 90, eta: '۵ دقیقه', phase: 'accepted' });
-  assert.match(text(), /رسیدن راننده به مبدأ: ۵ دقیقه/);
+  assert.equal(asked, 1); assert.deepEqual(seen.at(-1), { lat: 36.29, lon: 59.61, bearing: 90, eta: '۵ دقیقه', phase: 'accepted', etaMin: 5 });
+  assert.match(text(), /راننده ۵ دقیقهٔ دیگر می‌رسد/);
+  assert.match(text(), /حدود ساعت/);
   await queued.shift()(); await flushView();
   assert.equal(seen.at(-1), null, 'the driver leaves the map when the ride ends');
 });

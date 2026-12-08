@@ -13,6 +13,7 @@ import { placeRow, placeLabel, PLACE_ICONS } from '../ui/places.js';
 import { decodePolyline, followState } from '../ui/polyline.js';
 import { navModel, navState, distanceText, headingOf, arrowGlyph } from '../ui/nav.js';
 import { createRidePicker } from '../ui/ride-picker.js';
+import { etaWords } from '../ui/ride-status.js';
 import { createTapsiRequest } from '../ui/tapsi-ride.js';
 import { createRideTogether } from '../ui/ride-together.js';
 import { BRANDS, brandMark, openRideApp } from '../ui/ride-brand.js';
@@ -499,12 +500,7 @@ export function createTripView(ctx) {
       toName: suggestion?.dropoff?.street || (suggestion?.dropoff ? 'مقصد پیشنهادی' : S.to?.name),
       onClose: () => sheet.close(),
       // The accepted driver on Besrah's map: the first position frames the driver and the pickup, later ones only move the car.
-      onDriverLocation: loc => {
-        const first = loc && !S.snappDriver;
-        S.snappDriver = loc;
-        if (first) map.fit([loc, from]);
-        map.redraw();
-      },
+      onDriverLocation: followDriver(from),
     });
     openRideSheet(request, 'snapp-request-title');
     if (!autoSend) request.quote();
@@ -732,28 +728,54 @@ export function createTripView(ctx) {
       picker?.el ?? null, note, snappExtra,
       when ? h('p', { class: 'fd-note', text: `قیمت‌ها همین الان${Number.isFinite(when) ? ` (${faTime(when)})` : ''} از خود ${[S.snapp?.data && 'اسنپ', S.tapsi?.data && 'تپسی'].filter(Boolean).join(' و ')} گرفته شده${whose.length ? ` (${whose.join('، ')})` : ''}؛ قیمت قطعی هنگام درخواست تعیین می‌شود.` }) : null);
   }
-  // A placed ride is never dropped by closing its sheet (Back, a tap outside, «بستن»): the sheet goes, the ride keeps being
-  // followed, and a bar over the map brings its status back. A second ride is not started while one runs.
-  const liveBar = h('button', { type: 'button', class: 'tp-live', hidden: true, onClick: () => reopenLiveRide() });
-  function drawLiveBar() {
-    const live = S.liveRide;
-    liveBar.hidden = !live;
-    if (!live) return;
-    const phase = live.request.tracker?.last?.phase ?? live.request.parts?.tapsi?.tracker?.last?.phase ?? 'searching';
-    liveBar.dataset.brand = live.brand;
-    liveBar.replaceChildren(h('i', { class: 'tp-live__dot', 'aria-hidden': 'true' }),
-      h('span', { text: phase === 'searching' ? 'در حال پیدا کردن راننده…' : phase === 'arrived' ? 'راننده رسیده است' : phase === 'boarded' ? 'در سفر هستید' : 'راننده در راه است' }),
-      h('b', { text: 'نمایش وضعیت' }));
+  // A placed ride (owner 2026-12-08): once the request is sent it is no longer a sheet that a swipe, a tap outside or Back
+  // can take away. The status moves into a fixed panel at the foot of the map, the trip card steps aside, and the map keeps the
+  // pickup, the driver coming to it and the minutes left in view. When the ride is over the panel says so and offers «بستن».
+  const RIDE_Y = 0.27;   // the map's focus line while the ride panel covers its lower half
+  const rideDone = h('button', { type: 'button', class: ['cm-btn', 'tp-ride__done'], hidden: true, onClick: () => endRide() }, 'بستن');
+  const rideDock = h('section', { class: 'tp-ride', hidden: true, 'aria-label': 'سفر در جریان' });
+  rideDock.hidden = true; rideDone.hidden = true;
+  function dockRide(request, labelledBy, brand) {
+    S.liveRide = { request, labelledBy, brand, docked: true };
+    rideDock.dataset.brand = brand;
+    rideDone.hidden = true;
+    rideDock.replaceChildren(request.el, rideDone);
+    rideDock.hidden = false; sheet_.hidden = true;
+    el.classList.add('is-riding');
+    map.setFocus?.(RIDE_Y);   // the pickup and the driver between the header and the panel
+    watchLive();
+    map.redraw();
   }
-  // «Both at once» has no phase callback of its own, so the bar also looks every few seconds.
+  function endRide() {
+    const live = S.liveRide;
+    if (live) live.request.close();
+    S.liveRide = null; S.snappDriver = null; S.rideSearch = null; S.ridePickup = null;
+    if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+    rideDock.hidden = true; rideDock.replaceChildren(); rideDone.hidden = true;
+    sheet_.hidden = false;
+    el.classList.remove('is-riding');
+    map.setFocus?.(S.step === 'done' ? ROUTE_Y : PIN_Y);
+    map.redraw();
+  }
+  // The panel's end: the ride is over (finished, cancelled, no driver); its last status stays until «بستن».
+  function syncRide() {
+    const live = S.liveRide;
+    if (!live?.docked) return;
+    rideDone.hidden = Boolean(live.request.live);
+    if (!live.request.live) { S.snappDriver = null; S.rideSearch = null; map.redraw(); }
+  }
+  // A request sent from its sheet moves into the panel right away; «both at once» has no phase callback, so this also looks
+  // every few seconds.
+  function dockIfSent() {
+    if (shownRequest?.live && sheet?.isOpen !== false) sheet.close();
+  }
   let liveTimer = null;
   function watchLive() {
-    if (liveTimer || !S.liveRide) return;
+    if (liveTimer) return;
     liveTimer = setInterval(() => {
-      if (S.liveRide && !S.liveRide.request.live) { S.liveRide.request.close(); S.liveRide = null; S.snappDriver = null; map.redraw(); }
-      drawLiveBar();
-      if (!S.liveRide) { clearInterval(liveTimer); liveTimer = null; }
-    }, 3000);
+      dockIfSent(); syncRide();
+      if (!S.liveRide && !shownRequest) { clearInterval(liveTimer); liveTimer = null; }
+    }, 1500);
     liveTimer.unref?.();
   }
   let shownRequest = null;
@@ -765,25 +787,29 @@ export function createTripView(ctx) {
     shownRequest = request;
     sheet.open(request.el, { labelledBy, onClosed: () => {
       if (shownRequest === request) shownRequest = null;
-      if (request.live) { S.liveRide = { request, labelledBy, brand }; drawLiveBar(); watchLive(); return; }
-      request.close(); S.snappDriver = null; S.rideSearch = null; if (S.liveRide?.request === request) S.liveRide = null; drawLiveBar(); map.redraw();
+      if (request.live) { dockRide(request, labelledBy, brand); return; }
+      request.close(); S.snappDriver = null; S.rideSearch = null; map.redraw();
     } });
-    if (S.liveRide?.request === request) { S.liveRide = null; drawLiveBar(); }
+    watchLive();
   }
-  // True when a running ride exists (its sheet is shown again instead of whatever was asked).
+  // True when a ride is in the panel: nothing else is asked for until it is over and closed.
   function reopenLiveRide() {
     const live = S.liveRide;
     if (!live) return false;
-    if (!live.request.live) { live.request.close(); S.liveRide = null; drawLiveBar(); return false; }
-    if (!sheet?.isOpen) openRideSheet(live.request, live.labelledBy);
+    if (!live.request.live) { endRide(); return false; }
+    rideDock.focus?.();
     return true;
+  }
+  // The person's driver on the map: on the way, a dashed line to the pickup and the minutes left on a tag.
+  function driverDot() {
+    const d = S.snappDriver;
+    const coming = d.phase === 'accepted';
+    return { ...d, kind: 'driver', toward: coming ? S.ridePickup : null, tag: coming && Number.isInteger(d.etaMin) ? etaWords(d.etaMin) : null };
   }
   // While a driver is sought, rings spread from the pickup in the provider's colour and the free cars stay on the map.
   function ridePhase(brand, from) {
     return phase => {
-      // The ride ended while its sheet was closed: let it go and say so on the bar's place.
-      if (S.liveRide && !S.liveRide.request.live) { S.liveRide.request.close(); S.liveRide = null; S.snappDriver = null; }
-      drawLiveBar();
+      dockIfSent(); syncRide();
       const on = phase === 'searching';
       if (on === Boolean(S.rideSearch)) return;
       S.rideSearch = on ? { lat: from.lat, lon: from.lon, brand } : null;
@@ -794,9 +820,10 @@ export function createTripView(ctx) {
   // The driver of a Tapsi ride (or of whichever side of «both at once» won) on Besrah's map, like Snapp's.
   function followDriver(from) {
     return loc => {
+      S.ridePickup = from;
       const first = loc && !S.snappDriver;
       S.snappDriver = loc;
-      if (first) map.fit([loc, from]);
+      if (first) { map.setFocus?.(RIDE_Y); map.fit([loc, from], { pad: 76, reserve: 90 }); }   // clear of the header and the time tag
       map.redraw();
     };
   }
@@ -1107,7 +1134,7 @@ export function createTripView(ctx) {
     // Metro stations (M) and every bus stop, tappable: the station's board or the stop's live arrivals open over the map.
     transit: { busStops: true, stations: () => (setting('mapTransit') === false ? [] : ctx.state?.get?.().stations ?? []), onStation: st => (actions?.stationSheet ?? actions?.openStation)?.(st.name), onBusStop: openBusStop },
     // while navigating only the destination is marked; the person's own dot is the start (as in other map apps)
-    markers: () => [S.rideSearch && { ...S.rideSearch, kind: 'radar' }, !F.on && S.step !== 'from' && S.from && { ...S.from, kind: 'from' }, S.step !== 'to' && S.to && { ...S.to, kind: 'to' }, S.snappDriver && { ...S.snappDriver, kind: 'driver' }, ...(S.snappDriver || setting('mapCars') === false ? [] : (S.snappNearby?.cars ?? []).map(c => ({ ...c, kind: 'car', brand: 'snapp' }))), ...(S.snappDriver || setting('mapCars') === false ? [] : (S.tapsiNearby?.cars ?? []).slice(0, 25).map(c => ({ ...c, kind: 'car', brand: 'tapsi' }))), ...bestMarks()].flat().filter(Boolean),
+    markers: () => [S.rideSearch && { ...S.rideSearch, kind: 'radar' }, !F.on && S.step !== 'from' && S.from && { ...S.from, kind: 'from' }, S.step !== 'to' && S.to && { ...S.to, kind: 'to' }, S.snappDriver && driverDot(), ...(S.snappDriver || setting('mapCars') === false ? [] : (S.snappNearby?.cars ?? []).map(c => ({ ...c, kind: 'car', brand: 'snapp' }))), ...(S.snappDriver || setting('mapCars') === false ? [] : (S.tapsiNearby?.cars ?? []).slice(0, 25).map(c => ({ ...c, kind: 'car', brand: 'tapsi' }))), ...bestMarks()].flat().filter(Boolean),
     routes: () => routeLines(),
     live: () => (F.on || F.state?.status === 'arrived' ? (F.fixes.length ? { ...F.fixes.at(-1), heading: headingOf(F.fixes) } : null) : null),
     onInteract: () => { S.touched = true; if (F.on) queueMicrotask(drawNav); },
@@ -1251,7 +1278,7 @@ export function createTripView(ctx) {
       h('nav', { class: 'tp-head-links', 'aria-label': 'بخش‌های بسراه' },
         h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('metro') }, icon('tram_fill'), h('span', { text: 'مترو' })),
         h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('bus') }, icon('bus_fill'), h('span', { text: 'اتوبوس' })))),
-    h('div', { class: 'tp-stage' }, map.el, navTop, recenterBtn, navBottom, liveBar),
+    h('div', { class: 'tp-stage' }, map.el, navTop, recenterBtn, navBottom, rideDock),
     sheet_);
   drawChosen(); drawLocate(); drawSubmit(); drawOut(); ['from', 'to'].forEach(drawPick); drawOrigin(); setStep('from');
   // A destination handed over by another view (a Snapp Pay branch's or a food vendor's point): the map goes there, the
@@ -1304,6 +1331,7 @@ export function createTripView(ctx) {
     // Coming back through Back/Forward: the entry says which step it was.
     if (options?.restoring) { applyViewToken(options.viewToken ?? null); return; }
     syncView({ replace: true });   // a fresh entry for a page that kept its step: the entry takes the step it shows
+    if (S.liveRide?.request.live) return;   // a ride is running: the map stays on it
     if (acceptDestination(options?.to)) return;
     if (acceptOrigin(options?.from)) return;
     if (!options?.fromText) centerOnMe();
