@@ -3,6 +3,7 @@
 // Rahyab: door-to-door trip between two real places. Metro legs come from the timetable model, walk and car legs from a routing
 // service, the two station-entry constants are labelled assumptions. A leg nobody measured is shown as unknown, never as a number.
 // Location is read only after an explicit tap and goes only to this app's server (which asks the routing service for the route).
+import { openOutside } from '../ui/open-url.js';
 import { persianPlaces } from '../persian.js';
 import { h, backButton, icon } from '../ui/dom.js';
 import { canOpenLocationSettings, locationAdvice, openLocationSettings, resolveUserCoords } from '../logic.js';
@@ -191,7 +192,7 @@ function chainStrip(legs) {
 // Tapsi's own page opens in the real browser (Telegram's openLink inside Telegram), as vendor links do elsewhere in the app.
 function openExternal(url) {
   if (typeof window === 'undefined') return;
-  if (window.Telegram?.WebApp?.openLink) window.Telegram.WebApp.openLink(url); else window.open(url, '_blank', 'noopener,noreferrer');
+  openOutside(url);
 }
 
 // A navigation mark drawn with the HMSymbol icon font (mirrored for «slight right»).
@@ -755,9 +756,15 @@ export function createTripView(ctx) {
     }, 3000);
     liveTimer.unref?.();
   }
+  let shownRequest = null;
   function openRideSheet(request, labelledBy) {
     const brand = request.parts ? 'both' : labelledBy.startsWith('tapsi') ? 'tapsi' : 'snapp';
+    // An open sheet only swaps its content (its old close callback never runs): a request still on the sheet is
+    // withdrawn here, so two requests never run side by side out of one sheet.
+    if (shownRequest && shownRequest !== request && !shownRequest.live && sheet.isOpen !== false) shownRequest.close();
+    shownRequest = request;
     sheet.open(request.el, { labelledBy, onClosed: () => {
+      if (shownRequest === request) shownRequest = null;
       if (request.live) { S.liveRide = { request, labelledBy, brand }; drawLiveBar(); watchLive(); return; }
       request.close(); S.snappDriver = null; S.rideSearch = null; if (S.liveRide?.request === request) S.liveRide = null; drawLiveBar(); map.redraw();
     } });
@@ -828,26 +835,65 @@ export function createTripView(ctx) {
     sheet.open(panel.el, { labelledBy: panel.labelledBy, onClosed: () => panel.close() });
   }
 
+  // The result card is patched part by part (owner 2026-12-08: «کل محتواش رفرش میشه»). The cars around the pickup are asked
+  // every ten seconds and the prices arrive one after another; rebuilding the whole card each time made it flash, closed
+  // «گزینه‌های دیگر», reset the ride list and moved the scroll. Now a part is rebuilt only when what it shows changed:
+  // `sig` names its inputs (objects by identity), and the parts without a cheap name (cars around) compare their text.
+  const outParts = new Map();   // key -> { sig, node }
+  const objIds = new WeakMap(); let objSeq = 0;
+  const idOf = v => (v !== null && typeof v === 'object' ? (objIds.get(v) ?? (objIds.set(v, ++objSeq), objSeq)) : String(v ?? '-'));
+  function setOut(...kids) { outParts.clear(); out.replaceChildren(...kids); }
+  function patchOut(parts) {
+    const want = [];
+    for (const [key, sig, build] of parts) {
+      const had = outParts.get(key);
+      let node = had?.node ?? null;
+      if (!had || sig === null || had.sig !== sig) {
+        const fresh = build() ?? null;
+        // Text-compared parts keep the node on screen when the new one reads the same.
+        node = sig === null && had?.node && fresh && had.node.textContent === fresh.textContent && had.node.className === fresh.className ? had.node : fresh;
+        outParts.set(key, { sig, node });
+      }
+      if (node) want.push(node);
+    }
+    const keys = new Set(parts.map(p => p[0]));
+    for (const k of [...outParts.keys()]) if (!keys.has(k)) outParts.delete(k);
+    const have = [...out.children];
+    if (have.length === want.length && have.every((n, i) => n === want[i])) return;
+    // Only the parts that changed move; the others stay where they are (no re-insertion of the whole card).
+    if (typeof out.insertBefore === 'function' && typeof out.removeChild === 'function') {
+      want.forEach((n, i) => { const at = out.children[i] ?? null; if (at !== n) out.insertBefore(n, at); });
+      while (out.children.length > want.length) out.removeChild(out.children[want.length]);
+    } else out.replaceChildren(...want);
+  }
+  // What the «تاکسی اینترنتی» part depends on; the «کمترین قیمت» search inside it updates itself (drawSearch).
+  const ridesSig = () => [idOf(S.result), idOf(S.snappTrip ?? S.tapsi?.trip), idOf(S.snapp), idOf(S.snapp?.data), idOf(S.tapsi), idOf(S.tapsi?.data),
+    Boolean(store?.snappSession?.()), Boolean(store?.tapsiSession?.()), api.snappRequestAvailable !== false, setting('rideFirst'), setting('rideBoost'), Boolean(sheet)].join('|');
+
   function drawOut() {
     queueMicrotask(() => map?.redraw?.());
-    if (S.status === 'loading') { out.replaceChildren(h('div', { class: 'fd-skeleton', 'aria-busy': 'true', 'aria-label': 'در حال محاسبه' }, [0, 1].map(() => h('div', { class: 'cm-skel fd-skeleton__card' })))); return; }
-    if (S.status === 'needorigin') { out.replaceChildren(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'موقعیت شما در دسترس نبود. مبدأ را جست وجو کنید یا ایستگاه را از فهرست بالا انتخاب کنید.' }))); return; }
-    if (S.status === 'outside') { out.replaceChildren(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'مسیریابی فقط برای محدودهٔ مشهد است.' }))); return; }
-    if (S.status === 'busy') { out.replaceChildren(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'درخواست ها زیاد است؛ چند ثانیه بعد دوباره تلاش کنید.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => plan() }, 'تلاش دوباره'))); return; }
-    if (S.status === 'error') { out.replaceChildren(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'مسیر محاسبه نشد؛ اتصال را بررسی کنید.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => plan() }, 'تلاش دوباره'))); return; }
+    if (S.status === 'loading') { setOut(h('div', { class: 'fd-skeleton', 'aria-busy': 'true', 'aria-label': 'در حال محاسبه' }, [0, 1].map(() => h('div', { class: 'cm-skel fd-skeleton__card' })))); return; }
+    if (S.status === 'needorigin') { setOut(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'موقعیت شما در دسترس نبود. مبدأ را جست وجو کنید یا ایستگاه را از فهرست بالا انتخاب کنید.' }))); return; }
+    if (S.status === 'outside') { setOut(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'مسیریابی فقط برای محدودهٔ مشهد است.' }))); return; }
+    if (S.status === 'busy') { setOut(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'درخواست ها زیاد است؛ چند ثانیه بعد دوباره تلاش کنید.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => plan() }, 'تلاش دوباره'))); return; }
+    if (S.status === 'error') { setOut(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'مسیر محاسبه نشد؛ اتصال را بررسی کنید.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => plan() }, 'تلاش دوباره'))); return; }
     const r = S.result;
-    if (!r) { out.replaceChildren(); return; }
-    out.replaceChildren(...nodes(
-      r.status !== 'ok' ? h('p', { class: 'tp-status', role: 'status', text: REASONS[r.reason] ?? 'نتیجه ناقص است.' }) : null,
-      r.options.length ? r.options.map((o, i, all) => optionCard(o, r.decision, i, all)) : h('div', { class: 'empty-state' }, h('p', { text: REASONS[r.reason] ?? 'گزینه ای پیدا نشد.' })),
-      alternativesBlock(r),
-      questionBlock(r.decision),
-      ridesBlock(),
-      S.snappUsual ? snappUsualBlock(S.snappUsual, S.snapp?.data?.services?.find(s => s.id === 1 && s.enabled)?.priceToman ?? null) : null,
-      S.snappNearby ? snappNearbyBlock(S.snappNearby, { onGate: g => choose('from', { lat: g.lat, lon: g.lon, name: g.name, precision: 'poi' }) }) : null,
-      S.tapsiNearby ? tapsiNearbyBlock(S.tapsiNearby) : null,
-      r.decision?.notes?.length ? h('ul', { class: 'fd-notes' }, r.decision.notes.map(t => h('li', { text: t }))) : null,
-      h('ul', { class: 'fd-notes' }, [...(r.disclaimers ?? []), r.routing?.trafficLabel].filter(Boolean).map(t => h('li', { text: t })))));
+    if (!r) { setOut(); return; }
+    const rid = idOf(r), sel = S.sel ?? 0, classic = S.snapp?.data?.services?.find(s => s.id === 1 && s.enabled)?.priceToman ?? null;
+    patchOut([
+      ['status', `${rid}`, () => (r.status !== 'ok' ? h('p', { class: 'tp-status', role: 'status', text: REASONS[r.reason] ?? 'نتیجه ناقص است.' }) : null)],
+      ...(r.options.length
+        ? r.options.map((o, i, all) => [`option:${i}`, [rid, idOf(o), idOf(all[0]), all.length, sel === i, Boolean(F.on)].join('|'), () => optionCard(o, r.decision, i, all)])
+        : [['empty', `${rid}`, () => h('div', { class: 'empty-state' }, h('p', { text: REASONS[r.reason] ?? 'گزینه ای پیدا نشد.' }))]]),
+      ['more', `${rid}|${(r.alternatives ?? []).length}|${r.options.length}`, () => alternativesBlock(r)],
+      ['question', `${rid}|${idOf(r.decision)}`, () => questionBlock(r.decision)],
+      ['rides', ridesSig(), () => ridesBlock()],
+      ['usual', `${idOf(S.snappUsual)}|${classic}`, () => (S.snappUsual ? snappUsualBlock(S.snappUsual, classic) : null)],
+      ['snappNear', null, () => (S.snappNearby ? snappNearbyBlock(S.snappNearby, { onGate: g => choose('from', { lat: g.lat, lon: g.lon, name: g.name, precision: 'poi' }) }) : null)],
+      ['tapsiNear', null, () => (S.tapsiNearby ? tapsiNearbyBlock(S.tapsiNearby) : null)],
+      ['notes', `${rid}`, () => (r.decision?.notes?.length ? h('ul', { class: 'fd-notes' }, r.decision.notes.map(t => h('li', { text: t }))) : null)],
+      ['disclaimers', `${rid}`, () => h('ul', { class: 'fd-notes' }, [...(r.disclaimers ?? []), r.routing?.trafficLabel].filter(Boolean).map(t => h('li', { text: t })))],
+    ]);
   }
 
   let originControls = null;
@@ -1221,6 +1267,19 @@ export function createTripView(ctx) {
     map.recenter(S.to, 16);
     return true;
   };
+  // The same place handed over as the ORIGIN (a shop or restaurant asked «مبدأ» in the route choice): the origin is set,
+  // any earlier trip and destination are cleared, and the person chooses where to go.
+  const acceptOrigin = from => {
+    if (!from || !Number.isFinite(from.lat) || !Number.isFinite(from.lon) || from.lat < 24 || from.lat > 40.5 || from.lon < 43.5 || from.lon > 64) return false;
+    const name = typeof from.name === 'string' && from.name.trim() ? from.name.trim().slice(0, 80) : 'مبدأ انتخاب شده';
+    S.to = null; S.result = null; S.status = 'idle';
+    S.step = 'from';
+    mute++;
+    try { choose('from', { lat: Math.round(from.lat * 1e5) / 1e5, lon: Math.round(from.lon * 1e5) / 1e5, name, precision: 'venue' }, { auto: true }); } finally { mute--; }
+    syncView();
+    map.recenter(S.from, 16);
+    return true;
+  };
   // «از بسراه بپرس» hands over place names as typed; they fill the fields and run the usual place search, the person picks.
   const prefill = (key, text) => {
     if (typeof text !== 'string' || !text.trim() || !inputs[key]) return false;
@@ -1246,6 +1305,7 @@ export function createTripView(ctx) {
     if (options?.restoring) { applyViewToken(options.viewToken ?? null); return; }
     syncView({ replace: true });   // a fresh entry for a page that kept its step: the entry takes the step it shows
     if (acceptDestination(options?.to)) return;
+    if (acceptOrigin(options?.from)) return;
     if (!options?.fromText) centerOnMe();
     const from = prefill('from', options?.fromText), to = prefill('to', options?.toText);
     if (from) { S.gps = false; drawChosen(); drawSubmit(); drawOrigin(); }   // a typed origin replaces «my location»

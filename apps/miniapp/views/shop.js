@@ -1,6 +1,8 @@
 // Bespay: compare prices of a small curated set of real products across the sellers listed on the product page.
 // Prices are what the page declared at the observation time; never live, never "cheapest on the market". Stock, shipping and
 // warranty/colour differences stay unknown, and a seller with several different prices is shown unresolved instead of guessed.
+import { openRouteChoice } from '../ui/route-choice.js';
+import { openOutside } from '../ui/open-url.js';
 import { h, backButton, backLink } from '../ui/dom.js';
 import { placeRow } from '../ui/places.js';
 import { fa } from '../format.js';
@@ -17,9 +19,10 @@ const dayLabel = iso => { const ms = Date.parse(iso ?? ''); return Number.isFini
 const faDigits = text => String(text).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const budgetLabel = b => (b === null ? 'بدون سقف' : b >= 1000000 ? `تا ${fa(b / 1000000)} میلیون` : `تا ${fa(b / 1000)} هزار`);
 
+// Through the shared opener: the Besrah Android app's WebView ignores window.open (see ui/open-url.js).
 function openLink(url) {
   if (typeof window === 'undefined' || !/^https:\/\/[\w.-]+\//.test(url)) return;
-  if (window.Telegram?.WebApp?.openLink) window.Telegram.WebApp.openLink(url); else window.open(url, '_blank', 'noopener,noreferrer');
+  openOutside(url);
 }
 
 // Where the compared prices come from. Several sellers on one marketplace page are not the whole market.
@@ -331,9 +334,11 @@ export function createShopView(ctx) {
       sp.hasNext ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: sp.status === 'more' ? 'true' : null, onClick: () => runSnappPay(false) }, sp.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
       h('p', { class: 'fd-note', text: 'قیمت‌ها از اسنپ‌پی، همین لحظه. خرید در سایت خود فروشگاه انجام می‌شود و قسط اول خرید آنلاین در درگاه همان فروشگاه پرداخت می‌شود.' }));
   }
-  // «مسیر» opens the trip planner with the branch as destination (the planner covers Mashhad today).
+  // «مسیر» asks where to route: Besrah's map (the branch as destination or origin; it covers Mashhad today), the phone's
+  // map apps or Google Maps (owner 2026-12-08).
   const canRoute = w => w.lat >= 35.9 && w.lat <= 36.7 && w.lon >= 59.0 && w.lon <= 60.2;
-  const onRoute = (w, b) => actions.go?.('trip', { to: { lat: w.lat, lon: w.lon, name: [b.name, w.branch].filter(Boolean).join('، ').slice(0, 80) } });
+  const onRoute = (w, b) => openRouteChoice({ sheet: ctx.sheet, point: { lat: w.lat, lon: w.lon, name: [b.name, w.branch].filter(Boolean).join('، ').slice(0, 80) },
+    onBesrah: (role, p) => actions.go?.('trip', { [role]: { lat: p.lat, lon: p.lon, name: p.name } }) });
   // A saved address (خانه، محل کار…) instead of the phone's position: nothing is read, the shops are found around it.
   function usePlace(p) { S.near = { ...S.near, at: { lat: p.lat, lon: p.lon }, place: { id: p.id, title: p.title } }; runNear(); }
   function nearResults() { const out = nearInner(); const row = nearPlaceRow(); return row ? h('div', null, row, out) : out; }

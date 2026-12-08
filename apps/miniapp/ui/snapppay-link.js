@@ -2,6 +2,7 @@
 // credit: what is left for four instalments, for end-of-month payment and for Snapp's own services, the score and the dates
 // to settle. The number and the code pass through Besrah's server to Snapp Pay's login only (not stored or logged); the
 // session comes back to this device (store.setSnappPaySession) and the device reads the account from Snapp Pay itself.
+import { openOutside } from './open-url.js';
 import { h } from './dom.js';
 import { fa } from '../format.js';
 import { keepFocus, otpDigits, otpField, phoneDigits } from './otp.js';
@@ -227,7 +228,7 @@ export function createSnappPayBarcode({ snappPay }) {
     try {
       const r = await snappPay.confirmInStore(o.paymentToken, o.way);
       if (purchase !== o) return;
-      if (r.ipgUrl) { o.message = 'پرداخت قسط اول در درگاه بانک انجام می‌شود…'; drawConfirm(); const tg = globalThis.window?.Telegram?.WebApp; if (tg?.openLink) tg.openLink(r.ipgUrl); else globalThis.window?.open?.(r.ipgUrl, '_blank', 'noopener'); return; }
+      if (r.ipgUrl) { o.message = 'پرداخت قسط اول در درگاه بانک انجام می‌شود…'; drawConfirm(); if (!openOutside(r.ipgUrl)) { const tg = globalThis.window?.Telegram?.WebApp; if (tg?.openLink) tg.openLink(r.ipgUrl); else globalThis.window?.open?.(r.ipgUrl, '_blank', 'noopener'); } return; }
       o.message = 'تأیید شد؛ منتظر نتیجه از اسنپ‌پی…'; drawConfirm();
     } catch (e) {
       if (purchase !== o) return;

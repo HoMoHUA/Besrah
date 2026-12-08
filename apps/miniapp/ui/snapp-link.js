@@ -342,6 +342,15 @@ export function rideTracker({ api, store, pollMs = RIDE_POLL_MS, now = () => Dat
   return { el, start() { stopped = false; if (timer === null) tick(); }, stop, cancelIfSearching, get last() { return last; } };
 }
 
+/** What a refused ride request says: Snapp's own reason when it gave one, otherwise what is known about the failure. */
+export function requestFailText(e) {
+  if (e?.providerMessage) return `اسنپ: ${e.providerMessage}`;
+  if (e?.reason === 'in_flight' || e?.reason === 'rate_limited' || e?.kind === 'rate_limited') return 'درخواستی همین الان فرستاده شد؛ چند ثانیه صبر کنید و وضعیت سفر را در اسنپ ببینید.';
+  if (e?.kind === 'unauthenticated' || e?.status === 401) return 'اتصال حساب اسنپ تمام شده است؛ در پروفایل دوباره وارد اسنپ شوید.';
+  if (e?.reason === 'no_answer' || e?.kind === 'network' || e?.kind === 'timeout') return 'پاسخی از اسنپ نرسید. پیش از درخواست دوباره، وضعیت سفر را در اسنپ بررسی کنید.';
+  return 'اسنپ این درخواست را نپذیرفت. پیش از درخواست دوباره، وضعیت سفر را در اسنپ بررسی کنید.';
+}
+
 export function createSnappRequest({ api, store, service, from, to, fromName, toName, onClose, onDriverLocation = null, together = false, onPhase = null, embedded = false, step: firstStep = undefined, autoSend = false }) {
   const message = h('p', { class: 'tp-status', role: 'status' });
   // Snapp's price slider: fewer or more toman than the suggested price; the chosen step goes with the request.
@@ -360,7 +369,8 @@ export function createSnappRequest({ api, store, service, from, to, fromName, to
     message.textContent = 'در حال ارسال درخواست به اسنپ…';
     let ok = false;
     try {
-      await api.snappRequest(from, to, service.id, session, flexiStep);
+      const res = await api.snappRequest(from, to, service.id, session, flexiStep);
+      if (res?.session) store.setSnappSession(res.session);
       ok = true;
       message.textContent = 'درخواست در اسنپ ثبت شد.';
       if (typeof api.snappRideStatus === 'function') {
@@ -369,8 +379,10 @@ export function createSnappRequest({ api, store, service, from, to, fromName, to
         flexiBox.hidden = true; later.hidden = true;
         tracker.start();
       }
-    } catch {
-      message.textContent = 'ثبت درخواست تأیید نشد. پیش از درخواست دوباره، وضعیت سفر را در اسنپ بررسی کنید.';
+    } catch (e) {
+      if (e?.session) store.setSnappSession(e.session);
+      message.textContent = requestFailText(e);
+      if (e?.kind === 'unauthenticated') store.setSnappSession(null);
     } finally { sending = false; }
     confirm.hidden = true;
     return ok;

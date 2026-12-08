@@ -163,7 +163,22 @@ export const SEARCH_LEVELS = [
   { radiusM: 450, max: 12, steps: [70, -70, 140, -140, 210, -210, 300, -300] },
 ];
 
-export class SnappError extends Error { constructor(public kind: 'unauthorized' | 'limited' | 'bad_phone' | 'wrong_code' | 'captcha' | 'captcha_wrong' | 'upstream', public captchaType?: string) { super(kind); } }
+export class SnappError extends Error { constructor(public kind: 'unauthorized' | 'limited' | 'bad_phone' | 'wrong_code' | 'captcha' | 'captcha_wrong' | 'upstream', public captchaType?: string, public detail?: string | null) { super(kind); } }
+
+/**
+ * Snapp's own reason when it refuses something (an unpaid debt, a ride already running, a service not offered here): the first
+ * Persian sentence in its usual answer fields, cleaned and short; null when there is none. Same as snappMessage in the Mini App.
+ */
+export function snappMessage(body: any): string | null {
+  if (!body || typeof body !== 'object') return null;
+  const d = body.data && typeof body.data === 'object' ? body.data : {};
+  const first = (list: unknown) => (Array.isArray(list) ? (list[0] as any)?.message ?? list[0] : null);
+  for (const v of [body.message, d.message, body.error?.message, d.error?.message, body.error, d.error, first(body.errors), first(d.errors), body.title, d.title, body.description, d.description]) {
+    const t = typeof v === 'string' ? v.replace(/<[^>]*>/g, ' ').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 160) : '';
+    if (t && /[\u0600-\u06FF]/.test(t)) return t;
+  }
+  return null;
+}
 
 export function createSnappClient(cfg: SnappConfig, opts: { fetch?: typeof fetch; timeoutMs?: number } = {}) {
   const doFetch = opts.fetch ?? fetch, timeoutMs = opts.timeoutMs ?? 12000;
@@ -230,7 +245,7 @@ export function createSnappClient(cfg: SnappConfig, opts: { fetch?: typeof fetch
       if (r.status === 429) throw new SnappError('limited');
       if (r.status === 204) return;
       if (r.status < 200 || r.status >= 300 || !r.body || typeof r.body !== 'object'
-        || (typeof r.body.status === 'number' && r.body.status >= 400)) throw new SnappError('upstream');
+        || (typeof r.body.status === 'number' && r.body.status >= 400)) throw new SnappError('upstream', undefined, snappMessage(r.body));
     },
     /** The ride in progress on this account (Snapp's own app polls the same address). */
     async currentRide(s: SnappSession): Promise<RideStatus> {
@@ -371,7 +386,9 @@ export function registerSnapp(app: FastifyInstance, opts: { config?: SnappConfig
   const fail = (reply: import('fastify').FastifyReply, e: unknown) => {
     const kind = e instanceof SnappError ? e.kind : 'upstream';
     const code = kind === 'limited' ? 429 : kind === 'unauthorized' ? 401 : ['bad_phone', 'wrong_code', 'captcha', 'captcha_wrong'].includes(kind) ? 422 : 503;
-    return reply.code(code).send({ error: fa(kind) });
+    // Snapp's own Persian reason (e.g. for a refused ride) goes to the person as `message`.
+    const said = e instanceof SnappError && e.detail ? { message: e.detail } : {};
+    return reply.code(code).send({ error: fa(kind), ...said });
   };
   const captchaFrom = (c: unknown): Captcha | undefined => {
     const x = c as { type?: unknown; refId?: unknown; solution?: unknown } | null;
