@@ -5,9 +5,21 @@ import { createProfileView } from './views/profile.js';
 import { createHomeView } from './views/home.js';
 import { createStore, sanitizePrefs } from './store.js';
 import { installFoodDom, flushView, findAll, button, byClass } from './test-support/food-dom.mjs';
+import { QUESTIONS } from './test-support/profile-questions.mjs';
 
 const click = node => node.listeners.get('click')({ type: 'click', target: node });
 const text = v => v.el.textContent;
+// Opens the type wizard, picks the given options (or skips), then closes it with ×; under reduced motion every step is instant.
+async function answer(view, open, picks) {
+  globalThis.matchMedia = () => ({ matches: true });
+  for (const label of open) { await click(button(view.el, label)); await flushView(); }
+  for (const label of picks) {
+    const node = findAll(view.el, n => n.tagName === 'button' && n.textContent === label)[0];
+    assert.ok(node, label); await click(node); await flushView();
+  }
+  await click(findAll(view.el, n => n.getAttribute?.('aria-label') === 'بستن')[0]); await flushView();
+  delete globalThis.matchMedia;
+}
 
 function profile(t, { session, tg = '', api = {} } = {}) {
   installFoodDom(t, { native: tg ? { initData: tg } : undefined });
@@ -17,7 +29,8 @@ function profile(t, { session, tg = '', api = {} } = {}) {
     accountSession: async () => session, accountTelegram: async i => { calls.push(['login', i]); if (!api.cookieDropped) session = { authenticated: true, available: true, consents: {} }; return { authenticated: true, available: true, consents: {} }; },
     accountLogout: async () => calls.push(['logout']), accountConsent: async (p, g) => { calls.push(['consent', p, g]); session = { ...session, consents: { sync_preferences: { status: g ? 'granted' : 'revoked' } } }; },
     accountPreferences: async () => ({ version: 0, values: {} }), accountSavePreferences: async (v, vals) => { calls.push(['save', v, vals]); return { version: v + 1 }; },
-    accountExport: async () => ({ schemaVersion: 1, identities: [{ provider: 'telegram' }] }), accountDelete: async () => calls.push(['delete']), ...api };
+    accountExport: async () => ({ schemaVersion: 1, identities: [{ provider: 'telegram' }] }), accountDelete: async () => calls.push(['delete']),
+    profileQuestions: async () => QUESTIONS, ...api };
   const view = createProfileView({ api: full, store, actions: { go: v => calls.push(['go', v]) } });
   return { view, store, calls };
 }
@@ -41,15 +54,15 @@ test('accounts unavailable: the page says so and everything else still works', a
   const { view, store } = profile(t, { session: { authenticated: false, available: false } });
   view.onShow(); await flushView();
   assert.match(text(view), /ورود فعلاً در دسترس نیست/);
-  await click(button(view.el, 'تا ۱۵۰ هزار')); await flushView();
+  await answer(view, ['ساختن تیپ من', 'شروع کنیم'], ['زودتر رسیدن', 'رد کردن', 'رد کردن', 'تا ۱۵۰ هزار']);
   assert.equal(store.prefs().foodBudgetToman, 150000);
 });
 
 test('device preferences are saved locally, validated like the server, and not sent anywhere while a guest', async t => {
   const { view, store, calls } = profile(t, { session: { authenticated: false, available: true } });
   view.onShow(); await flushView();
-  await click(button(view.el, '۱۰ دقیقه')); await click(button(view.el, 'هزینه')); await flushView();
-  assert.deepEqual(store.prefs(), { transitMaxWalkMin: 10, transitPriority: 'cost' });
+  await answer(view, ['ساختن تیپ من', 'شروع کنیم'], ['هزینهٔ کمتر', 'تا ۱۰ دقیقه']);
+  assert.deepEqual(store.prefs(), { transitPriority: 'cost', transitMaxWalkMin: 10, profileAnswers: { trip_priority: 'cost', walk_max: 'w10' } });
   assert.equal(calls.filter(c => c[0] === 'save').length, 0);
   assert.deepEqual(sanitizePrefs({ transitMaxWalkMin: 2, foodBudgetToman: 1.5, transitPriority: 'x', evil: 1 }), {});
 });
@@ -135,8 +148,7 @@ test('if the browser drops the cookie the page admits it instead of pretending t
 test('the shopping budget is a device preference like the food one, validated like the server', async t => {
   const { view, store } = profile(t, { session: { authenticated: false, available: true } });
   view.onShow(); await flushView();
-  await click(button(view.el, 'تا ۲ میلیون')); await flushView();
+  await answer(view, ['ساختن تیپ من', 'شروع کنیم'], [...Array(6).fill('رد کردن'), 'بعدی', 'تا ۲ میلیون تومان']);
   assert.equal(store.prefs().shopBudgetToman, 2000000);
-  await click(button(view.el, 'تا ۲ میلیون')); await flushView();
-  assert.equal(store.prefs().shopBudgetToman, 2000000);
+  assert.equal(store.prefs().profileAnswers, undefined, 'skipped questions are not answers');
 });

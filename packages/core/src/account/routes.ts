@@ -5,7 +5,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { clientKey, createWindowLimiter } from '../journey-beta/limits.js';
 import { CONSENT_PURPOSES, CONSENT_VERSION, validatePreferences, type AccountStore, type ConsentPurpose } from './store.js';
 import { verifyTelegramInitData, TELEGRAM_PUBLIC_KEY_PROD } from './telegram.js';
-import { describeProfileCode, encodeProfile } from '../profile/code.js';
+import { describeProfileCode } from '../profile/code.js';
+import { describeProfileType, encodeProfileType, PROFILE_TYPE_PATTERN, questionnaire } from '../profile/type.js';
 
 export const SESSION_COOKIE = 'bsr_session';
 export interface AccountRoutesOptions {
@@ -120,7 +121,7 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     return get()!.getPreferences(session.accountId);
   });
 
-  app.post('/app/api/account/preferences', { bodyLimit: 1024 }, async (req, reply) => {
+  app.post('/app/api/account/preferences', { bodyLimit: 4096 }, async (req, reply) => {
     if (!guard(req, reply, true)) return reply;
     const session = sessionOf(req); if (!session) return unauth(reply);
     if (!prefsAllowed(session.accountId)) return reply.code(403).send({ error: 'consent_required', purpose: 'sync_preferences' });
@@ -138,16 +139,23 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
   // the code and its meaning; nothing is stored or logged. The account endpoints store ONLY the code, and only with the
   // separate `profile_code` consent; revoking that consent deletes it.
   const profileAllowed = (accountId: string) => get()!.consents(accountId).profile_code?.status === 'granted';
-  const profileView = (p: { code: string; codeVersion: number; updatedAt: number } | null) =>
-    ({ profile: p ? { ...p, positions: describeProfileCode(p.code) } : null });
+  const profileView = (p: { code: string; codeVersion: number; updatedAt: number; name?: string } | null) =>
+    ({ profile: p ? (PROFILE_TYPE_PATTERN.test(p.code) ? { ...p, positions: describeProfileType(p.code) } : { ...p, positions: describeProfileCode(p.code) }) : null });
+  const QUESTIONS = questionnaire();
 
-  app.post('/app/api/profile/describe', { bodyLimit: 1024 }, async (req, reply) => {
+  // The questionnaire (texts and icons; the scoring stays here). Same for everyone, no state.
+  app.get('/app/api/profile/questions', async (req, reply) => {
+    if (!guard(req, reply, false)) return reply;
+    return QUESTIONS;
+  });
+
+  app.post('/app/api/profile/describe', { bodyLimit: 4096 }, async (req, reply) => {
     if (!guard(req, reply, true)) return reply;
     const b = req.body as { values?: unknown } | null;
     if (!b || typeof b !== 'object' || !hasOnly(b, ['values'])) return reply.code(400).send({ error: 'bad_request', field: 'body' });
     const v = validatePreferences(b.values);
     if (!v.ok) return reply.code(400).send({ error: 'bad_request', field: v.field });
-    return encodeProfile(v.value);
+    return encodeProfileType(v.value);
   });
 
   app.get('/app/api/account/profile', async (req, reply) => {
@@ -157,7 +165,7 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     return profileView(get()!.getProfile(session.accountId));
   });
 
-  app.post('/app/api/account/profile', { bodyLimit: 1024 }, async (req, reply) => {
+  app.post('/app/api/account/profile', { bodyLimit: 4096 }, async (req, reply) => {
     if (!guard(req, reply, true)) return reply;
     const session = sessionOf(req); if (!session) return unauth(reply);
     if (!profileAllowed(session.accountId)) return reply.code(403).send({ error: 'consent_required', purpose: 'profile_code' });

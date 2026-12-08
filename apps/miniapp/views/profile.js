@@ -8,24 +8,16 @@ import { createReminders } from '../reminders.js';
 import { createSnappLinkCard } from '../ui/snapp-link.js';
 import { createTapsiLinkCard } from '../ui/tapsi-ride.js';
 import { createSnappPayLinkCard } from '../ui/snapppay-link.js';
+import { createProfileWizard, axisRow } from '../ui/profile-wizard.js';
 
-const WALK = [5, 10, 15, 20, 30];
-const PRIORITY = [['time', 'زمان رسیدن'], ['walk', 'پیاده روی کمتر'], ['balanced', 'هر دو'], ['cost', 'هزینه']];
-const FOOD = [null, 100000, 150000, 250000, 400000];
-const SHOP = [null, 500000, 1000000, 2000000, 5000000];
-const SHOP_PRIORITY = [['price', 'کمترین قیمت'], ['quality', 'کیفیت و برند'], ['installment', 'اقساطی'], ['balanced', 'متعادل']];
-const FOOD_VERTICALS = [
-  ['restaurant','غذای ایرانی'],['fast_food','فست‌فود'],['cafe','کافه'],
-  ['sweets','شیرینی و دسر'],['bakery','نانوایی'],['flowers','گل و هدیه'],
-  ['grocery','سوپرمارکت'],['produce','میوه و سبزی'],['protein','پروتئین'],['nuts','آجیل'],['other','سایر']
-];
-const budgetLabel = b => (b === null ? 'بدون سقف' : `تا ${fa((b / 1000).toLocaleString('en-US'))} هزار`);
+// The type card opens a step-by-step wizard (ui/profile-wizard.js); the older page of chips is gone (owner 2026-12-08).
+const setVar = (node, name, value) => { try { node?.style?.setProperty?.(name, String(value)); } catch { /* test DOM */ } };
 
 export function createProfileView(ctx) {
   const { api, store, actions } = ctx;
   let reminders = null;
   try { reminders = createReminders(); } catch { /* storage unavailable */ }
-  const S = { phase: 'loading', session: null, busy: false, message: '', exportText: '', confirmDelete: false, prefsVersion: 0, code: null, codeError: false };
+  const S = { phase: 'loading', session: null, busy: false, message: '', exportText: '', confirmDelete: false, prefsVersion: 0, code: null, codeError: false, questions: null, wizard: null, wizardLoading: false, backPressed: false };
   const el = h('div', { class: 'view view--profile', dataset: { view: 'profile' } });
   // Snapp login lives in its own card so a redraw of the profile never loses a half-typed number or code.
   const snappCard = typeof api?.snappOtp === 'function' && typeof store?.snappLink === 'function' ? createSnappLinkCard({ api, store, insights: ctx.snappInsights }) : null;
@@ -60,7 +52,7 @@ export function createProfileView(ctx) {
       await api.accountConsent('profile_code', grant);
       S.session = await api.accountSession();
       if (grant) await api.accountSaveProfile(store.prefs());
-      S.message = grant ? 'تیپ شما روی حساب ذخیره شد؛ فقط همان کد چهار حرفی.' : 'تیپ از حساب پاک شد.';
+      S.message = grant ? 'تیپ شما روی حساب ذخیره شد؛ فقط همان کد شش‌حرفی.' : 'تیپ از حساب پاک شد.';
     } catch { S.message = 'تغییر ذخیرهٔ تیپ انجام نشد.'; }
     S.busy = false; draw();
   }
@@ -78,10 +70,47 @@ export function createProfileView(ctx) {
     try { const r = await api.accountSavePreferences(S.prefsVersion, store.prefs()); S.prefsVersion = r.version; }
     catch (error) { if (error?.kind === 'conflict') { S.prefsVersion = error.version ?? 0; await pullPrefs(); } else S.message = 'همگام سازی انجام نشد؛ تنظیمات روی این دستگاه ذخیره شد.'; }
   }
-  const setPref = async (key, value) => {
-    const next = { ...store.prefs() }; if (value === null || value === undefined) delete next[key]; else next[key] = value;
-    store.setPrefs(next); draw(); await pushPrefs(); await refreshCode(); draw();
-  };
+  // The wizard: questions come from the server (the scoring stays there); one layer above the whole app, so it is put on
+  // <body> (in the test DOM, which has none, inside the page). Phone Back steps back through it.
+  const wizardSlot = h('div', { class: 'pw-host' });
+  let slotMounted = false;
+  async function openWizard(startAt = 'intro') {
+    if (S.wizard || S.wizardLoading) return;
+    if (!S.questions) {
+      S.wizardLoading = true; draw();
+      try { S.questions = await api.profileQuestions(); }
+      catch { S.message = 'پرسش‌های تیپ الان بار نشد؛ اتصال را بررسی کنید و دوباره امتحان کنید.'; }
+      S.wizardLoading = false; draw();
+      if (!S.questions) return;
+    }
+    S.wizard = createProfileWizard({
+      questions: S.questions, prefs: store.prefs(), startAt,
+      onSave: async prefs => {
+        store.setPrefs(sanitizePrefs(prefs)); await pushPrefs(); await refreshCode(); draw();
+        if (S.codeError) throw new Error('describe');
+        return S.code;
+      },
+      onClose: () => {
+        wizardSlot.replaceChildren(); S.wizard = null;
+        globalThis.document?.documentElement?.classList?.remove?.('has-pw');
+        // Closed from inside (× or «تمام»): take its Back entry off the history too. Closed by Back: already gone.
+        if (!S.backPressed && actions?.viewToken?.() === 'wizard') { try { globalThis.history?.back?.(); } catch { /* fine */ } }
+        S.backPressed = false; draw();
+        try { top.querySelector?.('.pf-type__go')?.focus?.({ preventScroll: true }); } catch { /* fine */ }
+      },
+    });
+    wizardSlot.replaceChildren(S.wizard.el);
+    if (!slotMounted) { (globalThis.document?.body ?? el).append(wizardSlot); slotMounted = true; }
+    globalThis.document?.documentElement?.classList?.add?.('has-pw');
+    S.wizard.focus();
+    actions?.pushView?.('profile', 'wizard');
+  }
+  function applyViewToken(token) {
+    if (!S.wizard || token === 'wizard') return undefined;
+    S.backPressed = true;
+    if (S.wizard.back()) { S.backPressed = false; return 'consumed'; }
+    return undefined;
+  }
 
   async function login() {
     const initData = tgInitData(); if (!initData || S.busy) return;
@@ -138,44 +167,42 @@ export function createProfileView(ctx) {
       note('با ورود می توانید ترجیحات را بین دستگاه ها همگام کنید. روش های دیگر ورود (شماره موبایل، ایمیل، بله) هنوز ساخته نشده اند و زمانی برایشان اعلام نشده است.'));
   }
 
-  function prefsCard() {
-    const p = store.prefs();
-    return card('pf-pref', 'ترجیحات من',
-      note(synced() ? 'همگام سازی روشن است؛ تغییرها به حساب شما هم ارسال می شود.' : 'این ترجیحات فقط روی همین دستگاه می ماند.'),
-      h('div', { role: 'group', 'aria-label': 'بیشترین پیاده روی' }, h('p', { class: 'pf-label', text: 'بیشترین پیاده روی تا ایستگاه' }),
-        h('div', { class: 'fd-row' }, [null, ...WALK].map(m => chip(m === null ? 'نامشخص' : `${fa(m)} دقیقه`, (p.transitMaxWalkMin ?? null) === m, () => setPref('transitMaxWalkMin', m))))),
-      h('div', { role: 'group', 'aria-label': 'اولویت سفر' }, h('p', { class: 'pf-label', text: 'در سفر کدام مهم تر است؟' }),
-        h('div', { class: 'fd-row' }, PRIORITY.map(([id, label]) => chip(label, p.transitPriority === id, () => setPref('transitPriority', p.transitPriority === id ? null : id))))),
-      h('div', { role: 'group', 'aria-label': 'سقف قیمت غذا' }, h('p', { class: 'pf-label', text: 'سقف قیمت هر قلم غذا' }),
-        h('div', { class: 'fd-row' }, FOOD.map(b => chip(budgetLabel(b), (p.foodBudgetToman ?? null) === b, () => setPref('foodBudgetToman', b))))),
-      h('div', { role: 'group', 'aria-label': 'سقف قیمت کالا' }, h('p', { class: 'pf-label', text: 'سقف قیمت کالا در بسپی' }),
-        h('div', { class: 'fd-row' }, SHOP.map(b => chip(b === null ? 'بدون سقف' : b >= 1000000 ? `تا ${fa(b / 1000000)} میلیون` : `تا ${fa(b / 1000)} هزار`, (p.shopBudgetToman ?? null) === b, () => setPref('shopBudgetToman', b))))),
-      h('div', { role: 'group', 'aria-label': 'اولویت خرید' }, h('p', { class: 'pf-label', text: 'در خرید کدام مهم تر است؟' }),
-        h('div', { class: 'fd-row' }, SHOP_PRIORITY.map(([id, label]) => chip(label, p.shopPriority === id, () => setPref('shopPriority', p.shopPriority === id ? null : id))))),
-      h('div', { role: 'group', 'aria-label': 'دسته‌های مورد علاقه' },
-        h('p', { class: 'pf-label', text: 'دسته‌های مورد علاقهٔ من (حداکثر ۴ مورد)' }),
-        h('div', { class: 'fd-row' }, FOOD_VERTICALS.map(([id, label]) => chip(label, (p.foodPreferredVerticals ?? []).includes(id), () => {
-          const selected = p.foodPreferredVerticals ?? [];
-          if (!selected.includes(id) && selected.length >= 4) { S.message = 'حداکثر چهار دسته را انتخاب کنید؛ ابتدا یک دسته را بردارید.'; draw(); return; }
-          return setPref('foodPreferredVerticals', selected.includes(id) ? selected.filter(v => v !== id) : [...selected, id]);
-        }))),
-        note('فقط انتخاب صریح شما ذخیره می‌شود. این موارد در نمایش دسته‌ها و پیشنهادهای مناسب همان ساعت اثر دارند؛ سابقهٔ مرور یا سفارش جمع‌آوری نمی‌شود.')),
-      note('سقف پیاده روی و اولویت سفر همین حالا در مسیر مکان به مکان اعمال می شوند (هسته تصمیم گیری گزینه ها را با آن می سنجد). با «هزینه»، اگر هزینهٔ همهٔ گزینه ها معلوم باشد بر اساس کرایه مقایسه می شود (مترو ۳٬۰۰۰ تومان)؛ هزینهٔ خودرو و تاکسی را نداریم. سقف قیمت غذا و کالا نقطهٔ شروع جست وجوی بسفود و بسپی است. اولویت خرید فعلاً فقط در تیپ شما ثبت می شود.'));
-  }
-
+  // The type card. Nothing answered yet: an invitation that opens the wizard. Otherwise the two-word name, the six-letter
+  // code, where each axis sits, and the way back into the wizard.
   function codeCard() {
-    if (S.codeError && !S.code) return card('pf-code', 'تیپ بسراه', note('تیپ شما الان محاسبه نشد؛ ترجیحات روی دستگاه سالم است.'));
+    const busy = S.wizardLoading ? 'true' : null;
+    const startBtn = (label, at, ghost) => h('button', { type: 'button', class: ['cm-btn', ghost && 'cm-btn--ghost', 'pf-type__go'], disabled: busy, onClick: () => openWizard(at) },
+      S.wizardLoading ? 'در حال آماده‌سازی…' : label);
+    if (S.codeError && !S.code) return card('pf-code', 'تیپ بسراه', note('تیپ شما الان محاسبه نشد؛ ترجیحات روی دستگاه سالم است.'), startBtn('ساختن تیپ من', 'intro'));
     if (!S.code) return card('pf-code', 'تیپ بسراه', h('div', { class: 'cm-skel fd-skeleton__card' }));
-    const missing = S.code.positions.filter(x => x.source !== 'stated').length;
+    const t = S.code;
+    if (!Array.isArray(t.axes) || t.code === 'XXXXXX') {
+      return h('section', { class: ['cm-card', 'pf-type', 'pf-type--empty'], 'aria-labelledby': 'pf-code' },
+        h('div', { class: 'pf-type__floats', 'aria-hidden': 'true' }, ['tram_fill', 'fork_knife', 'bag_fill', 'alarm_fill', 'cup', 'star_fill'].map((n, k) => {
+          const f = h('span', { class: 'pf-type__float' }, icon(n)); setVar(f, '--k', k); return f;
+        })),
+        h('p', { class: 'pf-type__eyebrow', text: 'تیپ بسراه' }),
+        h('h2', { class: 'pf-type__hero', id: 'pf-code', text: 'شما چه تیپی هستید؟' }),
+        h('p', { class: 'pf-type__lead', text: `${fa(S.questions?.questions?.length ?? 14)} پرسش کوتاه دربارهٔ سفر، روزمره، غذا و خرید، یکی‌یکی. آخرش یک تیپ دوکلمه‌ای مثل «چابک و وقت‌شناس» و یک کد شش‌حرفی می‌گیرید.` }),
+        startBtn('ساختن تیپ من', 'intro'),
+        note('فقط از جواب‌های خودتان ساخته می‌شود؛ از مرور، سفارش یا موقعیت چیزی حدس زده نمی‌شود.'));
+    }
+    const axes = t.axes.map((a, k) => axisRow(a, k, 'pf-axis'));
+    const missing = (t.total ?? 0) - (t.answered ?? 0);
     return card('pf-code', 'تیپ بسراه',
-      h('p', { class: 'pf-code', dir: 'ltr', 'aria-label': `کد تیپ: ${S.code.code.split('').join(' ')}` }, S.code.code),
-      h('ul', { class: 'fd-notes pf-code__list' }, S.code.positions.map(x => h('li', { class: x.source === 'stated' ? '' : 'is-unstated' },
-        h('b', { dir: 'ltr', text: x.symbol }), ' ', x.meaning))),
-      note(missing ? `${fa(missing)} بخش هنوز اعلام نشده است؛ با انتخاب در «ترجیحات من» کامل می شود.` : 'همهٔ بخش ها از انتخاب های خود شما آمده است.'),
-      note('این کد فقط از انتخاب های صریح شما ساخته می شود؛ از مرور، سفارش یا موقعیت چیزی حدس زده نمی شود.'),
+      h('p', { class: 'pf-type__name', text: t.name }),
+      h('p', { class: 'pf-code', dir: 'ltr', 'aria-label': `کد تیپ: ${t.code.split('').join(' ')}` }, t.code),
+      t.summary?.length ? h('ul', { class: 'fd-notes pf-type__summary' }, t.summary.map(line => h('li', { text: line }))) : null,
+      h('ul', { class: 'pf-axes', 'aria-label': 'شش محور تیپ' }, axes),
+      note(missing > 0 ? `${fa(t.answered)} از ${fa(t.total)} پرسش جواب داده شده؛ با بقیه، تیپ دقیق‌تر می‌شود.` : 'همهٔ پرسش‌ها جواب داده شده است.'),
+      store.prefs().transitPriority === 'cost' ? note('با «هزینهٔ کمتر» در سفر، اگر هزینهٔ همهٔ گزینه‌ها معلوم باشد بر اساس کرایه مقایسه می‌شود (مترو ۳٬۰۰۰ تومان)؛ هزینهٔ خودرو و تاکسی را نداریم.') : null,
+      h('div', { class: 'fd-actions' },
+        missing > 0 ? startBtn('کامل کردن تیپ', 'first') : null,
+        startBtn('ویرایش پاسخ‌ها', 'first', missing > 0)),
+      note('این کد فقط از جواب‌های خود شما ساخته می‌شود؛ از مرور، سفارش یا موقعیت چیزی حدس زده نمی‌شود.'),
       S.phase === 'user' ? h('div', { role: 'group', 'aria-label': 'ذخیرهٔ تیپ در حساب' }, h('p', { class: 'pf-label', text: 'ذخیرهٔ تیپ در حساب' }),
         h('div', { class: 'fd-row' }, chip('روشن', codeStored(), () => { if (!codeStored()) toggleCodeStorage(); }), chip('خاموش', !codeStored(), () => { if (codeStored()) toggleCodeStorage(); })),
-        note('روشن: فقط همین کد چهار حرفی روی سرور می ماند، نه خود ترجیحات. خاموش: از سرور پاک می شود.')) : null);
+        note('روشن: فقط همین کد شش‌حرفی روی سرور می‌ماند، نه خود جواب‌ها. خاموش: از سرور پاک می‌شود.')) : null);
   }
 
   function savedCard() {
@@ -205,7 +232,7 @@ export function createProfileView(ctx) {
         h('div', { class: 'fd-row' }, chip('روشن', synced(), () => { if (!synced()) toggleSync(); }), chip('خاموش', !synced(), () => { if (synced()) toggleSync(); })),
         note('با خاموش کردن، نسخهٔ همگام شده از سرور پاک می شود و نسخهٔ این دستگاه می ماند.')) : null,
       h('div', { class: 'fd-actions' },
-        h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { store.clearRecents(); store.setPrefs({}); store.clearSavedChoices?.(); store.clearMealPlan?.(); store.clearDismissed?.(); S.message = 'ایستگاه های اخیر و ترجیحات این دستگاه پاک شد.'; draw(); } }, 'پاک کردن داده های این دستگاه'),
+        h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { store.clearRecents(); store.setPrefs({}); store.clearSavedChoices?.(); store.clearMealPlan?.(); store.clearDismissed?.(); S.message = 'ایستگاه های اخیر و ترجیحات این دستگاه پاک شد.'; draw(); refreshCode().then(draw); } }, 'پاک کردن داده های این دستگاه'),
         S.phase === 'user' ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], disabled: S.busy ? 'true' : null, onClick: exportData }, 'دریافت داده های حساب') : null,
         S.phase === 'user' ? h('button', { type: 'button', class: ['cm-btn', S.confirmDelete ? 'pf-danger' : 'cm-btn--ghost'], disabled: S.busy ? 'true' : null, onClick: deleteAccount }, S.confirmDelete ? 'برای حذف دوباره لمس کنید' : 'حذف حساب') : null),
       S.exportText ? h('pre', { class: 'pf-export', tabindex: '0', 'aria-label': 'داده های حساب' }, S.exportText) : null,
@@ -242,10 +269,11 @@ export function createProfileView(ctx) {
   const top = h('div', { class: 'pf-slot' }), rest = h('div', { class: 'pf-slot' });
   body.append(...[top, snappCard?.el, tapsiCard?.el, snappPayCard?.el, rest].filter(Boolean));
   function draw() {
-    top.replaceChildren(...[S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard()].filter(Boolean));
-    rest.replaceChildren(...[placesCard(), reminderCard(), codeCard(), prefsCard(), savedCard(), privacyCard()].filter(Boolean));
+    // The type card sits right under the account: it is the door to the wizard.
+    top.replaceChildren(...[S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard(), codeCard()].filter(Boolean));
+    rest.replaceChildren(...[placesCard(), reminderCard(), savedCard(), privacyCard()].filter(Boolean));
   }
   el.append(h('header', { class: 'view__head' }, h('p', { class: 'eyebrow', text: 'PROFILE' }), h('h1', { class: 'view__title', text: 'پروفایل' }), h('p', { class: 'view__sub', text: 'ترجیحات و حساب شما؛ همه چیز اختیاری است.' })), body);
   draw();
-  return { el, onShow() { S.message = ''; S.confirmDelete = false; draw(); refresh(); } };
+  return { el, applyViewToken, viewToken: () => (S.wizard ? 'wizard' : null), onShow() { S.message = ''; S.confirmDelete = false; draw(); refresh(); } };
 }

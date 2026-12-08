@@ -38,6 +38,12 @@ export function sanitizePrefs(input) {
   if (Array.isArray(favorites) && favorites.length <= 4 &&
       new Set(favorites).size === favorites.length && favorites.every(x => FOOD_VERTICALS.includes(x)))
     out.foodPreferredVerticals = [...favorites];
+  // The type questionnaire's answers (question id -> option id). The server checks them against its question list.
+  const answers = input.profileAnswers;
+  if (answers && typeof answers === 'object' && !Array.isArray(answers)) {
+    const ok = Object.entries(answers).filter(([k, v]) => /^[a-z0-9_]{1,24}$/.test(k) && typeof v === 'string' && /^[a-z0-9_]{1,24}$/.test(v)).slice(0, 32);
+    if (ok.length) out.profileAnswers = Object.fromEntries(ok);
+  }
   return out;
 }
 const isName = v => typeof v === 'string' && v.length > 0 && v.length <= MAX_NAME;

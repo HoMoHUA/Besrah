@@ -29,13 +29,43 @@ describe('shopPriority preference', () => {
   });
 });
 
+describe('profile type v2 routes', () => {
+  it('serves the questionnaire without scores, and describe uses the answers', async () => {
+    const { app, get, post } = make();
+    const q = (await get('/app/api/profile/questions')).json();
+    expect(q.version).toBe(2);
+    expect(q.questions.length).toBeGreaterThanOrEqual(12);
+    expect(JSON.stringify(q)).not.toContain('score');
+    expect(q.questions[0].options[0]).toMatchObject({ id: 'time', prefs: { transitPriority: 'time' } });
+    const answers = { trip_priority: 'time', route_tradeoff: 'faster', appointment: 'early', weekend: 'planned' };
+    const r = (await post('/app/api/profile/describe', { values: { profileAnswers: answers } })).json();
+    expect(r.code).toBe('FXPXMX');
+    expect(r.name).toBe('چابک و وقت‌شناس');
+    expect((await post('/app/api/profile/describe', { values: { profileAnswers: { trip_priority: 'teleport' } } })).json()).toEqual({ error: 'bad_request', field: 'profileAnswers' });
+    expect((await post('/app/api/profile/describe', { values: { profileAnswers: ['time'] } })).statusCode).toBe(400);
+    await app.close();
+  });
+  it('answers sync with the preferences and the stored code follows them', async () => {
+    const { app, post, get, login } = make();
+    const cookie = await login(906);
+    await post('/app/api/account/consents', { purpose: 'sync_preferences', granted: true }, cookie);
+    await post('/app/api/account/consents', { purpose: 'profile_code', granted: true }, cookie);
+    const values = { profileAnswers: { usual_mode: 'metro', walk_max: 'w20', reorder: 'new', new_place: 'try_now' } };
+    expect((await post('/app/api/account/preferences', { expectedVersion: 0, values }, cookie)).json()).toMatchObject({ version: 1, values });
+    const p = (await get('/app/api/account/profile', cookie)).json().profile;
+    expect(p.code).toBe('FXSTNG');
+    expect(p.name).toBe('کنجکاو و شهرنورد');
+    await app.close();
+  });
+});
+
 describe('profile code routes', () => {
   it('describe works for a guest, stores nothing and validates the body', async () => {
     const { app, post, store } = make();
     const r = await post('/app/api/profile/describe', { values: VALUES });
     expect(r.statusCode).toBe(200);
     expect(r.headers['cache-control']).toBe('no-store');
-    expect(r.json()).toMatchObject({ version: 1, code: '2ACB', complete: true });
+    expect(r.json()).toMatchObject({ version: 2, code: 'FQXXNX', name: 'چابک و کیفیت‌پسند', complete: false });
     expect((await post('/app/api/profile/describe', { values: { shopPriority: 'x' } })).json()).toEqual({ error: 'bad_request', field: 'shopPriority' });
     expect((await post('/app/api/profile/describe', { values: {}, extra: 1 })).statusCode).toBe(400);
     expect(store.exportAll('nobody', NOW)).toMatchObject({ profile: null });
@@ -49,13 +79,13 @@ describe('profile code routes', () => {
     expect((await post('/app/api/account/profile', { values: VALUES }, cookie)).statusCode).toBe(403);
     await post('/app/api/account/consents', { purpose: 'profile_code', granted: true }, cookie);
     const saved = (await post('/app/api/account/profile', { values: VALUES }, cookie)).json();
-    expect(saved.profile).toMatchObject({ code: '2ACB', codeVersion: 1, updatedAt: NOW });
-    expect(saved.profile.positions).toHaveLength(4);
-    expect((await get('/app/api/account/profile', cookie)).json().profile.code).toBe('2ACB');
+    expect(saved.profile).toMatchObject({ code: 'FQXXNX', codeVersion: 2, updatedAt: NOW, name: 'چابک و کیفیت‌پسند' });
+    expect(saved.profile.positions).toHaveLength(6);
+    expect((await get('/app/api/account/profile', cookie)).json().profile.code).toBe('FQXXNX');
     // Without sync consent the preferences themselves are not on the server; only the code is.
     const exported = (await post('/app/api/account/export', {}, cookie)).json();
     expect(exported.preferences).toEqual({ version: 0, values: {} });
-    expect(exported.profile).toMatchObject({ code: '2ACB' });
+    expect(exported.profile).toMatchObject({ code: 'FQXXNX' });
     expect(JSON.stringify(exported)).not.toContain('250000');
     void store; await app.close();
   });
@@ -77,7 +107,7 @@ describe('profile code routes', () => {
     await post('/app/api/account/consents', { purpose: 'sync_preferences', granted: true }, cookie);
     await post('/app/api/account/consents', { purpose: 'profile_code', granted: true }, cookie);
     await post('/app/api/account/preferences', { expectedVersion: 0, values: { transitPriority: 'walk', shopPriority: 'price' } }, cookie);
-    expect((await get('/app/api/account/profile', cookie)).json().profile.code).toBe('0BXA');
+    expect((await get('/app/api/account/profile', cookie)).json().profile.code).toBe('REXDXX');
     await app.close();
   });
   it('one account never sees another account\'s code', async () => {
