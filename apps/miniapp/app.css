@@ -1941,3 +1941,6 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 .care__more { display: grid; gap: 10px; padding: 0 12px 12px 12px; }
 .care__steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; font-size: 13px; line-height: 1.8; }
 .care__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.set-live-test { display: grid; gap: 6px; justify-items: start; margin-top: -4px; }
+.set-live-test .fd-note { margin: 0; }

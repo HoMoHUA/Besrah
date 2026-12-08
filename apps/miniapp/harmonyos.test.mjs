@@ -104,8 +104,7 @@ test('settings: the live-notification test card appears only inside the Android 
   assert.match(status.textContent, /اعلان آزمایشی بفرستید/);
   await button(card, 'ارسال اعلان آزمایشی').dispatch('click');
   assert.match(status.textContent, /فرستاده شد/);
-  await button(card, 'تنظیمات اعلان').dispatch('click');
-  assert.deepEqual(calls, ['test', 'settings']);
+  assert.deepEqual(calls, ['test']);
   bridge.testLiveNotification = () => { throw new Error('denied'); };
   await button(card, 'ارسال اعلان آزمایشی').dispatch('click');
   assert.match(status.textContent, /فرستاده نشد/);

@@ -16,14 +16,11 @@ export function liveNotificationCard(bridge = globalThis.window?.BesrahNative) {
   if (!bridge || typeof bridge.testLiveNotification !== 'function') return null;
   const status = h('p', { class: 'fd-note', role: 'status' });
   const live = () => { try { return bridge.liveNotifications?.() === true; } catch { return false; } };
-  const draw = msg => { status.textContent = msg ?? (live() ? 'اعلان زنده (کپسول) برای بِسراه روشن است.' : 'هنوز معلوم نیست گوشی کپسول را برای بِسراه نشان می‌دهد؛ یک اعلان آزمایشی بفرستید.'); };
+  const draw = msg => { status.textContent = msg ?? (live() ? 'اعلان زنده (کپسول) برای بِسراه روشن است.' : 'کپسول نوار وضعیت تا حالا روی HarmonyOS 4 دیده نشده است؛ اعلان معمولی کار می‌کند. برای امتحان یک اعلان آزمایشی بفرستید.'); };
   draw();
-  return h('section', { class: 'cm-card about-card', 'aria-labelledby': 'live-title' },
-    h('h2', { id: 'live-title', class: 'about-card__title', text: 'اعلان زنده (سفر در جریان)' }),
-    h('p', { class: 'fd-note', text: 'یک اعلان آزمایشی دودقیقه‌ای با زمان‌شمار می‌فرستد تا بِسراه در تنظیمات اعلان و «Live view» گوشی دیده شود و بتوانید آن را روشن کنید.' }),
-    h('div', { class: 'fd-actions' },
-      h('button', { type: 'button', class: 'cm-btn', onClick: () => { let ok = false; try { ok = bridge.testLiveNotification() === true; } catch { ok = false; } draw(ok ? 'اعلان آزمایشی فرستاده شد؛ نوار وضعیت و پنل اعلان را نگاه کنید.' : 'اعلان فرستاده نشد؛ اجازهٔ اعلان را بدهید و دوباره امتحان کنید.'); } }, 'ارسال اعلان آزمایشی'),
-      h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { try { bridge.openNotificationSettings?.(); } catch { /* not available */ } } }, 'تنظیمات اعلان')),
+  // One small button under the «سفر در جریان» switch: the capsule did not show on HarmonyOS 4 so far, so it is a test, not a card.
+  return h('div', { class: 'set-live-test' },
+    h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => { let ok = false; try { ok = bridge.testLiveNotification() === true; } catch { ok = false; } draw(ok ? 'اعلان آزمایشی فرستاده شد؛ نوار وضعیت و پنل اعلان را نگاه کنید.' : 'اعلان فرستاده نشد؛ اجازهٔ اعلان را بدهید و دوباره امتحان کنید.'); } }, 'ارسال اعلان آزمایشی'),
     status);
 }
 
@@ -102,9 +99,9 @@ export function createSettingsView({ store, actions }) {
       choices('rideBoost', 'پیشنهاد قیمت', 'اسلایدر «پیشنهاد قیمت» از کجا شروع شود.', [[0, 'قیمت پایه'], [1, 'یک پله بالاتر (راننده زودتر)']]),
       toggle('keepAwake', 'روشن ماندن صفحه در مسیریابی', 'وقتی «شروع مسیر» را می‌زنید، صفحه خاموش نمی‌شود؛ با پایان مسیر به حالت عادی برمی‌گردد.')),
     card('notify-title', 'اعلان‌ها',
-      bridge ? toggle('liveTrip', 'اعلان «سفر در جریان»', 'زمان‌شمار رفتن و رسیدن در نوار اعلان و کپسول نوار وضعیت (HarmonyOS 4).') : h('p', { class: 'fd-note', text: 'اعلان «سفر در جریان» و کپسول نوار وضعیت فقط در اپ اندروید بسراه است.' }),
+      bridge ? toggle('liveTrip', 'اعلان «سفر در جریان»', 'زمان‌شمار رفتن و رسیدن در نوار اعلان گوشی.') : h('p', { class: 'fd-note', text: 'اعلان «سفر در جریان» فقط در اپ اندروید بسراه است.' }),
+      bridge ? liveNotificationCard(bridge) : null,
       h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => actions.go?.('profile') }, 'یادآوری مترو در پروفایل'))),
-    liveNotificationCard() ?? null,
     card('acc-title', 'حساب‌های متصل', h('p', { class: 'fd-note', text: 'نشست هر حساب فقط روی همین گوشی نگه داشته می‌شود؛ «جدا کردن» آن را از این گوشی پاک می‌کند.' }), accounts),
     card('feedback-title', 'بازخورد لمس', sound, haptic,
       bridge ? null : h('p', { class: 'fd-note', text: 'لرزش در مرورگر آیفون پشتیبانی نمی‌شود؛ در اپ اندروید و Chrome کار می‌کند.' })),
