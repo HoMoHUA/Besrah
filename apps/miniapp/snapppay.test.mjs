@@ -360,3 +360,35 @@ test('the Tapsi cars card states the count and the nearest distance', async t =>
   assert.match(txt, /تپسی/); assert.match(txt, /۳ ماشین/); assert.match(txt, /۱۲۰ متر/);
   assert.match(flat(tapsiNearbyBlock({ count: 0, nearestM: null, cars: [] })), /دیده نمی‌شود/);
 });
+
+test('بسپی: in-store shops only in the person\'s city, two-row shop strip, buyable products first', async t => {
+  installFoodDom(t);
+  globalThis.navigator.geolocation = { getCurrentPosition: ok => ok({ coords: { latitude: 36.2975, longitude: 59.6059 } }) };
+  const asked = [];
+  const sp = {
+    linked: () => true, account: async () => ({ balanceToman: 1e9 }), suggest: async () => ({ words: [] }),
+    search: async () => ({ hasNext: false, sessionId: 's', corrected: null, filters: null,
+      products: [{ name: 'بی‌نشانی', priceToman: 1000, merchant: 'ناشناس', link: null }, { name: 'بانشانی', priceToman: 2000, merchant: 'x', link: 'https://re.searchwise.ir/?puc=p' }],
+      stores: [
+        { name: 'آنلاین‌فقط', venture: 'a', inStore: false, link: 'https://re.searchwise.ir/?puc=a', channels: ['آنلاین'] },
+        { name: 'حضوری‌مشهد', venture: 'm', inStore: true, link: null, channels: ['حضوری'] },
+        { name: 'حضوری‌تهران', venture: 't', inStore: true, link: null, channels: ['حضوری'] },
+        { name: 'هردو‌تهران', venture: 'b', inStore: true, link: 'https://re.searchwise.ir/?puc=b', channels: ['آنلاین', 'حضوری'] }] }),
+    nearestBranch: async venture => { asked.push(venture); return venture === 'm' ? { distanceM: 2400 } : { distanceM: 900000 }; },
+  };
+  const store = createStore({ storage: new Map() });
+  const view = createShopView({ api: {}, store, state: {}, snappPay: sp, actions: { go() {}, back() {} } });
+  view.onShow(); await flushView();
+  const input = findAll(view.el, n => n.tagName === 'input' && n.getAttribute?.('aria-label') === 'جست وجوی کالا')[0];
+  input.value = 'اسپیکر'; input.dispatch('input');
+  await new Promise(r => setTimeout(r, 650)); for (let i = 0; i < 6; i++) await flushView();
+  const strip = text(findAll(view.el, n => (n.className ?? '').includes('spay-stores__row'))[0]);
+  assert.match(strip, /آنلاین‌فقط/);
+  assert.match(strip, /حضوری‌مشهد · حضوری، ۲٫۴ کیلومتر|حضوری‌مشهد.*حضوری/);
+  assert.doesNotMatch(strip, /حضوری‌تهران/);
+  assert.match(strip, /هردو‌تهران/);
+  assert.doesNotMatch(strip, /هردو‌تهران · حضوری/);
+  assert.deepEqual(asked.sort(), ['b', 'm', 't']);
+  const all = text(view.el);
+  assert.ok(all.indexOf('بانشانی') < all.indexOf('بی‌نشانی'), 'buyable product first');
+});
