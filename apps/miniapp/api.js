@@ -45,11 +45,13 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       throw new ApiError('network');
     } finally { guard.dispose(); }
   }
-  async function get(path, signal) {
+  // `credentials: 'omit'` also ignores Set-Cookie, so the account session could never stick. Only the account endpoints
+  // (same origin, HttpOnly cookie) use 'same-origin'; everything else stays cookie-free.
+  async function get(path, signal, credentials = 'omit') {
     const guard = linkedTimeout(signal, timeoutMs, timers);
     let response;
     try {
-      response = await fetchImpl(path, { signal: guard.signal, cache: 'no-store', credentials: 'omit' });
+      response = await fetchImpl(path, { signal: guard.signal, cache: 'no-store', credentials });
     } catch (error) {
       if (guard.timedOut()) throw new ApiError('timeout');
       if (signal?.aborted || error?.name === 'AbortError') throw new ApiError('aborted');
@@ -59,11 +61,11 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
     if (!response.ok) { const failure = new ApiError('server'); failure.status = response.status; throw failure; }
     try { return await response.json(); } catch { throw new ApiError('server'); }
   }
-  async function post(path, payload, signal) {
+  async function post(path, payload, signal, credentials = 'omit') {
     const guard = linkedTimeout(signal, timeoutMs, timers);
     let response;
     try {
-      response = await fetchImpl(path, { method: 'POST', signal: guard.signal, cache: 'no-store', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      response = await fetchImpl(path, { method: 'POST', signal: guard.signal, cache: 'no-store', credentials, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     } catch (error) {
       if (guard.timedOut()) throw new ApiError('timeout');
       if (signal?.aborted || error?.name === 'AbortError') throw new ApiError('aborted');
@@ -75,6 +77,9 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       try {
         const body = await response.json();
         if (typeof body?.error === 'string') failure.reason = body.error;
+        // Account forms: which field was refused, and why a password was refused.
+        if (typeof body?.field === 'string') failure.field = body.field.slice(0, 24);
+        if (typeof body?.reason === 'string') failure.detail = body.reason.slice(0, 24);
         if (Number.isInteger(body?.version)) failure.version = body.version;
         // Provider wording and waits (Snapp Pay's own Persian message, seconds to wait, attempts left) when the server passes them on.
         if (typeof body?.message === 'string') failure.providerMessage = body.message.slice(0, 200);
@@ -89,25 +94,43 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
     // Door-to-door planning and place search are POST so coordinates and text never appear in a URL or an access log.
     // Accounts are optional: every call can fail and the app keeps working as a guest.
     async accountSession(signal) {
-      const data = await get('api/account/session', signal);
+      const data = await get('api/account/session', signal, 'same-origin');
       if (typeof data?.authenticated !== 'boolean') throw new ApiError('server');
       return data;
     },
     async accountTelegram(initData, signal) {
-      const data = await post('api/account/telegram', { initData }, signal);
+      const data = await post('api/account/telegram', { initData }, signal, 'same-origin');
       if (data?.authenticated !== true) throw new ApiError('server');
       return data;
     },
-    async accountLogout(signal) { return post('api/account/logout', {}, signal); },
-    async accountConsent(purpose, granted, signal) { return post('api/account/consents', { purpose, granted }, signal); },
+    // Mobile number + password (owner 2026-12-08). `check` says whether the number has an account; then login or register.
+    async accountPhoneCheck(phone, signal) {
+      const data = await post('api/account/phone/check', { phone }, signal, 'same-origin');
+      if (typeof data?.phone !== 'string' || typeof data?.exists !== 'boolean') throw new ApiError('server');
+      return data;
+    },
+    async accountPhoneLogin(phone, password, signal) {
+      const data = await post('api/account/phone/login', { phone, password }, signal, 'same-origin');
+      if (data?.authenticated !== true) throw new ApiError('server');
+      return data;
+    },
+    async accountPhoneRegister({ phone, password, firstName, lastName }, signal) {
+      const data = await post('api/account/phone/register', { phone, password, firstName, lastName }, signal, 'same-origin');
+      if (data?.authenticated !== true) throw new ApiError('server');
+      return data;
+    },
+    async accountChangePassword(current, next, signal) { return post('api/account/password', { current, next }, signal, 'same-origin'); },
+    async accountSetName(firstName, lastName, signal) { return post('api/account/person', { firstName, lastName }, signal, 'same-origin'); },
+    async accountLogout(signal) { return post('api/account/logout', {}, signal, 'same-origin'); },
+    async accountConsent(purpose, granted, signal) { return post('api/account/consents', { purpose, granted }, signal, 'same-origin'); },
     async accountPreferences(signal) {
-      const data = await get('api/account/preferences', signal);
+      const data = await get('api/account/preferences', signal, 'same-origin');
       if (!Number.isInteger(data?.version) || typeof data?.values !== 'object') throw new ApiError('server');
       return data;
     },
-    async accountSavePreferences(expectedVersion, values, signal) { return post('api/account/preferences', { expectedVersion, values }, signal); },
-    async accountExport(signal) { return post('api/account/export', {}, signal); },
-    async accountDelete(signal) { return post('api/account/delete', { confirm: 'DELETE' }, signal); },
+    async accountSavePreferences(expectedVersion, values, signal) { return post('api/account/preferences', { expectedVersion, values }, signal, 'same-origin'); },
+    async accountExport(signal) { return post('api/account/export', {}, signal, 'same-origin'); },
+    async accountDelete(signal) { return post('api/account/delete', { confirm: 'DELETE' }, signal, 'same-origin'); },
     // Profile code (D17): `describe` stores nothing; the account copy needs the separate `profile_code` consent.
     async profileDescribe(values, signal) {
       const data = await post('api/profile/describe', { values }, signal);
@@ -120,8 +143,8 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (!Array.isArray(data?.questions) || !data.questions.every(q => typeof q?.id === 'string' && Array.isArray(q.options))) throw new ApiError('server');
       return data;
     },
-    async accountProfile(signal) { return get('api/account/profile', signal); },
-    async accountSaveProfile(values, signal) { return post('api/account/profile', { values }, signal); },
+    async accountProfile(signal) { return get('api/account/profile', signal, 'same-origin'); },
+    async accountSaveProfile(values, signal) { return post('api/account/profile', { values }, signal, 'same-origin'); },
     async homeSuggestions(point, signal, preferredVerticals = [], intent = 'now') {
       const payload = { ...(point ? { lat: point.lat, lon: point.lon } : {}), ...(preferredVerticals.length ? { preferredVerticals } : {}), ...(intent !== 'now' ? { intent } : {}) };
       const data = await post('api/recommendations/home', payload, signal);

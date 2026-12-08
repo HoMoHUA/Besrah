@@ -9,6 +9,7 @@ import { createSnappLinkCard } from '../ui/snapp-link.js';
 import { createTapsiLinkCard } from '../ui/tapsi-ride.js';
 import { createSnappPayLinkCard } from '../ui/snapppay-link.js';
 import { createProfileWizard, axisRow } from '../ui/profile-wizard.js';
+import { createPhoneLogin, showPhone } from '../ui/phone-login.js';
 
 // The type card opens a step-by-step wizard (ui/profile-wizard.js); the older page of chips is gone (owner 2026-12-08).
 const setVar = (node, name, value) => { try { node?.style?.setProperty?.(name, String(value)); } catch { /* test DOM */ } };
@@ -23,6 +24,19 @@ export function createProfileView(ctx) {
   const snappCard = typeof api?.snappOtp === 'function' && typeof store?.snappLink === 'function' ? createSnappLinkCard({ api, store, insights: ctx.snappInsights }) : null;
   const tapsiCard = typeof api?.tapsiOtp === 'function' && typeof store?.tapsiLink === 'function' ? createTapsiLinkCard({ api, store }) : null;
   const snappPayCard = typeof api?.snappPayLogin === 'function' && typeof store?.snappPayLink === 'function' ? createSnappPayLinkCard({ api, store }) : null;
+  // Mobile number + password: the card is built once (never rebuilt by draw, so a half-typed password survives redraws).
+  async function phoneSignedIn() {
+    S.message = '';
+    try {
+      // Confirm the session really stuck (some in-app browsers drop cookies) before saying «signed in».
+      S.session = await api.accountSession();
+      if (!S.session.authenticated) { S.message = 'ورود انجام شد ولی مرورگر کوکی را نگه نمی‌دارد؛ حساب در این دستگاه کار نمی‌کند.'; S.phase = 'guest'; draw(); return; }
+      S.phase = 'user'; S.confirmDelete = false;
+      if (synced()) await pullPrefs();
+    } catch { S.message = 'ورود انجام شد ولی وضعیت حساب خوانده نشد؛ صفحه را دوباره باز کنید.'; }
+    draw(); await refreshCode(); draw();
+  }
+  const phoneCard = typeof api?.accountPhoneCheck === 'function' ? createPhoneLogin({ api, onSignedIn: phoneSignedIn }) : null;
   const body = h('div', { class: 'pf-body' });
   const tgInitData = () => { try { return globalThis.window?.Telegram?.WebApp?.initData || ''; } catch { return ''; } };
   const synced = () => S.session?.authenticated && S.session.consents?.sync_preferences?.status === 'granted';
@@ -125,7 +139,7 @@ export function createProfileView(ctx) {
     catch (error) { S.message = error?.kind === 'rate_limited' ? 'تلاش های زیاد؛ چند لحظه بعد دوباره امتحان کنید.' : 'ورود انجام نشد. برنامه را از داخل تلگرام دوباره باز کنید.'; }
     S.busy = false; draw();
   }
-  async function logout() { S.busy = true; draw(); try { await api.accountLogout(); } catch { /* cookie expires anyway */ } S.session = null; S.phase = 'guest'; S.busy = false; S.exportText = ''; draw(); refresh(); }
+  async function logout() { S.busy = true; draw(); try { await api.accountLogout(); } catch { /* cookie expires anyway */ } S.session = null; S.phase = 'guest'; S.busy = false; S.exportText = ''; phoneCard?.reset(); draw(); refresh(); }
   async function toggleSync() {
     if (!S.session?.authenticated || S.busy) return;
     const grant = !synced(); S.busy = true; draw();
@@ -155,16 +169,20 @@ export function createProfileView(ctx) {
 
   function accountCard() {
     if (S.phase === 'loading') return card('pf-acc', 'حساب', h('div', { class: 'cm-skel fd-skeleton__card' }));
-    if (S.phase === 'user') return card('pf-acc', 'حساب بسراه',
-      h('p', { class: 'pf-state', text: 'وارد شده اید (تلگرام).' }),
-      note('شناسه تلگرام فقط برای پیدا کردن حساب شما در سرور نگه داشته می شود؛ نام، شماره و موقعیت ذخیره نمی شود.'),
-      h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], disabled: S.busy ? 'true' : null, onClick: logout }, 'خروج')));
-    if (S.phase === 'unavailable') return card('pf-acc', 'حساب', h('p', { class: 'pf-state', text: 'ورود فعلاً در دسترس نیست.' }), note('همهٔ سرویس ها بدون حساب کار می کنند و تنظیمات شما روی همین دستگاه می ماند.'));
+    if (S.phase === 'user') {
+      const person = S.session?.person, methods = S.session?.methods ?? [];
+      const how = methods.includes('phone') ? 'شمارهٔ موبایل' : methods.includes('telegram') ? 'تلگرام' : '';
+      return card('pf-acc', 'حساب بسراه',
+        h('p', { class: 'pf-state', text: person?.firstName ? `وارد شده اید: ${person.firstName} ${person.lastName}` : `وارد شده اید${how ? ` (${how})` : ''}.` }),
+        person?.phone ? h('p', { class: 'pf-phone__who' }, icon('person_crop_circle_fill'), h('span', { dir: 'ltr', text: showPhone(person.phone) })) : null,
+        person?.phone && person.phoneVerified === false ? note('این شماره هنوز با پیامک تأیید نشده است؛ تأیید بعد از راه‌اندازی درگاه پیامک اضافه می‌شود.') : null,
+        h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], disabled: S.busy ? 'true' : null, onClick: logout }, 'خروج')));
+    }
+    if (S.phase === 'unavailable') return card('pf-acc', 'حساب', h('p', { class: 'pf-state', text: 'ورود فعلاً در دسترس نیست.' }));
+    // A guest: the sign-in / sign-up card (phoneCard) sits right under this one; inside Telegram its button is here too.
     const inTelegram = Boolean(tgInitData());
-    return card('pf-acc', 'حساب', h('p', { class: 'pf-state', text: 'مهمان هستید؛ همهٔ سرویس ها بدون حساب کار می کنند.' }),
-      inTelegram ? h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: 'cm-btn', disabled: S.busy ? 'true' : null, onClick: login }, S.busy ? 'در حال ورود…' : 'ورود با تلگرام'))
-        : note('ورود با تلگرام فقط داخل برنامهٔ تلگرام ممکن است. برای باز کردن آن از ربات @Besrahbot استفاده کنید.'),
-      note('با ورود می توانید ترجیحات را بین دستگاه ها همگام کنید. روش های دیگر ورود (شماره موبایل، ایمیل، بله) هنوز ساخته نشده اند و زمانی برایشان اعلام نشده است.'));
+    return card('pf-acc', 'حساب', h('p', { class: 'pf-state', text: 'مهمان هستید.' }),
+      inTelegram ? h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: 'cm-btn', disabled: S.busy ? 'true' : null, onClick: login }, S.busy ? 'در حال ورود…' : 'ورود با تلگرام')) : null);
   }
 
   // The type card. Nothing answered yet: an invitation that opens the wizard. Otherwise the two-word name, the six-letter
@@ -266,11 +284,13 @@ export function createProfileView(ctx) {
 
   // The Snapp and Snapp Pay cards are never taken out of the page: removing a card, even to put it straight back, takes the
   // focus from its code field and closes the phone keyboard. Only the parts around them are rebuilt.
-  const top = h('div', { class: 'pf-slot' }), rest = h('div', { class: 'pf-slot' });
-  body.append(...[top, snappCard?.el, tapsiCard?.el, snappPayCard?.el, rest].filter(Boolean));
+  const top = h('div', { class: 'pf-slot' }), typeSlot = h('div', { class: 'pf-slot' }), rest = h('div', { class: 'pf-slot' });
+  body.append(...[top, phoneCard?.el, typeSlot, snappCard?.el, tapsiCard?.el, snappPayCard?.el, rest].filter(Boolean));
   function draw() {
-    // The type card sits right under the account: it is the door to the wizard.
-    top.replaceChildren(...[S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard(), codeCard()].filter(Boolean));
+    top.replaceChildren(...[S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard()].filter(Boolean));
+    // The sign-in card shows only to a guest; the type card follows it and is the door to the wizard.
+    if (phoneCard) { if (S.phase === 'guest') phoneCard.el.removeAttribute('hidden'); else phoneCard.el.setAttribute('hidden', ''); }
+    typeSlot.replaceChildren(...[codeCard()].filter(Boolean));
     rest.replaceChildren(...[placesCard(), reminderCard(), savedCard(), privacyCard()].filter(Boolean));
   }
   el.append(h('header', { class: 'view__head' }, h('p', { class: 'eyebrow', text: 'PROFILE' }), h('h1', { class: 'view__title', text: 'پروفایل' }), h('p', { class: 'view__sub', text: 'ترجیحات و حساب شما؛ همه چیز اختیاری است.' })), body);

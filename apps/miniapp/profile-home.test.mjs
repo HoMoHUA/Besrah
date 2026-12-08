@@ -35,10 +35,10 @@ function profile(t, { session, tg = '', api = {} } = {}) {
   return { view, store, calls };
 }
 
-test('a guest outside Telegram sees no fake login button and a truthful list of what is not built', async t => {
+test('a guest outside Telegram sees no fake Telegram button; the phone sign-in card is the way in', async t => {
   const { view } = profile(t, { session: { authenticated: false, available: true, loginMethods: { telegram: true } } });
   view.onShow(); await flushView();
-  assert.match(text(view), /مهمان هستید/); assert.match(text(view), /فقط داخل برنامهٔ تلگرام ممکن است/); assert.match(text(view), /هنوز ساخته نشده اند/);
+  assert.match(text(view), /مهمان هستید/); assert.doesNotMatch(text(view), /ورود با تلگرام/);
   assert.equal(findAll(view.el, n => n.tagName === 'button' && n.textContent === 'ورود با تلگرام').length, 0);
 });
 
@@ -47,7 +47,7 @@ test('inside Telegram the login button sends only initData, then shows the accou
   view.onShow(); await flushView();
   await click(button(view.el, 'ورود با تلگرام')); await flushView();
   assert.deepEqual(calls[0], ['login', 'auth_date=1&signature=x']);
-  assert.match(text(view), /وارد شده اید/); assert.match(text(view), /نام، شماره و موقعیت ذخیره نمی شود/);
+  assert.match(text(view), /وارد شده اید/); assert.doesNotMatch(text(view), /نام، شماره/);
 });
 
 test('accounts unavailable: the page says so and everything else still works', async t => {
