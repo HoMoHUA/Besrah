@@ -157,6 +157,13 @@ export function createSnappPay({ api, store, fetchImpl = globalThis.fetch?.bind(
     return parseAccount(r);
   }
   const who = async signal => { if (!ids) await account(signal); return ids ? { user_id: ids.user, ...(ids.universal ? { universal_id: ids.universal } : {}) } : {}; };
+  /** The branch of one shop (by its venture name) nearest to `at`, or null when it has none. */
+  async function nearestOf(venture, at, signal) {
+    if (!venture || !at) return null;
+    const d = await call('GET', `/vitrine/api/v1/ventures/detail?name=${encodeURIComponent(venture)}`, null, signal);
+    const n = d?.id ? await call('GET', `/vitrine/api/v1/venture-branches/nearest?ventureId=${encodeURIComponent(d.id)}&latitude=${at.lat}&longitude=${at.lon}`, null, signal) : null;
+    return parseBranch(n);
+  }
   return {
     linked: () => Boolean(store.snappPaySession()),
     account,
@@ -213,6 +220,7 @@ export function createSnappPay({ api, store, fetchImpl = globalThis.fetch?.bind(
       return { words: (r?.suggested_keywords ?? []).map(w => str(w, 60)).filter(Boolean).slice(0, 6),
         products: (r?.suggested_products ?? []).map(productOf).filter(Boolean).slice(0, 4), shops: (r?.suggested_merchants ?? []).map(storeOf).filter(Boolean).slice(0, 4) };
     },
+    nearestBranch: (venture, at, signal) => nearestOf(venture, at, signal),
     /** In-store shops for a query; each with its nearest branch to `at` when a point is given (at most 6 shops). */
     async instore(query, at, signal) {
       const r = await call('POST', '/api/credit/api/v1/web/wallet/credit/homepage/content/search/instore', { query: String(query).slice(0, 80), page_number: 1, session_id: null, auto_correction: true }, signal);
@@ -221,11 +229,7 @@ export function createSnappPay({ api, store, fetchImpl = globalThis.fetch?.bind(
       const out = [];
       for (let i = 0; i < shops.length; i += 3) {
         out.push(...await Promise.all(shops.slice(i, i + 3).map(async s => {
-          try {
-            const d = await call('GET', `/vitrine/api/v1/ventures/detail?name=${encodeURIComponent(s.venture)}`, null, signal);
-            const n = d?.id ? await call('GET', `/vitrine/api/v1/venture-branches/nearest?ventureId=${encodeURIComponent(d.id)}&latitude=${at.lat}&longitude=${at.lon}`, null, signal) : null;
-            return { ...s, nearest: parseBranch(n) };
-          } catch (e) { if (e?.kind === 'unauthenticated' || e?.kind === 'aborted') throw e; return { ...s, nearest: null }; }
+          try { return { ...s, nearest: await nearestOf(s.venture, at, signal) }; } catch (e) { if (e?.kind === 'unauthenticated' || e?.kind === 'aborted') throw e; return { ...s, nearest: null }; }
         })));
       }
       return out.sort((a, b) => (a.nearest?.distanceM ?? 1e9) - (b.nearest?.distanceM ?? 1e9));

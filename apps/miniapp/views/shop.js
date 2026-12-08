@@ -6,7 +6,7 @@ import { placeRow } from '../ui/places.js';
 import { fa } from '../format.js';
 import { creditSnapshot } from '../snapppay.js';
 import { createSnappPayBarcode, createSnappPayLinkCard, snappPayAccountBlock, snappPayErrorText } from '../ui/snapppay-link.js';
-import { productCard as spayProductCard, storeChip, branchCard } from '../ui/snapppay-cards.js';
+import { productCard as spayProductCard, storeChip, branchCard, productLink } from '../ui/snapppay-cards.js';
 import { snappSuperResults } from '../ui/snapp-link.js';
 
 const BUDGETS = [null, 500000, 1000000, 2000000, 5000000];
@@ -107,6 +107,7 @@ export function createShopView(ctx) {
       S.spay = { status: 'ok', products: reset ? r.products : S.spay.products.concat(r.products), stores: reset ? r.stores : S.spay.stores, hasNext: r.hasNext, page, sessionId: r.sessionId, corrected: r.corrected, message: '',
         // The offered categories and sellers are kept while one of them is applied, so the person can switch or clear it.
         filters: !reset ? S.spay.filters : (S.pf.category || S.pf.merchant) && S.spay.filters ? S.spay.filters : r.filters };
+      if (reset) checkLocalStores(mine);
     } catch (e) {
       if (mine !== controller || e?.kind === 'aborted') return;
       if (e?.kind === 'unauthenticated') { S.mode = 'catalog'; loadAccount(); }
@@ -114,6 +115,37 @@ export function createShopView(ctx) {
     }
     draw();
   }
+  // «حضوری» means something only in the person's own city: each in-store shop of the answer is asked for its branch nearest
+  // to the person, and only a branch within LOCAL_M counts. Until that answer, and when there is none, an in-store-only shop
+  // is not listed and a shop that also sells online is listed without «حضوری».
+  const LOCAL_M = 30000;
+  const localKey = st => st.venture || st.name;
+  async function checkLocalStores(mine) {
+    const shops = S.spay.stores.filter(st => st.inStore).slice(0, 8);
+    if (!shops.length || typeof snappPay?.nearestBranch !== 'function') return;
+    const at = await where();
+    if (mine !== controller) return;
+    const local = new Map();
+    await Promise.all(shops.map(async st => {
+      try { const b = await snappPay.nearestBranch(st.venture, at, mine.signal); local.set(localKey(st), Number.isFinite(b?.distanceM) && b.distanceM <= LOCAL_M ? b.distanceM : null); }
+      catch { local.set(localKey(st), null); }
+    }));
+    if (mine !== controller) return;
+    S.spay = { ...S.spay, local };
+    draw();
+  }
+  const onlineToo = st => !st.inStore || (st.channels ?? []).some(c => /آنلاین|online/i.test(c));
+  function shownStores(sp) {
+    return sp.stores.flatMap(st => {
+      if (!st.inStore) return [st];
+      const d = sp.local?.get(localKey(st));
+      if (Number.isFinite(d)) return [{ ...st, localM: d }];
+      return onlineToo(st) && st.link ? [{ ...st, inStore: false }] : [];
+    });
+  }
+  // Products that can be bought (an address of their own or of their seller) come first; the order among each kind stays.
+  const buyableFirst = (list, stores) => [...list.filter(p => productLink(p, stores)), ...list.filter(p => !productLink(p, stores))];
+
   // In-store shops near the person: the position is read only when they tap «فروشگاه‌های حضوری نزدیک من» (D1).
   async function locateAndRunNear() {
     if (!globalThis.navigator?.geolocation) { S.near = { ...S.near, status: 'error', message: 'این دستگاه موقعیت را نمی‌دهد.' }; draw(); return; }
@@ -294,8 +326,8 @@ export function createShopView(ctx) {
     return h('div', { class: 'fd-results' },
       optionChips(),
       sp.corrected ? h('p', { class: 'fd-note', text: `نتیجه برای «${sp.corrected}»` }) : null,
-      sp.stores.length ? h('div', { class: 'spay-stores' }, h('h3', { class: 'spay-subhead', text: 'فروشگاه‌ها' }), h('div', { class: 'fd-scroll' }, sp.stores.slice(0, 12).map(st => storeChip(st, { openLink })))) : null,
-      ...sp.products.map(pr => spayProductCard(pr, { openLink, stores: sp.stores, account: S.acct.status === 'ok' ? S.acct.data : null, onSeller: name => { input.value = name; S.q = name; S.words = []; drawWords(); resetPf(); runCurrent(true); } })),
+      (() => { const list = shownStores(sp).slice(0, 12); return list.length ? h('div', { class: 'spay-stores' }, h('h3', { class: 'spay-subhead', text: 'فروشگاه‌ها' }), h('div', { class: 'spay-stores__row', role: 'list' }, list.map(st => storeChip(st, { openLink })))) : null; })(),
+      ...buyableFirst(sp.products, sp.stores).map(pr => spayProductCard(pr, { openLink, stores: sp.stores, account: S.acct.status === 'ok' ? S.acct.data : null, onSeller: name => { input.value = name; S.q = name; S.words = []; drawWords(); resetPf(); runCurrent(true); } })),
       sp.hasNext ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: sp.status === 'more' ? 'true' : null, onClick: () => runSnappPay(false) }, sp.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
       h('p', { class: 'fd-note', text: 'قیمت‌ها از اسنپ‌پی، همین لحظه. خرید در سایت خود فروشگاه انجام می‌شود و قسط اول خرید آنلاین در درگاه همان فروشگاه پرداخت می‌شود.' }));
   }

@@ -38,7 +38,7 @@ export function productCard(p, { openLink, account = null, stores = [], onSeller
 }
 
 export function storeChip(s, { openLink }) {
-  const label = [s.name, s.cashback ? `${fa(s.cashback)}٪ بازگشت وجه` : null, s.inStore ? 'حضوری' : null].filter(Boolean).join(' · ');
+  const label = [s.name, s.cashback ? `${fa(s.cashback)}٪` : null, s.inStore ? (Number.isFinite(s.localM) ? `حضوری، ${distanceText(s.localM)}` : 'حضوری') : null].filter(Boolean).join(' · ');
   return s.link ? h('button', { type: 'button', class: ['cm-chip', 'fd-chip', 'spay-chip'], onClick: () => openLink(s.link) }, logo(s.logo, 20), label) : h('span', { class: ['cm-chip', 'fd-chip', 'spay-chip'] }, logo(s.logo, 20), label);
 }
 
