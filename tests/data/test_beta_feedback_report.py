@@ -517,7 +517,8 @@ const fs = require('node:fs'), path = require('node:path');
 const root = process.argv[1], out = process.argv[2];
 const ts = require(path.join(root, 'packages/core/node_modules/typescript'));
 fs.writeFileSync(path.join(out, 'package.json'), '{"type":"module"}');
-for (const relative of ['time.ts', 'journey-beta/feedback.ts']) {
+// time.ts imports the official calendar; keep the isolated runtime dependency closure intact.
+for (const relative of ['holidays.ts', 'time.ts', 'journey-beta/feedback.ts']) {
   const target = path.join(out, relative.replace(/\.ts$/, '.js'));
   fs.mkdirSync(path.dirname(target), {recursive:true});
   const source = fs.readFileSync(path.join(root, 'packages/core/src', relative), 'utf8');
