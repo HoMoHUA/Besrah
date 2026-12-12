@@ -400,3 +400,71 @@ test('بسپی: in-store shops only in the person\'s city, two-row shop strip, b
   const all = text(view.el);
   assert.ok(all.indexOf('بانشانی') < all.indexOf('بی‌نشانی'), 'buyable product first');
 });
+
+test('device Snapp Pay: login, resend, verify, refresh and barcode stay on the phone via BesrahNative without hitting Besrah server', async t => {
+  installFoodDom(t);
+  const { withDeviceSnappPay, code128Image } = await import('./snapppay-device.js');
+  const calls = [];
+  let serverCalls = 0;
+  const native = {
+    version: () => 11,
+    snappPayRequest(id, key, body, bearer) {
+      const payload = body ? JSON.parse(body) : null;
+      calls.push({ id, key, payload, bearer });
+      queueMicrotask(() => {
+        if (key === 'login') {
+          globalThis.window.__besrahSnappPayDone(id, 200, JSON.stringify({ status: 'sent', loginId: '11111111-2222-4333-8444-555555555555', expiresInS: 120, resendAfterS: 60, masked: '0912***4567' }));
+        } else if (key === 'resend') {
+          globalThis.window.__besrahSnappPayDone(id, 429, JSON.stringify({ error: 'rate_limited', retryAfterS: 45 }));
+        } else if (key === 'verify') {
+          if (payload.code !== '123456') {
+            globalThis.window.__besrahSnappPayDone(id, 422, JSON.stringify({ error: 'wrong_code', message: 'کد نادرست است. ۲ تلاش مانده.', remaining: 2 }));
+            return;
+          }
+          globalThis.window.__besrahSnappPayDone(id, 200, JSON.stringify({ status: 'linked', session: SESSION, phoneHint: '4567' }));
+        } else if (key === 'refresh') {
+          globalThis.window.__besrahSnappPayDone(id, 200, JSON.stringify({ status: 'ok', session: { access: 'B'.repeat(50), refresh: 'Q'.repeat(40), expAt: null } }));
+        } else if (key === 'barcode') {
+          globalThis.window.__besrahSnappPayDone(id, 200, JSON.stringify({ number: '00123456', expiresInMs: 45000 }));
+        }
+      });
+    },
+  };
+  const base = {
+    async snappPayLogin() { serverCalls++; },
+    async snappPayResend() { serverCalls++; },
+    async snappPayVerify() { serverCalls++; },
+    async snappPayRefresh() { serverCalls++; },
+    async snappPayBarcode() { serverCalls++; },
+  };
+  const api = withDeviceSnappPay(base, native);
+  assert.equal(api.deviceSnappPay, true);
+
+  const sent = await api.snappPayLogin('09121234567');
+  assert.equal(sent.masked, '0912***4567');
+  await assert.rejects(api.snappPayResend(sent.loginId), e => e.kind === 'rate_limited' && e.reason === 'rate_limited' && e.retryAfterS === 45);
+  await assert.rejects(api.snappPayVerify(sent.loginId, '000000'), e => e.kind === 'outside_coverage' && e.reason === 'wrong_code' && e.remaining === 2 && /۲ تلاش/.test(e.providerMessage));
+  const linked = await api.snappPayVerify(sent.loginId, '123456');
+  assert.deepEqual(linked.session, SESSION);
+  assert.equal(linked.phoneHint, '4567');
+
+  const refreshed = await api.snappPayRefresh(SESSION.refresh);
+  assert.equal(refreshed.access, 'B'.repeat(50));
+
+  const barcode = await api.snappPayBarcode(refreshed.access);
+  assert.equal(barcode.number, '00123456');
+  assert.equal(barcode.expiresInMs, 45000);
+  assert.match(barcode.image, /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*$/);
+  assert.equal(barcode.image, code128Image('00123456'));
+
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(api.snappPayBarcode(refreshed.access, ac.signal), e => e.kind === 'aborted');
+
+  assert.equal(serverCalls, 0);
+  assert.deepEqual(calls.map(c => c.key), ['login', 'resend', 'verify', 'verify', 'refresh', 'barcode']);
+  assert.equal(calls[5].bearer, refreshed.access);
+
+  const card = createSnappPayLinkCard({ api, store: createStore(memoryStorage()) });
+  assert.match(text(card.el), /شماره و کد مستقیم از گوشی شما به اسنپ‌پی می‌رود/);
+});

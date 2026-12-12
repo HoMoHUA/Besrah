@@ -117,8 +117,9 @@ export function createSnappPayLinkCard({ api, store, onLinked = () => {}, compac
         } else {
           const intro = h('p', { class: 'fd-note', text: compact ? 'با ورود به اسنپ‌پی خودتان، اعتبار و مانده‌ها و فروشگاه‌های حضوری نزدیک را همین‌جا ببینید.'
             : 'با ورود به اسنپ‌پی خودتان، اعتبار باقی‌مانده (چهار قسط، آخر ماه و خدمات اسنپ)، امتیاز و مهلت تسویه را در بسراه می‌بینید و در بسپی کالا و فروشگاه‌های حضوری نزدیک را جست‌وجو می‌کنید. نشست اسنپ‌پی فقط روی همین دستگاه می‌ماند و در سرور ذخیره نمی‌شود.' });
+          const direct = api.deviceSnappPay ? h('p', { class: 'fd-note', text: 'در برنامهٔ بِسراه، شماره و کد مستقیم از گوشی شما به اسنپ‌پی می‌رود و از سرور بسراه نمی‌گذرد.' }) : null;
           body.replaceChildren(...(S.step === 'phone'
-            ? [intro, phone, h('div', { class: 'fd-actions' }, sendBtn)]
+            ? [intro, direct, phone, h('div', { class: 'fd-actions' }, sendBtn)].filter(Boolean)
             : [sentNote, code.el, h('p', { class: 'fd-note otp-hint', text: 'کد شش‌رقمی را بنویسید یا بچسبانید؛ با کامل شدن کد، ورود خودکار انجام می‌شود.' }), h('div', { class: 'fd-actions' }, verifyBtn, resendBtn, otherBtn)]));
         }
       });
