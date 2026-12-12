@@ -75,9 +75,18 @@ describe('GET /app/api/journey', () => {
     }
   });
 
-  it('weekday_baseline shows an explicit estimated-calendar warning; strict refuses to invent a schedule', async () => {
+  it('uses the official calendar for covered working days even in strict mode', async () => {
     const monday = at('2026-10-19', '09:00:00');
     const params = { line: '1', from: H7, to: DA, date: '2026-10-19', time: '09:05' };
+    const result = (await make({ calendarMode: 'strict' }, monday).inject({ method: 'GET', url: q(params) })).json();
+    expect(result.calendar).toMatchObject({ state: 'known', dayType: 'normal', warning: false });
+    expect(result.coverage.issueCodes).not.toContain('holidays_unverified_weekday_baseline');
+    expect(result.options.length).toBeGreaterThan(0);
+  });
+
+  it('weekday_baseline shows an explicit estimated-calendar warning; strict refuses to invent a schedule', async () => {
+    const monday = at('2027-04-05', '09:00:00');
+    const params = { line: '1', from: H7, to: DA, date: '2027-04-05', time: '09:05' };
     const est = (await make({}, monday).inject({ method: 'GET', url: q(params) })).json();
     expect(est.calendar).toMatchObject({ state: 'estimated', dayType: 'normal', warning: true });
     expect(est.calendar.label).toContain('تخمینی');
@@ -90,7 +99,7 @@ describe('GET /app/api/journey', () => {
     expect(strict.options).toEqual([]);
     expect(strict.calendar).toMatchObject({ state: 'unknown', warning: true });
     expect(strict.message).toBeTruthy();
-    const thursday = (await make({}, at('2026-10-22', '09:00:00')).inject({ method: 'GET', url: q({ ...params, date: '2026-10-22' }) })).json();
+    const thursday = (await make({}, at('2027-04-08', '09:00:00')).inject({ method: 'GET', url: q({ ...params, date: '2027-04-08' }) })).json();
     expect(thursday.calendar).toMatchObject({ state: 'estimated', dayType: 'thursday', warning: true });
   });
 
