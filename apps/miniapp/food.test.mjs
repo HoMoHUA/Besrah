@@ -244,3 +244,84 @@ test('Ask distance refinement falls back to ordinary food search after denied lo
   assert.equal(query.has('lat'), false);
   assert.match(text(view), /دسترسی به موقعیت داده نشد/);
 });
+
+
+test('late location success after hide cannot send or retain coordinates, including after re-show', async t => {
+  let finish;
+  const { view, requests } = setup(t, { browser: ok => { finish = ok; } });
+  view.onShow(); await flushView();
+  const pending = button(view.el, 'نزدیک من').dispatch('click');
+  await flushView(); view.onHide(); view.onShow(); await flushView();
+  const before = search(requests).length;
+  finish({ coords: gps }); await pending; await flushView();
+  assert.equal(search(requests).length, before, 'no search after stale GPS callback');
+  await button(view.el, 'پیتزا').dispatch('click'); await flushView();
+  assert.doesNotMatch(search(requests).at(-1).url, /lat=|lon=/, 'stale coordinates were not retained');
+});
+
+test('late location failure after hide cannot trigger a search', async t => {
+  let fail;
+  const { view, requests } = setup(t, { browser: (_ok, reject) => { fail = reject; } });
+  view.onShow(); await flushView();
+  const pending = button(view.el, 'نزدیک من').dispatch('click'); await flushView();
+  view.onHide(); const before = search(requests).length;
+  fail({ code: 1 }); await pending; await flushView();
+  assert.equal(search(requests).length, before);
+});
+
+
+test('selecting a saved place invalidates pending GPS without replacing that place', async t => {
+  let finish;
+  installFoodDom(t, { browser: ok => { finish = ok; } });
+  const requests = [];
+  const api = { foodSearch: async q => { requests.push(q); return reply([]); } };
+  const place = { id: 'home', title: 'خانهٔ من', kind: 'home', lat: 36.2, lon: 59.4 };
+  const store = { places: () => [place], setActivePlace() {} };
+  const view = createFoodView({ api, store, actions: { go() {} } });
+  view.onShow(); await flushView();
+  const pending = button(view.el, 'نزدیک من').dispatch('click'); await flushView();
+  await button(view.el, 'خانهٔ من').dispatch('click'); await flushView();
+  const before = requests.length;
+  finish({ coords: gps }); await pending; await flushView();
+  assert.equal(requests.length, before);
+  assert.equal(requests.at(-1).lat, 36.2); assert.equal(requests.at(-1).lon, 59.4);
+  await button(view.el, 'پیتزا').dispatch('click'); await flushView();
+  assert.equal(requests.at(-1).lat, 36.2); assert.equal(requests.at(-1).lon, 59.4);
+});
+
+test('hidden food requests cannot render after abort even if their API ignores abort', async t => {
+  installFoodDom(t);
+  let finish;
+  const api = { foodSearch: () => new Promise(resolve => { finish = resolve; }) };
+  const view = createFoodView({ api, actions: { go() {} } });
+  view.onShow(); view.onHide();
+  finish(reply([vendor('t:late', 'نتیجهٔ قدیمی')])); await flushView();
+  assert.doesNotMatch(text(view), /نتیجهٔ قدیمی/);
+});
+
+
+test('food resumes an aborted search when shown again', async t => {
+  installFoodDom(t);
+  const resolvers = [];
+  const api = { foodSearch: () => new Promise(resolve => resolvers.push(resolve)) };
+  const view = createFoodView({ api, actions: { go() {} } });
+  view.onShow(); view.onHide(); view.onShow();
+  assert.equal(resolvers.length, 2, 'aborted loading must restart');
+  resolvers[1](reply([vendor('t:new', 'نتیجهٔ تازه')])); await flushView();
+  resolvers[0](reply([vendor('t:old', 'نتیجهٔ قدیمی')])); await flushView();
+  assert.match(text(view), /نتیجهٔ تازه/); assert.doesNotMatch(text(view), /نتیجهٔ قدیمی/);
+});
+
+test('a fresh location request after hide wins over an older callback', async t => {
+  const callbacks = [];
+  const { view, requests } = setup(t, { browser: ok => callbacks.push(ok) });
+  view.onShow(); await flushView();
+  const old = button(view.el, 'نزدیک من').dispatch('click'); await flushView();
+  view.onHide(); view.onShow(); await flushView();
+  const current = button(view.el, 'نزدیک من').dispatch('click'); await flushView();
+  callbacks[1]({ coords: { latitude: 36.2, longitude: 59.4 } }); await current; await flushView();
+  const before = search(requests).length;
+  callbacks[0]({ coords: gps }); await old; await flushView();
+  assert.equal(search(requests).length, before);
+  assert.match(search(requests).at(-1).url, /lat=36\.2/);
+});

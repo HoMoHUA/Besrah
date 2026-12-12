@@ -146,3 +146,63 @@ test('Ask price refinement uses the existing catalog search with its query and b
   assert.equal(query.get('maxPrice'), '2000000');
   assert.equal(query.get('sort'), 'price');
 });
+
+
+function onlineFixture(t) {
+  let gpsCalls = 0, branchCalls = 0;
+  installFoodDom(t, { browser: ok => { gpsCalls++; ok({ coords: { latitude: 36.3, longitude: 59.6 } }); } });
+  const calls = [];
+  const snappPay = {
+    linked: () => true, account: async () => ({}),
+    search: async (q, options) => { calls.push({ q, ...options }); return {
+      products: [ { name: 'cheap-unlinked', priceToman: 10, merchant: 'none', payWays: [] },
+        { name: 'expensive-linked', priceToman: 20, link: 'https://example.test/item', payWays: [] } ],
+      stores: [{ name: 'store', venture: 'store', inStore: true }], hasNext: false, filters: null,
+    }; },
+    nearestBranch: async () => { branchCalls++; return { distanceM: 100 }; },
+  };
+  const view = createShopView({ api: {}, snappPay, actions: { go() {} } });
+  return { view, calls, gpsCalls: () => gpsCalls, branchCalls: () => branchCalls };
+}
+
+test('online price refinement never starts GPS or branch lookup', async t => {
+  const f = onlineFixture(t);
+  f.view.onShow({ q: 'هدفون' }); await flushView(); await flushView();
+  assert.equal(f.view.refineAsk('price'), true); await flushView(); await flushView();
+  assert.equal(f.calls.at(-1).sort, 'cheapest');
+  assert.equal(f.gpsCalls(), 0, 'online price search must not prompt for GPS');
+  assert.equal(f.branchCalls(), 0);
+});
+
+test('online cheapest order preserves provider order even when cheaper product lacks a link', async t => {
+  const f = onlineFixture(t);
+  f.view.onShow({ q: 'هدفون' }); await flushView(); await flushView();
+  f.view.refineAsk('price'); await flushView(); await flushView();
+  const names = findAll(f.view.el, n => n.className.split(' ').includes('spay-prod__name')).map(n => n.textContent);
+  assert.deepEqual(names, ['cheap-unlinked', 'expensive-linked']);
+});
+
+
+test('online relevance prioritizes linked products, while cheapest and expensive preserve provider order across pages', async t => {
+  installFoodDom(t, { browser: () => { throw new Error('unexpected GPS'); } });
+  const calls = [];
+  const snappPay = { linked: () => true, account: async () => ({}), search: async (q, opts) => {
+    calls.push(opts);
+    const suffix = String(opts.page);
+    return { products: [{ name: 'unlinked-' + suffix, priceToman: 10, payWays: [] },
+      { name: 'linked-' + suffix, priceToman: 20, link: 'https://example.test/item', payWays: [] }],
+      stores: [], hasNext: opts.page === 1, filters: null };
+  } };
+  const view = createShopView({ api: {}, snappPay, actions: { go() {} } });
+  const names = () => findAll(view.el, n => n.className.split(' ').includes('spay-prod__name')).map(n => n.textContent);
+  view.onShow({ q: 'هدفون' }); await flushView();
+  assert.deepEqual(names(), ['linked-1', 'unlinked-1']);
+  view.refineAsk('price'); await flushView();
+  await button(view.el, 'نمایش بیشتر').dispatch('click'); await flushView();
+  assert.deepEqual(names(), ['unlinked-1', 'linked-1', 'unlinked-2', 'linked-2']);
+  assert.equal(calls.at(-1).sort, 'cheapest'); assert.equal(calls.at(-1).page, 2);
+  await button(view.el, 'گران ترین').dispatch('click'); await flushView();
+  await button(view.el, 'نمایش بیشتر').dispatch('click'); await flushView();
+  assert.deepEqual(names(), ['unlinked-1', 'linked-1', 'unlinked-2', 'linked-2']);
+  assert.equal(calls.at(-1).sort, 'expensive'); assert.equal(calls.at(-1).page, 2);
+});

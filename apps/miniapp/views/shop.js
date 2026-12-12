@@ -126,8 +126,9 @@ export function createShopView(ctx) {
   async function checkLocalStores(mine) {
     const shops = S.spay.stores.filter(st => st.inStore).slice(0, 8);
     if (!shops.length || typeof snappPay?.nearestBranch !== 'function') return;
-    const at = await where();
-    if (mine !== controller) return;
+    // Online search must not prompt for location. Use only a point explicitly chosen in near mode.
+    const at = S.near.at;
+    if (!at || mine !== controller) return;
     const local = new Map();
     await Promise.all(shops.map(async st => {
       try { const b = await snappPay.nearestBranch(st.venture, at, mine.signal); local.set(localKey(st), Number.isFinite(b?.distanceM) && b.distanceM <= LOCAL_M ? b.distanceM : null); }
@@ -330,7 +331,7 @@ export function createShopView(ctx) {
       optionChips(),
       sp.corrected ? h('p', { class: 'fd-note', text: `نتیجه برای «${sp.corrected}»` }) : null,
       (() => { const list = shownStores(sp).slice(0, 12); return list.length ? h('div', { class: 'spay-stores' }, h('h3', { class: 'spay-subhead', text: 'فروشگاه‌ها' }), h('div', { class: 'spay-stores__row', role: 'list' }, list.map(st => storeChip(st, { openLink })))) : null; })(),
-      ...buyableFirst(sp.products, sp.stores).map(pr => spayProductCard(pr, { openLink, stores: sp.stores, account: S.acct.status === 'ok' ? S.acct.data : null, onSeller: name => { input.value = name; S.q = name; S.words = []; drawWords(); resetPf(); runCurrent(true); } })),
+      ...(S.pf.sort === 'relevant' ? buyableFirst(sp.products, sp.stores) : sp.products).map(pr => spayProductCard(pr, { openLink, stores: sp.stores, account: S.acct.status === 'ok' ? S.acct.data : null, onSeller: name => { input.value = name; S.q = name; S.words = []; drawWords(); resetPf(); runCurrent(true); } })),
       sp.hasNext ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: sp.status === 'more' ? 'true' : null, onClick: () => runSnappPay(false) }, sp.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
       h('p', { class: 'fd-note', text: 'قیمت‌ها از اسنپ‌پی، همین لحظه. خرید در سایت خود فروشگاه انجام می‌شود و قسط اول خرید آنلاین در درگاه همان فروشگاه پرداخت می‌شود.' }));
   }

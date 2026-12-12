@@ -47,7 +47,7 @@ function priceLine(item) {
 export function createFoodView(ctx) {
   const { actions, api, store } = ctx;
   const S = { view: 'items', items: [], fromProfile: false, fromVerticalProfile: false, vertical: 'all', decision: null, q: '', source: 'all', budget: null, sort: 'relevance', near: null, nearState: 'idle', status: 'idle', vendors: [], total: 0, notes: [], snapshot: null, offset: 0, detail: null, planOpen: false, planDay: 0, planSlot: 'lunch', planVertical: 'restaurant' };
-  let timer = 0, controller = null;
+  let timer = 0, controller = null, locationGeneration = 0;
   const statusMemo = new Map();
   const el = h('div', { class: 'view view--food', dataset: { view: 'food' } });
   const body = h('div', { class: 'fd-body' });
@@ -108,16 +108,19 @@ export function createFoodView(ctx) {
 
   async function locate() {
     if (S.nearState === 'locating') return;
+    const generation = ++locationGeneration;
     S.nearState = 'locating'; draw();
     try {
       const c = await resolveUserCoords(globalThis.window?.Telegram?.WebApp);
+      if (generation !== locationGeneration) return;
       S.near = { lat: c.latitude, lon: c.longitude }; S.nearState = 'ok'; S.place = null; S.sort = S.sort === 'relevance' && !S.q.trim() ? 'distance' : S.sort;
-    } catch (error) { S.near = null; S.nearState = ['denied', 'timeout'].includes(error?.kind) ? error.kind : 'unavailable'; if (S.nearState === 'denied') S.denials = (S.denials ?? 0) + 1; if (S.sort === 'distance') S.sort = 'relevance'; }
+    } catch (error) { if (generation !== locationGeneration) return; S.near = null; S.nearState = ['denied', 'timeout'].includes(error?.kind) ? error.kind : 'unavailable'; if (S.nearState === 'denied') S.denials = (S.denials ?? 0) + 1; if (S.sort === 'distance') S.sort = 'relevance'; }
     run(true);
   }
 
   // A saved address (خانه، محل کار…) as «where I am»: no position is read; its point sorts this one search.
   function usePlace(p, { rerun = true } = {}) {
+    locationGeneration++;
     S.place = { id: p.id ?? null, title: p.title };
     S.near = { lat: p.lat, lon: p.lon }; S.nearState = 'ok';
     if (S.sort === 'relevance' && !S.q.trim()) S.sort = 'distance';
@@ -327,12 +330,12 @@ export function createFoodView(ctx) {
     h('div', { class: 'fd-search' }, input), body);
 
   draw();
-  let started = false;
+  let started = false, needsRefresh = false;
   return {
     el,
     onShow(options) {
       // A home suggestion can open the search with a preset; a location preset still needs the user's tap on that card, so it asks here.
-      let changed = false;
+      let changed = needsRefresh; needsRefresh = false;
       if (options?.q && options.q !== S.q) { S.q = options.q; input.value = options.q; if (S.fromVerticalProfile && !options.vertical) { S.vertical = 'all'; S.fromVerticalProfile = false; } changed = true; }
       if (options?.vertical && VERTICALS.some(([id]) => id === options.vertical) && options.vertical !== S.vertical) {
         S.vertical = options.vertical; S.fromVerticalProfile = false; changed = true;
@@ -370,6 +373,6 @@ export function createFoodView(ctx) {
       else run(true);
       return true;
     },
-    onHide() { controller?.abort(); clearTimeout(timer); },
+    onHide() { locationGeneration++; if (S.nearState === 'locating') S.nearState = 'idle'; needsRefresh = S.status === 'loading' || S.status === 'more'; controller?.abort(); controller = null; clearTimeout(timer); },
   };
 }
