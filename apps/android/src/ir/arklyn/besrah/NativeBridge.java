@@ -14,7 +14,8 @@ final class NativeBridge {
     private final MainActivity activity;
     private final WebView web;
     private final SnappNative snapp;
-    NativeBridge(MainActivity activity, WebView web) { this.activity = activity; this.web = web; this.snapp = new SnappNative(web); }
+    private final SnappPayNative snappPay;
+    NativeBridge(MainActivity activity, WebView web) { this.activity = activity; this.web = web; this.snapp = new SnappNative(web); this.snappPay = new SnappPayNative(web); }
 
     /** Snapp from the person's own phone (see SnappNative): only for our page, only fixed endpoints. The answer arrives at
      *  window.__besrahSnappDone(id, status, body). */
@@ -24,6 +25,14 @@ final class NativeBridge {
         snapp.request(id, key, body, bearer, extra);
     }
 
+    /** Snapp Pay login, token refresh and in-store barcode from the person's own phone (see SnappPayNative): only for our page,
+     *  only fixed Snapp Pay endpoints. The answer arrives at window.__besrahSnappPayDone(id, status, body). */
+    @JavascriptInterface
+    public void snappPayRequest(String id, String key, String body, String bearer, String extra) {
+        if (!fromOurPage()) return;
+        snappPay.request(id, key, body, bearer, extra);
+    }
+
     // The URL of the page now loaded, kept up to date by MainActivity on every navigation (JS calls arrive off the UI thread).
     private boolean fromOurPage() {
         String u = activity.currentUrl;
@@ -31,7 +40,7 @@ final class NativeBridge {
     }
 
     @JavascriptInterface
-    public int version() { return 10; }   // 10: hand-offs outside Besrah (a provider's app on its vendor page, the browser, the map apps' «open with» list); 9: phone care (device, notifications, battery, App launch, navigation, screen on); 8: open Snapp or Tapsi with a destination (geo intent, as Telegram's «باز کردن با…»); 4: ride status and cancel; 5: Snapp map search, saved places, cancel heads-up, driver rating and live position; 6: cars around the pickup; 7: account summary, ride history, super-app search
+    public int version() { return 11; }   // 11: Snapp Pay login, refresh and in-store barcode from the phone; 10: hand-offs outside Besrah (a provider's app on its vendor page, the browser, the map apps' «open with» list); 9: phone care (device, notifications, battery, App launch, navigation, screen on); 8: open Snapp or Tapsi with a destination (geo intent, as Telegram's «باز کردن با…»); 4: ride status and cancel; 5: Snapp map search, saved places, cancel heads-up, driver rating and live position; 6: cars around the pickup; 7: account summary, ride history, super-app search
 
     /**
      * Opens the Snapp (provider "snapp") or Tapsi ("tapsi") app on a point, with the same geo: intent Telegram sends for a shared

@@ -33,6 +33,7 @@ import { createSavedView } from './views/saved.js';
 import { isLive } from './services.js';
 import { askRoute, createAskSession } from './ask.js';
 import { withDeviceSnapp } from './snapp-device.js';
+import { withDeviceSnappPay } from './snapppay-device.js';
 import { createSnappInsights } from './snapp-insights.js';
 import { createSnappPay } from './snapppay.js';
 import { isSupported, lineLabel } from './format.js';
@@ -48,8 +49,14 @@ const safeStorage = (() => { try { return window.localStorage; } catch { return 
 if (safeStorage) void createReminders({ storage: safeStorage }).recover().catch(() => {});
 const store = createStore(safeStorage);
 const serviceStore = createServiceStore(safeStorage);
-// Inside the Besrah Android app the phone talks to Snapp itself (snapp-device.js); elsewhere through this app's server.
-const api = (() => { const base = createApi(); const native = window.BesrahNative; return native && typeof native.snappRequest === 'function' ? withDeviceSnapp(base, native) : base; })();
+// Inside the Besrah Android app the phone talks to Snapp and Snapp Pay itself (snapp-device.js, snapppay-device.js); elsewhere through this app's server.
+const api = (() => {
+  const base = createApi();
+  const native = window.BesrahNative;
+  let out = native && typeof native.snappRequest === 'function' ? withDeviceSnapp(base, native) : base;
+  if (native && typeof native.snappPayRequest === 'function') out = withDeviceSnappPay(out, native);
+  return out;
+})();
 const state = createState({
   status: 'loading', stations: [], order: [], order2: [], maxKm: 10, view: 'home',
   nearest: { phase: 'idle' }, recent: null, asOf: null,
