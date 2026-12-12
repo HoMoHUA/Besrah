@@ -390,5 +390,14 @@ export function createShopView(ctx) {
       return;
     }
     if (hasQuery || hasBudget) runCurrent(true);
+  }, refineAsk(refinement) {
+    // Do not switch providers/modes or manufacture a distance ordering for products.
+    const current = mode();
+    if (refinement !== 'price' || !S.q.trim() || !['catalog', 'online'].includes(current)) return false;
+    S.detail = null;
+    if (current === 'online') S.pf = { ...S.pf, sort: 'cheapest' };
+    else S.sort = 'price';
+    runCurrent(true);
+    return true;
   }, onHide() { barcode?.reset(); controller?.abort(); clearTimeout(timer); } };
 }

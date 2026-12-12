@@ -131,3 +131,18 @@ test('a product without a safe https source gets no source button', async t => {
   await button(view.el, 'مقایسهٔ فروشندگان').dispatch('click'); await flushView();
   assert.equal(findAll(view.el, n => n.tagName === 'button' && /صفحهٔ محصول/.test(n.textContent)).length, 0);
 });
+
+test('Ask price refinement uses the existing catalog search with its query and budget', async t => {
+  const { view, requests } = setup(t);
+  view.onShow(); await flushView();
+  assert.equal(view.refineAsk('price'), false, 'no product query yet');
+  view.onShow({ q: 'هدفون', budget: 2000000 }); await flushView();
+  const before = requests.length;
+  assert.equal(view.refineAsk('distance'), false);
+  assert.equal(requests.length, before);
+  assert.equal(view.refineAsk('price'), true); await flushView();
+  const query = new URL(requests.at(-1), 'https://example.test/').searchParams;
+  assert.equal(query.get('q'), 'هدفون');
+  assert.equal(query.get('maxPrice'), '2000000');
+  assert.equal(query.get('sort'), 'price');
+});
