@@ -325,3 +325,14 @@ test('a fresh location request after hide wins over an older callback', async t 
   assert.equal(search(requests).length, before);
   assert.match(search(requests).at(-1).url, /lat=36\.2/);
 });
+
+
+test('explicit arbitrary food budget stays exact across a follow-up and is not attributed to Profile', async t => {
+  const { view, requests } = setup(t, { prefs: {} });
+  view.onShow({ q: 'پیتزا', budget: 230000 }); await flushView();
+  assert.equal(view.refineAsk('price'), true); await flushView();
+  const query = new URL(search(requests).at(-1).url, 'https://example.test/').searchParams;
+  assert.equal(query.get('q'), 'پیتزا');
+  assert.equal(query.get('maxPrice'), '230000');
+  assert.doesNotMatch(text(view), /این سقف را خودتان در پروفایل گذاشته اید/);
+});

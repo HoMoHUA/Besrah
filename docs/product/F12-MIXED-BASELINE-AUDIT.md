@@ -14,3 +14,9 @@ The eight failures recorded during the F1.2 production reconciliation were **not
 | `trip`: location disclosure | The test expects `هنگام جست وجو دریافت می شود`; the live trip view omits that tag. | Review the point-of-use location disclosure; the failed text assertion does not by itself establish when GPS is read. |
 
 No baseline assertion was deleted or weakened to clear these failures. The clean public checkout should be tested independently, and production-only UI/allowlist reconciliation is a separate task from this narrow F1.2 backport. The test that previously expected online shopping to obtain location implicitly has been strengthened: it now asserts no GPS access during online search, requires an explicit nearby action, and retains the original branch-distance, exclusion and ordering assertions.
+
+## Remaining scope
+
+The deployed food view and public `main` differ in budget handling: the deployed preset path may attribute an Ask-supplied cap to Profile, while the public view accepts arbitrary integer caps and marks an explicit cap as not sourced from Profile. This backport preserves the public behavior; a dedicated regression covers it. The separate Core Ask parser may snap inputs to presets before either view receives them.
+
+The explicit nearby-shopping GPS callback is separate from the online-search correction: a delayed callback can still complete after navigation or another place selection. It was not changed in this behavior-equivalent backport and requires a separate regression and correction in both codebases. Native Telegram WebView behavior was not verified here.
