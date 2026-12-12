@@ -363,7 +363,7 @@ test('the Tapsi cars card states the count and the nearest distance', async t =>
 
 test('بسپی: in-store shops only in the person\'s city, two-row shop strip, buyable products first', async t => {
   installFoodDom(t);
-  globalThis.navigator.geolocation = { getCurrentPosition: ok => ok({ coords: { latitude: 36.2975, longitude: 59.6059 } }) };
+  let gpsCalls = 0; globalThis.navigator.geolocation = { getCurrentPosition: ok => { gpsCalls++; ok({ coords: { latitude: 36.2975, longitude: 59.6059 } }); } };
   const asked = [];
   const sp = {
     linked: () => true, account: async () => ({ balanceToman: 1e9 }), suggest: async () => ({ words: [] }),
@@ -374,6 +374,7 @@ test('بسپی: in-store shops only in the person\'s city, two-row shop strip, b
         { name: 'حضوری‌مشهد', venture: 'm', inStore: true, link: null, channels: ['حضوری'] },
         { name: 'حضوری‌تهران', venture: 't', inStore: true, link: null, channels: ['حضوری'] },
         { name: 'هردو‌تهران', venture: 'b', inStore: true, link: 'https://re.searchwise.ir/?puc=b', channels: ['آنلاین', 'حضوری'] }] }),
+    instore: async () => [],
     nearestBranch: async venture => { asked.push(venture); return venture === 'm' ? { distanceM: 2400 } : { distanceM: 900000 }; },
   };
   const store = createStore({ storage: new Map() });
@@ -382,6 +383,13 @@ test('بسپی: in-store shops only in the person\'s city, two-row shop strip, b
   const input = findAll(view.el, n => n.tagName === 'input' && n.getAttribute?.('aria-label') === 'جست وجوی کالا')[0];
   input.value = 'اسپیکر'; input.dispatch('input');
   await new Promise(r => setTimeout(r, 650)); for (let i = 0; i < 6; i++) await flushView();
+  assert.equal(gpsCalls, 0, 'online product search must not ask for position');
+  const clickLabel = async label => { const n = findAll(view.el, n => n.tagName === 'button' && n.textContent === label)[0]; assert.ok(n, label); await n.dispatch('click'); await flushView(); };
+  await clickLabel('حضوری نزدیک من');
+  await clickLabel('فروشگاه‌های حضوری نزدیک من');
+  assert.equal(gpsCalls, 1, 'only explicit nearby action asks for position');
+  await clickLabel('اسنپ‌پی آنلاین');
+  for (let i = 0; i < 6; i++) await flushView();
   const strip = text(findAll(view.el, n => (n.className ?? '').includes('spay-stores__row'))[0]);
   assert.match(strip, /آنلاین‌فقط/);
   assert.match(strip, /حضوری‌مشهد · حضوری، ۲٫۴ کیلومتر|حضوری‌مشهد.*حضوری/);

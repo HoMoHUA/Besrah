@@ -162,7 +162,7 @@ function showRoute(view, options = {}, scroll = 0) {
 function go(view, options = {}) {
   if (!ROUTES.includes(view)) return;
   const prev = navigation.current();
-  if (view === prev) { views[view].onShow?.(options); return; }
+  if (view === prev) { askSeq.cancel(); askSession.clear(); views[view].onShow?.(options); return; }
   const opener = document.activeElement;
   navigation.go(view, window.scrollY);
   routeOpeners.set(navigation.index(), opener);
@@ -334,7 +334,13 @@ const actions = {
     // A slow answer first shows «در حال فهم پرسش…»; only the newest request may update the toast or navigate.
     let waiting = null;
     const wait = setTimeout(() => { waiting = toast({ title: 'در حال فهم پرسش…', icon: 'ellipsis_bubble', tone: 'loading', life: 0 }); }, 450);
-    const outcome = await askSeq.run(signal => api.ask(text, signal));
+    const outcome = await askSeq.run(async signal => {
+      // Cancellation must clean up immediately, even if the response body never settles.
+      const cancelWaiting = () => { clearTimeout(wait); waiting?.dismiss?.(); waiting = null; };
+      signal.addEventListener('abort', cancelWaiting, { once: true });
+      try { return await api.ask(text, signal); }
+      finally { signal.removeEventListener('abort', cancelWaiting); }
+    });
     clearTimeout(wait);
     if (outcome.stale) { waiting?.dismiss?.(); return; }
     const say = options => waiting?.update ? waiting.update(options) : toast(options);
