@@ -31,7 +31,7 @@ import { segmented, TRANSPORT_TABS } from './ui/segmented.js';
 import { createSettingsView } from './views/settings.js';
 import { createSavedView } from './views/saved.js';
 import { isLive } from './services.js';
-import { askRoute } from './ask.js';
+import { askRoute, createAskSession } from './ask.js';
 import { withDeviceSnapp } from './snapp-device.js';
 import { createSnappInsights } from './snapp-insights.js';
 import { createSnappPay } from './snapppay.js';
@@ -57,6 +57,9 @@ const state = createState({
 const boardSeq = createSequencer();   // nearest-station board
 const heroSeq = createSequencer();    // last-viewed / favourite summary
 const stationsSeq = createSequencer();
+const askSeq = createSequencer();
+const askSession = createAskSession();
+window.addEventListener('pagehide', () => { askSeq.cancel(); askSession.clear(); });
 
 const appEl = $('#app'), panel = $('#panel'), nav = $('#nav');
 setToastHost($('#toasts'));
@@ -137,6 +140,8 @@ const views = {};
 let lens = null;
 const routeOpeners = new Map();
 function showRoute(view, options = {}, scroll = 0) {
+  // A late Ask response must not reopen a page after the person navigates away.
+  askSeq.cancel(); askSession.clear();
   const prev = state.get().view;
   views[prev]?.onHide?.();
   search?.close();
@@ -310,21 +315,40 @@ const actions = {
   // «از بسراه بپرس»: the server understands the question (rules first, a model only when unclear); Besrah then opens
   // the matching page with the person's own words. The reply is a fixed sentence built on the server.
   async ask(text) {
-    // A slow answer first shows «در حال فهم پرسش…»; the answer then changes that same toast in place.
+    const view = state.get().view;
+    const follow = askSession.resolve(text, view);
+    if (follow) {
+      askSeq.cancel();
+      let message;
+      if (follow.kind === 'missing') message = 'ابتدا غذا یا کالای موردنظر را از بسراه بپرسید؛ سپس می‌توانید نتیجه را تغییر دهید.';
+      else if (follow.kind === 'unsupported') message = 'مرتب‌سازی نزدیک‌ترین برای این جست‌وجوی کالا پشتیبانی نمی‌شود؛ از بخش خرید حضوری استفاده کنید.';
+      else if (views[follow.view]?.refineAsk?.(follow.refinement)) {
+        askSession.remember(view);
+        message = follow.refinement === 'price'
+          ? 'نتایج همین جست‌وجو را بر اساس قیمت مرتب می‌کنم؛ هزینهٔ نهایی ممکن است متفاوت باشد.'
+          : 'نتایج را بر اساس فاصله مرتب می‌کنم؛ اگر موقعیت در دسترس نباشد، جست‌وجوی عادی ادامه دارد.';
+      } else message = 'این تغییر در حالت فعلی جست‌وجو قابل انجام نیست؛ ابتدا جست‌وجوی غذا یا کالا را باز کنید.';
+      return toast({ title: 'از بسراه بپرس', text: message, icon: 'ellipsis_bubble', tone: 'info', life: 4800 });
+    }
+    askSession.clear();
+    // A slow answer first shows «در حال فهم پرسش…»; only the newest request may update the toast or navigate.
     let waiting = null;
     const wait = setTimeout(() => { waiting = toast({ title: 'در حال فهم پرسش…', icon: 'ellipsis_bubble', tone: 'loading', life: 0 }); }, 450);
-    const say = options => { clearTimeout(wait); return waiting?.update ? waiting.update(options) : toast(options); };
-    let result;
-    try { result = await api.ask(text); }
-    catch (error) {
-      return say({ title: 'از بسراه بپرس', text: error?.kind === 'rate_limited' ? 'پرسش‌ها زیاد شد؛ چند ثانیه بعد دوباره بپرسید.' : 'الان نتوانستم پرسش را بفهمم؛ دوباره امتحان کنید.', icon: 'info_circle_fill', tone: 'warning', life: 4200 });
+    const outcome = await askSeq.run(signal => api.ask(text, signal));
+    clearTimeout(wait);
+    if (outcome.stale) { waiting?.dismiss?.(); return; }
+    const say = options => waiting?.update ? waiting.update(options) : toast(options);
+    if (!outcome.ok) {
+      return say({ title: 'از بسراه بپرس', text: outcome.error?.kind === 'rate_limited' ? 'پرسش‌ها زیاد شد؛ چند ثانیه بعد دوباره بپرسید.' : 'الان نتوانستم پرسش را بفهمم؛ دوباره امتحان کنید.', icon: 'info_circle_fill', tone: 'warning', life: 4200 });
     }
+    const result = outcome.value;
     const route = askRoute(result);
     say({ title: 'از بسراه بپرس', text: result.reply, icon: route.kind === 'none' ? 'questionmark_circle' : 'ellipsis_bubble', tone: 'info', life: route.kind === 'none' ? 6000 : 4200 });
-    if (route.kind === 'view') go(route.view, route.options);
+    if (route.kind === 'view') { go(route.view, route.options); askSession.remember(route.view); }
     else if (route.kind === 'station') openStation(route.name);
   },
   serviceAction(service) {
+    askSeq.cancel(); askSession.clear();
     if (!isLive(service)) return toast({ title: service.title, text: 'این سرویس هنوز در دسترس نیست. زمان عرضه ای اعلام نشده است.', icon: 'info_circle_fill' });
     const a = service.action;
     if (a.type === 'view') go(a.view, { mode: a.mode });

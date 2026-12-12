@@ -212,3 +212,35 @@ test('a dish search lists dishes across menus cheapest first, can switch to vend
     const left = findAll(view.el, n => n.className === 'fd-item__name').map(n => n.textContent);
     assert.equal(left.length, 1); assert.match(left[0], /مخصوص/); }
 });
+
+test('Ask refinements reuse existing food query and budget, request location only for distance, and sort real results', async t => {
+  let calls = 0;
+  const { view, requests } = setup(t, { browser: ok => { calls++; ok({ coords: gps }); } });
+  view.onShow({ q: 'پیتزا', budget: 250000 }); await flushView();
+  assert.equal(view.refineAsk('price'), true); await flushView();
+  let query = new URL(search(requests).at(-1).url, 'https://example.test/').searchParams;
+  assert.equal(query.get('q'), 'پیتزا');
+  assert.equal(query.get('maxPrice'), '250000');
+  assert.equal(query.get('sort'), 'price');
+  assert.equal(calls, 0);
+  assert.equal(view.refineAsk('distance'), true); await flushView();
+  query = new URL(search(requests).at(-1).url, 'https://example.test/').searchParams;
+  assert.equal(query.get('sort'), 'distance');
+  assert.equal(query.get('q'), 'پیتزا');
+  assert.equal(query.get('maxPrice'), '250000');
+  assert.equal(query.get('lat'), '36.306');
+  assert.equal(calls, 1);
+  view.refineAsk('distance'); await flushView();
+  assert.equal(calls, 1);
+  assert.equal(view.refineAsk('unsupported'), false);
+});
+
+test('Ask distance refinement falls back to ordinary food search after denied location', async t => {
+  const { view, requests } = setup(t, { browser: (_ok, fail) => fail({ code: 1 }) });
+  view.onShow({ q: 'پیتزا' }); await flushView();
+  assert.equal(view.refineAsk('distance'), true); await flushView();
+  const query = new URL(search(requests).at(-1).url, 'https://example.test/').searchParams;
+  assert.equal(query.get('sort'), 'price');
+  assert.equal(query.has('lat'), false);
+  assert.match(text(view), /دسترسی به موقعیت داده نشد/);
+});

@@ -362,6 +362,14 @@ export function createFoodView(ctx) {
       if (changed) run(true);
       else draw();   // places or the routine may have changed on another page
     },
+    // An explicit Ask follow-up reuses the visible search, including manual filters and the selected location.
+    refineAsk(refinement) {
+      if (refinement !== 'price' && refinement !== 'distance') return false;
+      S.detail = null; S.planOpen = false; S.sort = refinement;
+      if (refinement === 'distance' && !S.near) { if (S.nearState !== 'locating') locate(); }
+      else run(true);
+      return true;
+    },
     onHide() { controller?.abort(); clearTimeout(timer); },
   };
 }

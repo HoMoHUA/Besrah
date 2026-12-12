@@ -6,7 +6,7 @@ const ALLOWED = { trip: ['from', 'to'], food: ['q', 'vertical', 'budget', 'near'
 /** A sentence, a question mark or Finglish: offer «از بسراه بپرس» first. A single Persian word is offered only when no service matches. */
 export function looksLikeQuestion(text) {
   const t = String(text ?? '').trim();
-  return t.length >= 3 && (t.split(/\s+/).length >= 2 || /[؟?]/.test(t) || /[a-z]{3,}/i.test(t));
+  return t.length >= 3 && (Boolean(askRefinement(t)) || t.split(/\s+/).length >= 2 || /[؟?]/.test(t) || /[a-z]{3,}/i.test(t));
 }
 
 export function validAskResult(data) {
@@ -27,4 +27,40 @@ export function askRoute(result) {
     case 'bus_eta': return { kind: 'view', view: 'bus', options: { ...(p.line ? { line: p.line } : {}), ...(p.stop ? { q: p.stop } : {}) } };
     default: return { kind: 'none' };
   }
+}
+
+/** A deliberately small set of elliptical requests, not a second language parser.
+ * Full questions still use the existing server-side rules/model. No price, location or product is invented.
+ */
+export function askRefinement(text) {
+  const t = String(text ?? '').normalize('NFC').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[ً-ٰٟـ]/g, '')
+    .replace(/[\s\u200c\u200d؟?!.،؛]+/g, '');
+  if (['ارزونترش', 'ارزانترش', 'ارزونتر', 'ارزانتر', 'ارزونترین', 'ارزانترین'].includes(t)) return 'price';
+  if (['نزدیکترش', 'نزدیکتر', 'نزدیکترین'].includes(t)) return 'distance';
+  return null;
+}
+
+/** One active service, in page memory only. Never retains the question, account, GPS or result payload.
+ * A follow-up applies to the current visible search (including any manually changed filters).
+ */
+export function createAskSession({ now = Date.now, ttlMs = 5 * 60_000 } = {}) {
+  let context = null;
+  const clear = () => { context = null; };
+  const remember = view => {
+    context = view === 'food' || view === 'shop' ? { view, at: now() } : null;
+  };
+  return {
+    clear, remember,
+    resolve(text, view) {
+      const refinement = askRefinement(text);
+      if (!refinement) return null;
+      const elapsed = context ? now() - context.at : -1;
+      if (!context || context.view !== view || elapsed < 0 || elapsed >= ttlMs) {
+        clear();
+        return { kind: 'missing' };
+      }
+      if (refinement === 'distance' && view === 'shop') return { kind: 'unsupported' };
+      return { kind: 'refine', view, refinement };
+    },
+  };
 }

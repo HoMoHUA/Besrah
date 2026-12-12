@@ -2,7 +2,7 @@
 // an existing page with the person's own words (trip fields, food/shop presets, a metro station, a bus line).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { askRoute, looksLikeQuestion, validAskResult } from './ask.js';
+import { askRoute, looksLikeQuestion, validAskResult, askRefinement, createAskSession } from './ask.js';
 import { createApi } from './api.js';
 import { createServiceSearch } from './ui/service-search.js';
 import { createTripView } from './views/trip.js';
@@ -94,4 +94,33 @@ test('bus: an asked line opens its stops once the guide is loaded; a line the gu
   view.onShow({ line: '82' });
   const search = findAll(view.el, n => n.tagName === 'input' && n.attributes?.id === 'bus-q')[0];
   assert.equal(search.value, '82');
+});
+
+test('only explicit short follow-ups match, including Persian orthographic variants', () => {
+  for (const q of ['ارزون‌ترش', 'ارزان ترش؟', 'ارزانترین', 'ارزون تر']) {
+    assert.equal(askRefinement(q), 'price');
+    assert.equal(looksLikeQuestion(q), true);
+  }
+  for (const q of ['نزدیک‌ترش', 'نزديك ترش', 'نزدیک ترین']) assert.equal(askRefinement(q), 'distance');
+  for (const q of ['پیتزای ارزون‌تر', 'نزدیک‌ترین ایستگاه', 'هدفون ارزون', 'سلام', '']) assert.equal(askRefinement(q), null);
+});
+
+test('Ask session is service-scoped, expires, resets and keeps no query or location', () => {
+  let clock = 0;
+  const session = createAskSession({ now: () => clock, ttlMs: 100 });
+  assert.deepEqual(session.resolve('ارزون‌ترش', 'food'), { kind: 'missing' });
+  session.remember('food');
+  assert.deepEqual(session.resolve('ارزون‌ترش', 'food'), { kind: 'refine', view: 'food', refinement: 'price' });
+  assert.deepEqual(session.resolve('نزدیک‌ترش', 'food'), { kind: 'refine', view: 'food', refinement: 'distance' });
+  assert.equal(session.resolve('یه پیتزا', 'food'), null);
+  assert.deepEqual(session.resolve('ارزون‌ترش', 'shop'), { kind: 'missing' });
+  session.remember('shop');
+  assert.deepEqual(session.resolve('نزدیک‌ترش', 'shop'), { kind: 'unsupported' });
+  assert.deepEqual(session.resolve('ارزون‌ترش', 'shop'), { kind: 'refine', view: 'shop', refinement: 'price' });
+  clock = 100;
+  assert.deepEqual(session.resolve('ارزون‌ترش', 'shop'), { kind: 'missing' });
+  session.remember('food'); session.clear();
+  assert.deepEqual(session.resolve('ارزون‌ترش', 'food'), { kind: 'missing' });
+  session.remember('trip');
+  assert.deepEqual(session.resolve('ارزون‌ترش', 'trip'), { kind: 'missing' });
 });
