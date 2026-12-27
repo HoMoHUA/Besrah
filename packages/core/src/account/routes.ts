@@ -1,3 +1,4 @@
+import { newCode, type SmsVerification } from './melipayamak.js';
 // /app/api/account/*: guest-first accounts. No endpoint here is needed to use the app; everything degrades to "guest".
 // Mutations are JSON-only POSTs with an Origin check and a SameSite=Lax HttpOnly cookie (CSRF), per-client rate limits,
 // strict body schemas, and every read/write is scoped to the account that owns the session (no id ever comes from the client).
@@ -16,6 +17,9 @@ export interface AccountRoutesOptions {
   /** Opened lazily on first use; null/undefined disables accounts (guest only, 503 on writes). */
   open?: () => AccountStore | null;
   store?: AccountStore | null;
+  // Staging only until verified identity, re-registration policy and paid access are ready.
+  trialsEnabled?: boolean;
+  sms?: SmsVerification | undefined;
   botId?: string; telegramPublicKeyHex?: string;
   now?: () => number; limiterClock?: () => number;
   secureCookie?: boolean; allowedOrigins?: readonly string[];
@@ -70,7 +74,9 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
   const view = (accountId: string) => {
     const s = get()!, consents = s.consents(accountId);
     const person = s.getPerson(accountId);
-    return { authenticated: true, available: true, methods: s.methods(accountId), ...(person ? { person } : {}), consents, consentVersion: CONSENT_VERSION };
+    return { authenticated: true, available: true, methods: s.methods(accountId),
+      ...(opts.sms ? { smsAvailable: true } : {}),
+      ...(opts.trialsEnabled ? { trial: s.trial(accountId, Math.floor(now() / 1000)) } : {}), ...(person ? { person } : {}), consents, consentVersion: CONSENT_VERSION };
   };
   const unauth = (reply: FastifyReply) => reply.code(401).send({ error: 'unauthenticated' });
   const unavailable = (reply: FastifyReply) => reply.code(503).send({ error: 'accounts_unavailable' });
@@ -98,6 +104,18 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     return { ...view(accountId), created, displayName: verdict.firstName };
   });
 
+  app.post('/app/api/account/trial', { bodyLimit: 128 }, async (req, reply) => {
+    if (!guard(req, reply, true)) return;
+    if (!opts.trialsEnabled) return reply.code(404).send({ error: 'trial_unavailable' });
+    const session = sessionOf(req);
+    if (!session) return reply.code(401).send({ error: 'unauthenticated' });
+    const body = req.body as Record<string, unknown> | null;
+    if (body?.activate !== true || !hasOnly(body, ['activate'])) return reply.code(400).send({ error: 'explicit_activation_required' });
+    const trial = get()!.startTrial(session.accountId, Math.floor(now() / 1000));
+    if (trial.status === 'unverified') return reply.code(403).send({ error: 'verification_required' });
+    return { trial };
+  });
+
   // ── Mobile number + password ────────────────────────────────────────────────────────────────────────────────────────
   const rejectBody = (reply: FastifyReply, field: string) => reply.code(400).send({ error: 'bad_request', field });
   const startSession = (req: FastifyRequest, reply: FastifyReply, s: AccountStore, accountId: string, nowSec: number) => {
@@ -109,6 +127,39 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     if (!guard(req, reply, true, one) || (all && !all.allow('all'))) { if (!reply.sent) reply.code(429).send({ error: 'rate_limited' }); return false; }
     return true;
   };
+
+  const smsByClient = createWindowLimiter(5, 600_000, clock);
+  const smsTotal = createWindowLimiter(100, 3600_000, clock, 1);
+  const otpChecks = createWindowLimiter(15, 600_000, clock);
+  for (const action of ['send', 'verify']) {
+    app.post('/app/api/account/phone/otp/' + action, { bodyLimit: 160 }, async (req, reply) => {
+      if (!guard(req, reply, true, action === 'send' ? smsByClient : otpChecks)) return;
+      const sms = opts.sms;
+      if (!sms) return reply.code(503).send({ error: 'sms_unavailable' });
+      const auth = sessionOf(req);
+      if (!auth) return reply.code(401).send({ error: 'unauthenticated' });
+      const s = get()!, id = auth.accountId, person = s.getPerson(id);
+      if (!person?.phone || person.phoneVerified) return reply.code(409).send({ error: 'verification_unavailable' });
+      const body = req.body as Record<string, unknown> | null;
+      const sec = Math.floor(now() / 1000);
+      if (action === 'send') {
+        if (body?.send !== true || !hasOnly(body, ['send'])) return rejectBody(reply, 'send');
+        const code = newCode(), digest = sms.digest(auth.token, person.phone, code);
+        if (!smsTotal.allow('all') || !s.reserveOtp(id, digest, sec)) return reply.code(429).send({ error: 'rate_limited' });
+        try { await sms.send(person.phone, code); }
+        catch {
+          s.cancelOtp(id, digest);
+          return reply.code(503).send({ error: 'sms_unavailable' });
+        }
+        return { accepted: true, expiresIn: 120, resendAfter: 60 };
+      }
+      if (typeof body?.code !== 'string' || !/^\d{6}$/.test(body.code) || !hasOnly(body, ['code'])) return rejectBody(reply, 'code');
+      if (!s.verifyOtp(id, sms.digest(auth.token, person.phone, body.code), sec)) {
+        return reply.code(400).send({ error: 'invalid_or_expired' });
+      }
+      return view(id);
+    });
+  }
 
   // Does this number have an account? Decides which form the app shows next (password, or sign-up).
   app.post('/app/api/account/phone/check', { bodyLimit: 256 }, async (req, reply) => {

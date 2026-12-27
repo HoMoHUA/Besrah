@@ -404,7 +404,7 @@ export function createShopView(ctx) {
       runCurrent(true);
       return;
     }
-    if (linked() && S.acct.status === 'loading') loadAccount();
+    if (linked() && (options?.credit || S.acct.status === 'loading')) loadAccount();
     if (resume || hasQuery || hasBudget) { resume = false; runCurrent(true); }
     else draw();
   }, refineAsk(refinement) {

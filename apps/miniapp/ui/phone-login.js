@@ -145,7 +145,7 @@ export function createPhoneLogin({ api, onSignedIn }) {
         passwordField('pl-repeat', 'تکرار رمز عبور', 'repeat', 'new-password'),
         errorLine(),
         h('div', { class: 'fd-actions' }, submit('register', 'ساخت حساب و ورود'), changeNumber()),
-        h('p', { class: 'fd-note', text: 'شمارهٔ شما فقط برای شناختن حساب شما نگه داشته می‌شود و با پیامک تأیید نمی‌شود تا درگاه پیامک راه بیفتد. هر زمان می‌توانید حساب و دادهٔ آن را از همین صفحه حذف کنید.' }));
+        h('p', { class: 'fd-note', text: 'ثبت‌نام پیامک نمی‌فرستد. تأیید شماره در پروفایل با درخواست خودتان انجام می‌شود. هر زمان می‌توانید حساب و دادهٔ آن را از همین صفحه حذف کنید.' }));
     }
     el.replaceChildren(body);
     if (focusId) { try { el.querySelector?.(`#${focusId}`)?.focus?.({ preventScroll: false }); } catch { /* not focusable here */ } }

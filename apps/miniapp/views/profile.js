@@ -1,3 +1,4 @@
+import { otpField } from '../ui/otp.js';
 // Profile: guest-first. Everything on this page works without an account except the account card itself.
 // Device preferences live in this browser; an account (Telegram, verified by the server) can optionally sync them, and only
 // after an explicit consent that can be revoked at any time (revoking deletes the synced copy).
@@ -181,6 +182,57 @@ export function createProfileView(ctx) {
   const card = (id, title, ...kids) => h('section', { class: 'cm-card about-card', 'aria-labelledby': id }, h('h2', { class: 'about-card__title', id, text: title }), ...kids);
   const note = text => h('p', { class: 'fd-note', text });
 
+  let awaitingPhone = null;
+  const codeField = otpField({ label: 'کد تأیید بسراه' });
+  async function accessAction(action) {
+    if (S.busy || !S.session?.authenticated) return;
+    const session = S.session;
+    S.busy = true; S.message = ''; draw();
+    try {
+      if (action === 'send') {
+        await api.accountSendCode();
+        if (S.session !== session) return;
+        awaitingPhone = session.person.phone;
+        codeField.clear();
+        S.message = 'درخواست ارسال ثبت شد. کد تا دو دقیقه معتبر است.';
+      } else if (action === 'verify') {
+        const updated = await api.accountVerifyCode(codeField.value());
+        if (S.session !== session) return;
+        S.session = updated; awaitingPhone = null; codeField.clear();
+        S.message = 'شمارهٔ همراه تأیید شد.';
+      } else {
+        const { trial } = await api.accountStartTrial();
+        if (S.session === session) S.session = { ...session, trial };
+      }
+    } catch (e) {
+      if (S.session === session) S.message = e?.kind === 'rate_limited' || e?.status === 429
+        ? 'درخواست‌های زیادی ثبت شده. کمی بعد دوباره امتحان کنید.'
+        : action === 'verify' ? 'تأیید انجام نشد. کد و زمان اعتبار آن را بررسی کنید.' : 'درخواست انجام نشد. بعداً دوباره تلاش کنید.';
+    } finally { S.busy = false; draw(); }
+  }
+  const accessButton = (text, action) => h('button', { type: 'button', class: 'cm-btn cm-btn--sm', disabled: S.busy, text, onClick: () => accessAction(action) });
+  function verification(person) {
+    if (!person?.phone || person.phoneVerified !== false) return null;
+    const waiting = awaitingPhone === person.phone;
+    return h('div', { class: 'pf-slot' }, note('این شماره هنوز با پیامک تأیید نشده است.'),
+      S.session.smsAvailable ? [
+        waiting ? codeField.el : null, waiting ? accessButton('تأیید کد بسراه', 'verify') : null,
+        accessButton(waiting ? 'ارسال دوبارهٔ کد' : 'ارسال کد تأیید بسراه', 'send'),
+        note('کد به شمارهٔ همین حساب ارسال می‌شود. برای ارسال دوباره یک دقیقه صبر کنید.'),
+      ] : null);
+  }
+  function accessCard() {
+    const trial = S.session?.trial;
+    const deadline = trial?.endsAt ? new Date(trial.endsAt * 1000).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'medium', timeStyle: 'short' }) : '';
+    return card('pf-access', 'اشتراک بسراه',
+      note(trial?.status === 'trialing' ? 'دورهٔ آزمایشی تا ' + deadline + ' به وقت تهران فعال است.'
+        : trial?.status === 'expired' ? 'دورهٔ آزمایشی شما به پایان رسیده است.'
+        : trial?.status === 'eligible' ? 'با انتخاب شروع، دورهٔ هفت‌روزهٔ شما همان لحظه آغاز می‌شود. این فرصت فقط یک بار در اختیار شماست.'
+        : trial?.status === 'unverified' ? 'برای شروع دورهٔ آزمایشی هفت‌روزه، شمارهٔ همراه حساب بسراه را تأیید کنید.'
+        : 'دورهٔ آزمایشی هفت‌روزه هنوز فعال نیست. ورود به حساب دوره را شروع نمی‌کند.'),
+      trial?.status === 'eligible' ? accessButton('شروع دورهٔ آزمایشی ۷ روزه', 'trial') : null);
+  }
+
   function accountCard() {
     if (S.phase === 'loading') return card('pf-acc', 'حساب', h('div', { class: 'cm-skel fd-skeleton__card' }));
     if (S.phase === 'user') {
@@ -189,7 +241,7 @@ export function createProfileView(ctx) {
       return card('pf-acc', 'حساب بسراه',
         h('p', { class: 'pf-state', text: person?.firstName ? `وارد شده اید: ${person.firstName} ${person.lastName}` : `وارد شده اید${how ? ` (${how})` : ''}.` }),
         person?.phone ? h('p', { class: 'pf-phone__who' }, icon('person_crop_circle_fill'), h('span', { dir: 'ltr', text: showPhone(person.phone) })) : null,
-        person?.phone && person.phoneVerified === false ? note('این شماره هنوز با پیامک تأیید نشده است؛ تأیید بعد از راه‌اندازی درگاه پیامک اضافه می‌شود.') : null,
+        verification(person),
         h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], disabled: S.busy ? 'true' : null, onClick: logout }, 'خروج')));
     }
     if (S.phase === 'unavailable') return card('pf-acc', 'حساب', h('p', { class: 'pf-state', text: 'ورود فعلاً در دسترس نیست.' }));
@@ -307,7 +359,11 @@ export function createProfileView(ctx) {
   const top = h('div', { class: 'pf-slot' }), typeSlot = h('div', { class: 'pf-slot' }), rest = h('div', { class: 'pf-slot' });
   body.append(...[top, phoneCard?.el, typeSlot, snappCard?.el, tapsiCard?.el, snappPayCard?.el, rest].filter(Boolean));
   function draw() {
-    top.replaceChildren(...[S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard()].filter(Boolean));
+    if (awaitingPhone && awaitingPhone !== S.session?.person?.phone) { awaitingPhone = null; codeField.clear(); }
+    top.replaceChildren(...[S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard(), accessCard(),
+      card('pf-wallet', 'اعتبار و کیف پول',
+        note('اعتبار اسنپ‌پی را از حساب خودتان ببینید. شارژ و برداشت کیف پول بسراه هنوز فعال نیست.'),
+        h('button', { type: 'button', class: 'cm-btn cm-btn--ghost', text: 'مشاهدهٔ اعتبار اسنپ‌پی', onClick: () => actions.go('shop', { credit: true }) }))].filter(Boolean));
     // The sign-in card shows only to a guest; the type card follows it and is the door to the wizard.
     if (phoneCard) { if (S.phase === 'guest') phoneCard.el.removeAttribute('hidden'); else phoneCard.el.setAttribute('hidden', ''); }
     typeSlot.replaceChildren(...[codeCard()].filter(Boolean));

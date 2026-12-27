@@ -201,3 +201,26 @@ test('failed logout stays signed in with a retry action', async t => {
   await click(button(view.el, 'خروج'));
   assert.equal(card(view).getAttribute('hidden'), null);
 });
+
+test('profile waits for explicit SMS and trial actions and opens provider credit', async t => {
+  installFoodDom(t);
+  const calls = [];
+  const session = { authenticated: true, available: true, smsAvailable: true, person: { phone: '09121234567', phoneVerified: false }, trial: { status: 'unverified' } };
+  const api = {
+    accountSession: async () => session,
+    accountSendCode: async () => calls.push('send'),
+    accountVerifyCode: async code => { calls.push(code); return { ...session, person: { ...session.person, phoneVerified: true }, trial: { status: 'eligible' } }; },
+    accountStartTrial: async () => { calls.push('activate'); return { trial: { status: 'trialing', endsAt: 1800000000 } }; },
+  };
+  const view = createProfileView({ api, store: createStore(), actions: { go: name => calls.push(name) } });
+  view.onShow(); await flushView();
+  assert.deepEqual(calls, []);
+  await click(button(view.el, 'ارسال کد تأیید بسراه'));
+  await byClass(view.el, 'otp-input').dispatch('input', '۱۲۳۴۵۶');
+  await click(button(view.el, 'تأیید کد بسراه'));
+  assert.deepEqual(calls, ['send', '123456']);
+  await click(button(view.el, 'شروع دورهٔ آزمایشی ۷ روزه'));
+  assert.match(view.el.textContent, /به وقت تهران/);
+  await click(button(view.el, 'مشاهدهٔ اعتبار اسنپ‌پی'));
+  assert.deepEqual(calls, ['send', '123456', 'activate', 'shop']);
+});

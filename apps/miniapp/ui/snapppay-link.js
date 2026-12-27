@@ -158,6 +158,7 @@ export function snappPayAccountBlock(a, { onRetry, status = 'ok', history = [] }
       Number.isFinite(a.debtToman) && a.debtToman > 0 ? row('بدهی فعلی', a.debtToman, 'با پرداخت بدهی، اعتبار دوباره آزاد می‌شود.') : null),
     h('p', { class: 'fd-note', text: 'خرید حضوری برای همه فعال است: بارکد را به صندوقدار نشان دهید و پس از اسکن، پرداخت را در بسراه تأیید کنید.' }),
     settle || contract ? h('p', { class: ['fd-note', (a.settlePassed || a.badDebt) && 'spay-acct__warn'], text: [settle ? `مهلت تسویه: ${settle}${a.settlePassed ? ' (گذشته است)' : ''}` : null, contract ? `پایان قرارداد: ${contract}${a.contractPassed ? ' (گذشته است)' : ''}` : null].filter(Boolean).join(' · ') }) : null,
+    onRetry ? h('button', { type: 'button', class: 'cm-btn cm-btn--ghost', onClick: onRetry }, 'به‌روزرسانی اعتبار') : null,
     h('details', { class: 'spay-acct__history' },
       h('summary', { text: 'تغییرات سقف و امتیاز' }),
       changes.length ? h('ul', null, changes.map(c => h('li', { text: changeText(c) })))
