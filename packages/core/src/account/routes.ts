@@ -76,10 +76,12 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
   const view = (accountId: string) => {
     const s = get()!, consents = s.consents(accountId);
     const person = s.getPerson(accountId);
+    const sec = Math.floor(now() / 1000);
+    const trial = opts.trialsEnabled ? s.trial(accountId, sec) : undefined;
     return { authenticated: true, available: true, methods: s.methods(accountId),
-      ...(opts.sandbox && person?.phoneVerified ? { billing: s.billing.read(accountId, Math.floor(now() / 1000), opts.sandbox) } : {}),
+      ...(opts.sandbox && person?.phoneVerified ? { billing: s.billing.read(accountId, sec, opts.sandbox, trial?.status === 'trialing' ? trial.endsAt : 0) } : {}),
       ...(opts.sms ? { smsAvailable: true } : {}),
-      ...(opts.trialsEnabled ? { trial: s.trial(accountId, Math.floor(now() / 1000)) } : {}), ...(person ? { person } : {}), consents, consentVersion: CONSENT_VERSION };
+      ...(trial ? { trial, serverTime: sec } : {}), ...(person ? { person } : {}), consents, consentVersion: CONSENT_VERSION };
   };
   const unauth = (reply: FastifyReply) => reply.code(401).send({ error: 'unauthenticated' });
   const unavailable = (reply: FastifyReply) => reply.code(503).send({ error: 'accounts_unavailable' });
@@ -133,7 +135,7 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     if (!b || !hasOnly(b, b.action === 'quote' ? ['action', 'plan', 'channel', 'amount'] : ['action', 'id', 'amount'])) {
       return reply.code(400).send({ error: 'invalid' });
     }
-    const result = s.billing.change(id, sec, opts.sandbox, trial.status === 'trialing' ? trial.endsAt : 0, b);
+    const result = s.billing.change(id, sec, opts.sandbox, opts.trialsEnabled && trial.status === 'trialing' ? trial.endsAt : 0, b);
     if (result !== 'ok') return reply.code(result === 'invalid' ? 400 : 409).send({ error: result });
     return view(id);
   });

@@ -40,11 +40,15 @@ it('isolates balances, extends after trial, handles retries, expiry and device r
     expect((await post(approve(ref), third)).statusCode).toBe(400);
     expect((await post({ ...approve(ref), amount: 200 })).statusCode).toBe(400);
     await Promise.all([post(approve(ref)), post(approve(ref), second)]);
+    expect((await post({ ...approve(ref), amount: 1 })).statusCode).toBe(400);
     expect(s.billing.summary(id, sec).balance).toBe(100);
     expect(s.billing.summary(other, sec).balance).toBe(0);
     s.startTrial(id, sec);
     const order = (await post(monthly)).json().billing.rows[0].id;
+    const preview = s.billing.read(id, sec, prices, sec + 604800).rows[0];
+    expect(preview.previewStart).toBe(sec + 604800);
     const settled = (await post(approve(order))).json().billing;
+    expect(settled.ends).toBe(preview.previewEnd);
     expect(settled.balance).toBe(0);
     expect(settled.nextStart).toBe(sec + 604800);
     expect(settled.active).toBe(false);
@@ -59,6 +63,16 @@ it('isolates balances, extends after trial, handles retries, expiry and device r
     const stale = (await post(topup)).json().billing.rows[0].id;
     sec += 600;
     expect((await post(approve(stale))).statusCode).toBe(409);
+    const refund = (key: string) => ({ ...approve(key), action: 'refund' });
+    expect((await post(refund(order))).statusCode).toBe(409);
+    expect((await post(refund(renewal), third)).statusCode).toBe(400);
+    expect((await post(refund(renewal))).statusCode).toBe(200);
+    expect(s.billing.summary(id, sec)).toMatchObject({ balance: 0, ends: settled.ends });
+    await Promise.all([post(refund(order)), post(refund(order), second)]);
+    expect((await post(approve(order))).statusCode).toBe(409);
+    expect((await post(refund(ref))).statusCode).toBe(409);
+    expect(s.billing.summary(id, sec)).toMatchObject({ balance: 100, ends: null });
+    expect(s.billing.receipts(id).filter(r => r.refundId)).toHaveLength(2);
     const sessions = (await post({ confirm: true }, first, 'sessions/revoke-others')).json().sessions;
     expect(sessions).toEqual([{ current: true, issued: sec - 600, expires: expect.any(Number) }]);
     expect((await post(topup, second)).statusCode).toBe(401);
@@ -66,4 +80,32 @@ it('isolates balances, extends after trial, handles retries, expiry and device r
     s.deleteAccount(id);
     expect(s.billing.receipts(id)).toEqual([]);
   } finally { await app.close(); }
+});
+
+it('reconciles all receipts beyond the UI window, including corrections and time boundaries', () => {
+  const s = openAccountStore(':memory:');
+  try {
+    const id = s.loginTelegram('sandbox-test', 0).accountId;
+    const trialEnd = 1800000000;
+    let now = trialEnd - 600;
+    const call = (action: string, props: Record<string, unknown>) => s.billing.change(id, now, prices, trialEnd, { action, ...props });
+    const buy = (plan: string, channel: string) => {
+      expect(call('quote', { plan, channel, amount: 100 })).toBe('ok');
+      const key = s.billing.read(id, now, prices).rows[0].id;
+      expect(call('confirm', { id: key, amount: 100 })).toBe('ok');
+      return key;
+    };
+    for (let i = 0; i < 30; i++) buy('deposit', 'test');
+    const first = buy('monthly', 'wallet');
+    const second = buy('monthly', 'wallet');
+    expect(call('refund', { id: second, amount: 100 })).toBe('ok');
+    now = trialEnd;
+    expect(call('refund', { id: first, amount: 100 })).toBe('closed');
+    const history = s.billing.receipts(id);
+    expect(history).toHaveLength(32);
+    expect(s.billing.read(id, now, prices).rows).toHaveLength(25);
+    const expected = history.reduce((sum, r) => sum + (r.refundId ? 0 : r.plan === 'deposit' ? r.amount : -r.amount), 0);
+    expect(expected).toBe(2900);
+    expect(s.billing.summary(id, now).balance).toBe(expected);
+  } finally { s.close(); }
 });

@@ -241,7 +241,7 @@ export function createProfileView(ctx) {
       S.message = message;
     } catch (e) {
       if (before !== S.session) return;
-      const reasons = { insufficient: 'موجودی کافی نیست. سفارش را لغو کنید و کیف پول را شارژ کنید.',
+      const reasons = { closed: 'این سفارش دیگر قابل تغییر نیست.', pending: 'ابتدا سفارش باز را تأیید یا لغو کنید.', insufficient: 'موجودی کافی نیست. سفارش را لغو کنید و کیف پول را شارژ کنید.',
         limit: 'مبلغ از سقف آزمایشی بیشتر است.', price_changed: 'قیمت تغییر کرده است. سفارش قبلی را لغو کنید.',
         weak_password: 'رمز جدید ضعیف است.', invalid_credentials: 'رمز فعلی درست نیست.' };
       S.message = reasons[e.reason] ?? (kind === 'order' ? 'نتیجه قطعی نیست. قبل از تلاش دوباره وضعیت سفارش را بررسی کنید.' : 'تغییر ثبت نشد. اطلاعات حساب و اتصال را بررسی کنید.');
@@ -277,10 +277,17 @@ export function createProfileView(ctx) {
     const b = S.session?.billing;
     if (b?.mode !== 'sandbox') return null;
     const pending = b.rows.find(r => r.status === 'pending');
-    const order = payload => manage(() => api.sandboxOrder(payload), payload.action === 'confirm' ? 'تراکنش آزمایشی ثبت شد.' : '', 'order');
+    const order = payload => manage(() => api.sandboxOrder(payload), payload.action === 'confirm' ? 'تراکنش آزمایشی ثبت شد.' : payload.action === 'refund' ? 'برگشت آزمایشی ثبت شد.' : '', 'order');
     const quote = (plan, amount, channel) => order({ action: 'quote', plan, amount, channel });
     const status = { paid: 'موفق', expired: 'منقضی', pending: 'در انتظار تأیید', cancelled: 'لغوشده' };
     const channelLabel = r => r.channel === 'wallet' ? 'کیف پول' : 'درگاه آزمایشی';
+    const comparison = (plan, amount) => {
+      const months = { monthly: 1, quarterly: 3, annual: 12 }[plan];
+      if (months === 1) return null;
+      const diff = months * b.prices.monthly - amount;
+      return note('میانگین ماهانه حدود ' + money(Math.round(amount / months)) +
+        (diff === 0 ? '' : ' · در مجموع ' + money(Math.abs(diff)) + (diff > 0 ? ' کمتر' : ' بیشتر') + ' از خرید ماه‌به‌ماه'));
+    };
     return card('pf-sandbox', 'کیف پول و اشتراک آزمایشی',
       note('این بخش آزمایشی است. پولی جابه‌جا نمی‌شود و تمدید خودکار ندارد.'),
       h('p', { class: 'pf-state', text: 'موجودی آزمایشی · ' + money(b.balance) }),
@@ -288,16 +295,25 @@ export function createProfileView(ctx) {
       pending ? h('div', { class: 'pf-slot' },
         h('strong', { text: labels[pending.plan] + ' · ' + money(pending.amount) }),
         note(channelLabel(pending) + ' · اعتبار سفارش تا ' + tehran(pending.created + 600)),
+        pending.previewStart && note('اگر الان تأیید کنید، دوره از ' + tehran(pending.previewStart) + ' تا ' + tehran(pending.previewEnd) + ' به وقت تهران خواهد بود.'),
+        pending.channel === 'wallet' && note('مانده پس از پرداخت · ' + money(b.balance - pending.amount)),
         button('تأیید پرداخت آزمایشی', () => order({ action: 'confirm', id: pending.id, amount: pending.amount })),
         button('لغو سفارش', () => order({ action: 'cancel', id: pending.id })))
         : [details('شارژ آزمایشی', ...[...new Set(Object.values(b.prices))].map(n => button(money(n), () => quote('deposit', n, 'test')))),
           note('اشتراک کامل بسراه · اعتبار باقی‌مانده حفظ می‌شود.'),
           Object.entries(b.prices).map(([plan, amount]) => details(labels[plan] + ' · ' + money(amount),
+            comparison(plan, amount),
             button('پرداخت مستقیم', () => quote(plan, amount, 'test')),
             b.balance >= amount ? button('پرداخت از کیف پول', () => quote(plan, amount, 'wallet')) : note('موجودی کیف پول کافی نیست.')))],
-      details('سابقه و رسیدها', b.rows.length ? b.rows.map(r => details(labels[r.plan] + ' · ' + status[r.status] + ' · ' + money(r.amount),
+      details('سابقه و رسیدها', b.rows.length ? b.rows.map(r => details(labels[r.plan] + ' · ' + (r.refundId ? 'برگشت خورده' : status[r.status]) + ' · ' + money(r.amount),
         note(channelLabel(r) + ' · ' + tehran(r.paid ?? r.created)), note('شناسهٔ سفارش'), h('code', { dir: 'ltr', text: r.id }),
-        r.ends && note(tehran(r.starts) + ' تا ' + tehran(r.ends)))) : note('تراکنشی ثبت نشده است.')),
+        r.ends && note(tehran(r.starts) + ' تا ' + tehran(r.ends)),
+        r.refundId && [note('رسید برگشت به روش پرداخت اولیه · ' + tehran(r.refundedAt)), h('code', { dir: 'ltr', text: r.refundId })],
+        !pending && r.refundable && button('برگشت دورهٔ شروع‌نشده', () => {
+          if (globalThis.confirm('دورهٔ آینده لغو و ' + money(r.amount) + ' به ' + channelLabel(r) + ' برگردانده شود؟')) {
+            return order({ action: 'refund', id: r.id, amount: r.amount });
+          }
+        }))) : note('تراکنشی ثبت نشده است.')),
       button('به‌روزرسانی وضعیت', () => manage(() => api.accountSession(), '')));
   }
   function accessCard() {
@@ -310,6 +326,7 @@ export function createProfileView(ctx) {
         : trial?.status === 'eligible' ? 'با انتخاب شروع، دورهٔ هفت‌روزهٔ شما همان لحظه آغاز می‌شود. این فرصت فقط یک بار در اختیار شماست.'
         : trial?.status === 'unverified' ? 'برای شروع دورهٔ آزمایشی هفت‌روزه، شمارهٔ همراه حساب بسراه را تأیید کنید.'
         : 'دورهٔ آزمایشی هفت‌روزه هنوز فعال نیست. ورود به حساب دوره را شروع نمی‌کند.'),
+      trial?.status === 'eligible' && S.session.serverTime ? note('با شروع در زمان نمایش این صفحه، پایان دوره ' + tehran(S.session.serverTime + 604800) + ' به وقت تهران است. مبلغی خودکار برداشت نمی‌شود.') : null,
       trial?.status === 'eligible' ? accessButton('شروع دورهٔ آزمایشی ۷ روزه', 'trial') : null);
   }
 
