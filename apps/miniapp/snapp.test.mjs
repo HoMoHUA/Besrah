@@ -22,8 +22,10 @@ test('the session is kept on this device only after validation, and «قطع ا�
   store.setSnappSession({ access: 'short' }, '4567');
   assert.equal(store.snappSession(), null, 'a malformed session is ignored');
   store.setSnappSession(SESSION, '4567');
-  assert.deepEqual(createStore(storage).snappSession(), SESSION, 'survives a reload');
-  assert.equal(createStore(storage).snappLink().phoneHint, '4567');
+  assert.deepEqual(store.snappSession(), SESSION);
+  assert.equal(store.snappLink().phoneHint, '4567');
+  assert.equal(storage.getItem('besrah:snapp-session:v1'), null);
+  assert.equal(createStore(storage).snappSession(), null);
   store.setSnappSession(null);
   assert.equal(createStore(storage).snappLink(), null);
   assert.equal(validSnappSession(SESSION), true);

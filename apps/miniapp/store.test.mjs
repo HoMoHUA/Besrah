@@ -78,3 +78,19 @@ test('clearing recents and change listeners', () => {
   assert.deepEqual(seen, ['recents', 'recents', 'favs']);
   assert.deepEqual(store.recents(), []);
 });
+
+test('retire legacy credentials and reset only profile data, preserving reminder cancellation', () => {
+  const storage = memory({ [KEYS.snapp]: 'legacy', [KEYS.tapsi]: 'legacy', [KEYS.snappPay]: 'legacy',
+    'besrah-reminder-record': 'keep', unrelated: 'keep' });
+  const store = createStore(storage);
+  for (const k of [KEYS.snapp, KEYS.tapsi, KEYS.snappPay]) assert.equal(storage.getItem(k), null);
+  const session = { accessToken: 'a'.repeat(25), refreshToken: 'b'.repeat(25) };
+  store.setTapsiSession(session, '1234');
+  assert.deepEqual(store.tapsiSession(), session);
+  assert.equal(storage.getItem(KEYS.tapsi), null);
+  for (const key of Object.values(KEYS)) storage.setItem(key, 'local');
+  assert.equal(store.clearLocalProfile(), true);
+  store.setTapsiSession(session);
+  assert.equal(store.tapsiSession(), null);
+  assert.deepEqual([...storage.data.keys()], ['besrah-reminder-record', 'unrelated']);
+});

@@ -206,3 +206,38 @@ test('online relevance prioritizes linked products, while cheapest and expensive
   assert.deepEqual(names(), ['unlinked-1', 'linked-1', 'unlinked-2', 'linked-2']);
   assert.equal(calls.at(-1).sort, 'expensive'); assert.equal(calls.at(-1).page, 2);
 });
+
+test('explicit shop budget overrides profile even when custom or equal to an existing chip', async t => {
+  const { view, requests } = setup(t, null, { shopBudgetToman: 2000000 });
+  view.onShow(); await flushView();
+  view.onShow({ q: 'هدفون', budget: 2000000 }); await flushView();
+  assert.doesNotMatch(text(view), /در پروفایل گذاشته اید/);
+  view.onShow({ q: 'هدفون', budget: 3000000 }); await flushView();
+  assert.match(requests.at(-1), /maxPrice=3000000/);
+  assert.doesNotMatch(text(view), /در پروفایل گذاشته اید/);
+});
+
+for (const action of ['hide', 'switch', 'manual', 'denied']) {
+  test('nearby location lifecycle: ' + action, async t => {
+    let finish, fail;
+    const points = [];
+    installFoodDom(t, { browser: (ok, bad) => { finish = ok; fail = bad; } });
+    const place = { id: 'p1234', title: 'دفتر', kind: 'work', lat: 36.2, lon: 59.4 };
+    const view = createShopView({ api: {}, actions: { go() {} }, store: { places: () => [place] },
+      snappPay: { linked: () => true, account: async () => ({}),
+        instore: async (_, at) => { points.push(at); return []; },
+        search: async () => ({ products: [], stores: [], hasNext: false }) } });
+    view.onShow({ q: 'هدفون' }); await flushView();
+    const tap = async label => { await button(view.el, label).dispatch('click'); await flushView(); };
+    await tap('حضوری نزدیک من');
+    await tap('فروشگاه‌های حضوری نزدیک من');
+    if (action === 'hide') view.onHide();
+    if (action === 'switch') await tap('اسنپ‌پی آنلاین');
+    if (action === 'denied') { fail({ code: 1 }); await flushView(); }
+    const manual = action === 'manual' || action === 'denied';
+    if (manual) await tap('دفتر');
+    if (action !== 'denied') finish({ coords: { latitude: 36.3, longitude: 59.6 } });
+    await flushView();
+    assert.deepEqual(points, manual ? [{ lat: place.lat, lon: place.lon }] : []);
+  });
+}

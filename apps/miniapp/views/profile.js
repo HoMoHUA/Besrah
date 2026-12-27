@@ -139,7 +139,21 @@ export function createProfileView(ctx) {
     catch (error) { S.message = error?.kind === 'rate_limited' ? 'تلاش های زیاد؛ چند لحظه بعد دوباره امتحان کنید.' : 'ورود انجام نشد. برنامه را از داخل تلگرام دوباره باز کنید.'; }
     S.busy = false; draw();
   }
-  async function logout() { S.busy = true; draw(); try { await api.accountLogout(); } catch { /* cookie expires anyway */ } S.session = null; S.phase = 'guest'; S.busy = false; S.exportText = ''; phoneCard?.reset(); draw(); refresh(); }
+  function disconnectProviders() {
+    store.setSnappSession?.(null);
+    store.setSnappPaySession?.(null);
+    store.setTapsiSession?.(null);
+  }
+  async function logout() {
+    S.busy = true; S.message = ''; draw();
+    try { await api.accountLogout(); } catch {
+      S.busy = false; S.exportText = ''; S.message = 'خروج از سرور تأیید نشد. اتصال را بررسی کنید و دوباره خروج را بزنید.';
+      draw(); return;
+    }
+    disconnectProviders();
+    S.session = null; S.phase = 'guest'; S.busy = false; S.exportText = '';
+    phoneCard?.reset(); draw(); refresh();
+  }
   async function toggleSync() {
     if (!S.session?.authenticated || S.busy) return;
     const grant = !synced(); S.busy = true; draw();
@@ -158,7 +172,7 @@ export function createProfileView(ctx) {
   async function deleteAccount() {
     if (!S.confirmDelete) { S.confirmDelete = true; draw(); return; }
     S.busy = true; draw();
-    try { await api.accountDelete(); S.session = null; S.phase = 'guest'; S.confirmDelete = false; S.exportText = ''; S.message = 'حساب و داده های همگام شده حذف شد.'; }
+    try { await api.accountDelete(); disconnectProviders(); S.session = null; S.phase = 'guest'; S.confirmDelete = false; S.exportText = ''; S.message = 'حساب و داده های همگام شده حذف شد.'; }
     catch { S.message = 'حذف حساب انجام نشد.'; }
     S.busy = false; draw(); refresh();
   }
@@ -250,7 +264,12 @@ export function createProfileView(ctx) {
         h('div', { class: 'fd-row' }, chip('روشن', synced(), () => { if (!synced()) toggleSync(); }), chip('خاموش', !synced(), () => { if (synced()) toggleSync(); })),
         note('با خاموش کردن، نسخهٔ همگام شده از سرور پاک می شود و نسخهٔ این دستگاه می ماند.')) : null,
       h('div', { class: 'fd-actions' },
-        h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { store.clearRecents(); store.setPrefs({}); store.clearSavedChoices?.(); store.clearMealPlan?.(); store.clearDismissed?.(); S.message = 'ایستگاه های اخیر و ترجیحات این دستگاه پاک شد.'; draw(); refreshCode().then(draw); } }, 'پاک کردن داده های این دستگاه'),
+        h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { store.clearRecents(); store.setPrefs({}); store.clearSavedChoices?.(); store.clearMealPlan?.(); store.clearDismissed?.(); S.message = 'ایستگاه های اخیر و ترجیحات این دستگاه پاک شد.'; draw(); refreshCode().then(draw); } }, 'پاک کردن اخیرها، ترجیحات، انتخاب‌ها و برنامهٔ غذا'),
+        h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => {
+          if (!globalThis.confirm('نشانی‌ها، برنامه‌ها، تاریخچهٔ اعتبار، اتصال سرویس‌ها، تنظیمات و ذخیره‌های محلی پاک و صفحه بازخوانی می‌شود. حساب بسراه، اطلاعات همگام‌شده و یادآورها باقی می‌مانند. سفر جاری لغو نمی‌شود. ادامه می‌دهید؟')) return;
+          if (!store.clearLocalProfile()) globalThis.alert('پاک‌سازی کامل نشد. داده‌های سایت را از تنظیمات مرورگر بررسی کنید.');
+          globalThis.location.reload();
+        } }, 'پاک کردن پروفایل محلی و قطع اتصال سرویس‌ها'),
         S.phase === 'user' ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], disabled: S.busy ? 'true' : null, onClick: exportData }, 'دریافت داده های حساب') : null,
         S.phase === 'user' ? h('button', { type: 'button', class: ['cm-btn', S.confirmDelete ? 'pf-danger' : 'cm-btn--ghost'], disabled: S.busy ? 'true' : null, onClick: deleteAccount }, S.confirmDelete ? 'برای حذف دوباره لمس کنید' : 'حذف حساب') : null),
       S.exportText ? h('pre', { class: 'pf-export', tabindex: '0', 'aria-label': 'داده های حساب' }, S.exportText) : null,

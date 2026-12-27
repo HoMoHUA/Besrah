@@ -1,3 +1,4 @@
+import { catalogCache } from '../catalog-cache.js';
 // GET /app/api/food/search and /app/api/food/vendor. The index loads on first use and only then: a missing or corrupt
 // file answers 503 for food and never touches transit or startup.
 import type { FastifyInstance, FastifyReply } from 'fastify';
@@ -21,12 +22,7 @@ const num = (v: unknown): number | null | undefined => {
 export interface FoodRoutesOptions { index?: FoodIndex | null; loader?: () => FoodIndex; now?: () => number }
 
 export function registerFood(app: FastifyInstance, opts: FoodRoutesOptions = {}) {
-  let index: FoodIndex | null | undefined = opts.index;
-  const get = (): FoodIndex | null => {
-    if (index !== undefined) return index;
-    try { index = (opts.loader ?? loadFoodIndex)(); } catch { index = null; }
-    return index;
-  };
+  const { get, status } = catalogCache(opts.index, opts.loader ?? loadFoodIndex, opts.now ?? Date.now);
   const head = (reply: FastifyReply) => reply.header('Cache-Control', 'private, max-age=30').header('X-Content-Type-Options', 'nosniff');
   const bad = (reply: FastifyReply, field?: string) => head(reply).code(400).send({ error: 'bad_request', field: field ?? null });
   const unavailable = (reply: FastifyReply) => head(reply).code(503).send({ error: 'food_index_unavailable' });
@@ -47,7 +43,7 @@ export function registerFood(app: FastifyInstance, opts: FoodRoutesOptions = {})
     const source = q.source === undefined ? null : SOURCES[String(q.source)];
     if (q.source !== undefined && !source) return bad(reply, 'source');
     const maxPrice = num(q.maxPrice), minPrice = num(q.minPrice), radiusKm = num(q.radiusKm), limit = num(q.limit), offset = num(q.offset);
-    for (const [name, v, lo, hi] of [['maxPrice', maxPrice, 1000, 100_000_000], ['minPrice', minPrice, 0, 100_000_000], ['radiusKm', radiusKm, 0.1, 30], ['limit', limit, 1, 30], ['offset', offset, 0, 400]] as const) {
+    for (const [name, v, lo, hi] of [['maxPrice', maxPrice, 1000, 1_000_000_000], ['minPrice', minPrice, 0, 100_000_000], ['radiusKm', radiusKm, 0.1, 30], ['limit', limit, 1, 30], ['offset', offset, 0, 400]] as const) {
       if (v === null || (v !== undefined && (v < lo || v > hi))) return bad(reply, name);
     }
     const vertical = q.vertical === undefined ? undefined : String(q.vertical);
@@ -87,4 +83,5 @@ export function registerFood(app: FastifyInstance, opts: FoodRoutesOptions = {})
     if (!detail) return head(reply).code(404).send({ error: 'unknown_vendor' });
     return head(reply).send(detail);
   });
+  return status;
 }

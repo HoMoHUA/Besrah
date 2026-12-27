@@ -1,7 +1,7 @@
 // Validation of a model's answer and the reply the person sees. Both are deterministic: the model may only choose an
 // intent and copy words that are in the question (or in Besrah's own vocabulary); every number comes from parse.ts;
 // the reply is a fixed template, so it can never contain a time, price or place the person did not write.
-import { compact, genericFood, normalize, snapBudget, FOOD_BUDGETS, SHOP_BUDGETS, INTENTS, VERTICALS, amounts, type AskParams, type Intent, type Vertical } from './parse.js';
+import { compact, genericFood, normalize, statedBudget, INTENTS, VERTICALS, amounts, type AskParams, type Intent, type Vertical } from './parse.js';
 
 export interface AskAnswer { intent: Intent; params: AskParams }
 
@@ -35,7 +35,7 @@ export function validateModelAnswer(raw: unknown, question: string, ctx: { stati
     if (q && !generic) params.q = q;
     if (intent === 'food' && typeof r.vertical === 'string' && (VERTICALS as readonly string[]).includes(r.vertical)) params.vertical = r.vertical as Vertical;
     else if (generic) params.vertical = generic;
-    const budget = snapBudget(amounts(question)[0], intent === 'food' ? FOOD_BUDGETS : SHOP_BUDGETS);
+    const budget = statedBudget(amounts(question)[0]);
     if (budget) params.budget = budget;
     if (intent === 'food' && r.near === true && /نزدیک|اطراف|دور و بر|nazdik/.test(normalize(question))) params.near = true;
     if (intent === 'shop' && !params.q) return null;

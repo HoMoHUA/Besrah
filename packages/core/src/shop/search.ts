@@ -1,3 +1,4 @@
+import { catalogCache } from '../catalog-cache.js';
 // Shopping: read-only search over a curated, versioned offer snapshot. Prices are what product pages declared at `observedAt`;
 // nothing here is live, "cheapest on the market" is never claimed, stock and shipping stay unknown, unresolved prices stay unresolved.
 import { readFileSync } from 'node:fs';
@@ -67,13 +68,12 @@ export function shopProduct(catalog: ShopCatalog, id: string, nowMs: number) {
 
 export interface ShopRoutesOptions { catalog?: ShopCatalog | null; loader?: () => ShopCatalog; now?: () => number }
 export function registerShop(app: FastifyInstance, opts: ShopRoutesOptions = {}) {
-  let catalog: ShopCatalog | null | undefined = opts.catalog;
-  const get = (): ShopCatalog | null => { if (catalog !== undefined) return catalog; try { catalog = (opts.loader ?? loadShopCatalog)(); } catch { catalog = null; } return catalog; };
+  const { get, status } = catalogCache(opts.catalog, opts.loader ?? loadShopCatalog, opts.now ?? Date.now);
   const head = (r: FastifyReply) => r.header('Cache-Control', 'private, max-age=30').header('X-Content-Type-Options', 'nosniff');
   const bad = (r: FastifyReply, field: string) => head(r).code(400).send({ error: 'bad_request', field });
   const int = (v: unknown, lo: number, hi: number): number | undefined | null => {
     if (v === undefined) return undefined;
-    if (typeof v !== 'string' || !/^\d{1,9}$/.test(v)) return null;
+    if (typeof v !== 'string' || !/^\d{1,11}$/.test(v)) return null;
     const n = Number(v); return n < lo || n > hi ? null : n;
   };
   app.get<{ Querystring: Record<string, unknown> }>('/app/api/shop/search', async (req, reply) => {
@@ -95,4 +95,5 @@ export function registerShop(app: FastifyInstance, opts: ShopRoutesOptions = {})
     const dto = shopProduct(c, q.id, opts.now?.() ?? Date.now());
     return dto ? head(reply).send(dto) : head(reply).code(404).send({ error: 'unknown_product' });
   });
+  return status;
 }

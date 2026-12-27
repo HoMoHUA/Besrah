@@ -68,8 +68,15 @@ export function buildServer(opts: { now?: () => number; foodStatusFetch?: typeof
     return fetchTapsifoodStatus({ vendorCode: req.query.vendor, ...point }, opts.foodStatusFetch);
   });
 
-  registerFood(app, { now, ...opts.food });
-  registerShop(app, { now, ...opts.shop });
+  const foodState = registerFood(app, { now, ...opts.food });
+  const shopState = registerShop(app, { now, ...opts.shop });
+  // Passive diagnostics: do not force a large synchronous read from monitoring.
+  app.get('/health/catalogs', async (_req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const food = foodState(), shop = shopState();
+    if ([food, shop].some(s => s.state === 'unavailable')) reply.code(503);
+    return { food, shop };
+  });
   // V2 is a separate opt-in service: NEVER swap v1 catalog or alter legacy routes.
   // No source is read at startup unless enabled. Missing/invalid staging data yields 503 only for V2.
   const v2Enabled = process.env.BESRAH_SHOP_V2_ENABLED === '1';

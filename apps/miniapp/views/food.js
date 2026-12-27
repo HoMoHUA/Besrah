@@ -80,7 +80,7 @@ export function createFoodView(ctx) {
   function schedule() { clearTimeout(timer); timer = setTimeout(() => run(true), DEBOUNCE_MS); }
 
   async function run(reset) {
-    clearTimeout(timer);
+    clearTimeout(timer); timer = 0;
     controller?.abort(); controller = new AbortController();
     const mine = controller, offset = reset ? 0 : S.offset;
     if (reset) { S.status = 'loading'; S.vendors = []; } else S.status = 'more';
@@ -175,7 +175,7 @@ export function createFoodView(ctx) {
         [['all', 'همه'], ['snappfood', 'اسنپ فود'], ['tapsifood', 'تپسی فود']].map(([k, label]) => chip(label, S.source === k, () => { S.source = k; run(true); }))),
       S.fromProfile && S.budget !== null ? h('p', { class: 'fd-note', text: 'این سقف را خودتان در پروفایل گذاشته اید؛ همین جا می توانید عوضش کنید.' }) : null,
       h('div', { class: 'fd-row', role: 'group', 'aria-label': 'سقف قیمت هر قلم' },
-        BUDGETS.map(b => chip(b === null ? 'بدون سقف' : `تا ${fa((b / 1000).toLocaleString('en-US'))} هزار`, S.budget === b, () => { S.budget = b; S.fromProfile = false; run(true); }))),
+        (BUDGETS.includes(S.budget) ? BUDGETS : [...BUDGETS, S.budget]).map(b => chip(b === null ? 'بدون سقف' : `تا ${fa((b / 1000).toLocaleString('en-US'))} هزار`, S.budget === b, () => { S.budget = b; S.fromProfile = false; run(true); }))),
       S.q.trim() ? h('div', { class: 'fd-row', role: 'group', 'aria-label': 'نمایش نتیجه' },
         chip('غذاها، ارزان‌ترین اول', S.view === 'items', () => { S.view = 'items'; if (S.sort === 'relevance' || S.sort === 'rating') S.sort = 'price'; run(true); }),
         chip('فروشگاه‌ها', S.view === 'vendors', () => { S.view = 'vendors'; run(true); })) : null,
@@ -373,6 +373,6 @@ export function createFoodView(ctx) {
       else run(true);
       return true;
     },
-    onHide() { locationGeneration++; if (S.nearState === 'locating') S.nearState = 'idle'; needsRefresh = S.status === 'loading' || S.status === 'more'; controller?.abort(); controller = null; clearTimeout(timer); },
+    onHide() { needsRefresh ||= S.nearState === 'locating'; locationGeneration++; if (S.nearState === 'locating') S.nearState = 'idle'; needsRefresh ||= Boolean(timer) || S.status === 'loading' || S.status === 'more' || S.status === 'idle'; controller?.abort(); controller = null; clearTimeout(timer); timer = 0; },
   };
 }

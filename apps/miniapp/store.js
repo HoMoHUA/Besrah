@@ -1,4 +1,4 @@
-// Device-local preferences. Only station NAMES and display preferences are kept — never coordinates.
+// Device-local preferences. Saved addresses include coordinates. Provider sessions are memory-only.
 // The storage object is injected so the module is testable and survives blocked/full storage.
 export const KEYS = Object.freeze({
   recents: 'besrah:recents', favs: 'besrah:favs', last: 'besrah:last', theme: 'besrah:theme', prefs: 'besrah:prefs', suggest: 'besrah:suggest-location', choices: 'besrah:explicit-saves:v1', mealPlan: 'besrah:meal-plan:v1', dismissed: 'besrah:dismissed-suggestions:v1', activeTrip: 'besrah:active-trip:v1', snapp: 'besrah:snapp-session:v1', tapsi: 'besrah:tapsi-session:v1', snappPay: 'besrah:snapppay-session:v1',
@@ -262,33 +262,48 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
   };
 
   let snapp = null, snappPay = null, tapsi = null;
-  try { const v = JSON.parse(read(KEYS.tapsi)); if (v && validTapsiSession(v.session) && /^\d{4}$/.test(v.phoneHint ?? '')) tapsi = { session: v.session, phoneHint: v.phoneHint, since: Number(v.since) || null }; } catch { tapsi = null; }
-  try { const v = JSON.parse(read(KEYS.snappPay)); if (v && validSnappPaySession(v.session) && /^\d{4}$/.test(v.phoneHint ?? '')) snappPay = { session: v.session, phoneHint: v.phoneHint, since: Number(v.since) || null }; } catch { snappPay = null; }
-  try { const v = JSON.parse(read(KEYS.snapp)); if (v && validSnappSession(v.session) && /^\d{4}$/.test(v.phoneHint ?? '')) snapp = { session: v.session, phoneHint: v.phoneHint, since: Number(v.since) || null }; } catch { snapp = null; }
+  // Retire old persisted sessions without ever deserializing their credentials.
+  for (const key of [KEYS.snapp, KEYS.snappPay, KEYS.tapsi]) {
+    try { storage?.removeItem(key); } catch { /* blocked storage */ }
+  }
   return {
+    // Reload immediately after this operation to discard in-memory view state.
+    // Leave cancellation handles for active reminders and opt-out flags intact.
+    clearLocalProfile() {
+      if (!storage) return false;
+      let complete = true;
+      for (const key of [...Object.values(KEYS), 'besrah:services:v1']) {
+        try {
+          storage.removeItem(key);
+          if (storage.getItem(key) !== null) complete = false;
+        } catch { complete = false; }
+      }
+      snapp = snappPay = tapsi = null;
+      return complete;
+    },
     snappPayLink: () => (snappPay ? { phoneHint: snappPay.phoneHint, since: snappPay.since } : null),
     snappPaySession: () => snappPay?.session ?? null,
     setSnappPaySession(session, phoneHint) {
       if (session === null) { snappPay = null; try { storage?.removeItem(KEYS.snappPay); } catch { /* ignore */ } emit('snappPay'); return; }
-      if (!validSnappPaySession(session)) return;
+      if (!validSnappPaySession(session) || (!snappPay && phoneHint === undefined)) return;
       snappPay = { session, phoneHint: /^\d{4}$/.test(phoneHint ?? '') ? phoneHint : (snappPay?.phoneHint ?? '0000'), since: snappPay?.since ?? Date.now() };
-      write(KEYS.snappPay, JSON.stringify(snappPay)); emit('snappPay');
+      emit('snappPay');
     },
     tapsiLink: () => (tapsi ? { phoneHint: tapsi.phoneHint, since: tapsi.since } : null),
     tapsiSession: () => tapsi?.session ?? null,
     setTapsiSession(session, phoneHint) {
       if (session === null) { tapsi = null; try { storage?.removeItem(KEYS.tapsi); } catch { /* ignore */ } emit('tapsi'); return; }
-      if (!validTapsiSession(session)) return;
+      if (!validTapsiSession(session) || (!tapsi && phoneHint === undefined)) return;
       tapsi = { session: { accessToken: session.accessToken, refreshToken: session.refreshToken }, phoneHint: /^\d{4}$/.test(phoneHint ?? '') ? phoneHint : (tapsi?.phoneHint ?? '0000'), since: tapsi?.since ?? Date.now() };
-      write(KEYS.tapsi, JSON.stringify(tapsi)); emit('tapsi');
+      emit('tapsi');
     },
     snappLink: () => (snapp ? { phoneHint: snapp.phoneHint, since: snapp.since } : null),
     snappSession: () => snapp?.session ?? null,
     setSnappSession(session, phoneHint) {
       if (session === null) { snapp = null; try { storage?.removeItem(KEYS.snapp); } catch { /* ignore */ } emit('snapp'); return; }
-      if (!validSnappSession(session)) return;
+      if (!validSnappSession(session) || (!snapp && phoneHint === undefined)) return;
       snapp = { session, phoneHint: /^\d{4}$/.test(phoneHint ?? '') ? phoneHint : (snapp?.phoneHint ?? '0000'), since: snapp?.since ?? Date.now() };
-      write(KEYS.snapp, JSON.stringify(snapp)); emit('snapp');
+      emit('snapp');
     },
     recents: () => [...state.recents],
     favourites: () => [...state.favs],
