@@ -20,7 +20,6 @@ export function addMonths(sec: number, months: number) {
 type Row = { id: string; plan: keyof Prices | 'deposit'; channel: 'wallet' | 'test'; amount: number;
   delta: number; created: number; paid: number | null; starts: number | null; ends: number | null;
   refundId: string | null; refundedAt: number | null;
-  previewStart?: number; previewEnd?: number; refundable?: boolean;
   status: 'pending' | 'paid' | 'cancelled' | 'expired' };
 export function openBilling(db: DatabaseSync, tx: <T>(fn: () => T) => T) {
   db.exec(`CREATE TABLE IF NOT EXISTS sandbox_orders (
@@ -43,7 +42,7 @@ export function openBilling(db: DatabaseSync, tx: <T>(fn: () => T) => T) {
     return { ...totals, active: next.first !== null && next.first <= now, nextStart: next.first };
   }
   function read(owner: string, now: number, prices: Prices, trialEnd = 0) {
-    const rows = db.prepare('SELECT ' + columns + ' FROM sandbox_orders WHERE owner=? ORDER BY created DESC, rowid DESC LIMIT 25').all(owner) as Row[];
+    const rows: (Row & { previewStart?: number; previewEnd?: number; refundable?: boolean })[] = db.prepare('SELECT ' + columns + ' FROM sandbox_orders WHERE owner=? ORDER BY created DESC, rowid DESC LIMIT 25').all(owner) as Row[];
     const current = summary(owner, now);
     for (const row of rows) {
       if (row.status === 'pending' && row.created + 600 <= now) row.status = 'expired';
