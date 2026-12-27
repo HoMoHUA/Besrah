@@ -430,7 +430,9 @@ function paintMenu() {
 /* ── start ── */
 // Offline shell (same worker as metro reminders): registered after load so it never delays the first screen.
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('reminder-sw.js', { scope: './' }).catch(() => {}); }, { once: true });
+  const registerWorker = () => navigator.serviceWorker.register('reminder-sw.js', { scope: './' }).catch(() => {});
+  if (document.readyState === 'complete') registerWorker();
+  else window.addEventListener('load', registerWorker, { once: true });
 }
 panel.append(views.home.el);
 views.home.onShow?.();

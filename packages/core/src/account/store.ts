@@ -58,7 +58,14 @@ export const THROTTLE_MAX_FAILS = 5, THROTTLE_WINDOW_SEC = 900, THROTTLE_LOCK_SE
 export interface ConsentState { status: 'granted' | 'revoked'; version: number; updatedAt: number }
 /** v2 codes carry the type's two-word name (derived from the stored code; see profile/type.ts). */
 export interface StoredProfile { code: string; codeVersion: number; updatedAt: number; name?: string }
+export type Trial = { status: 'eligible' | 'unverified' } | { status: 'trialing' | 'expired'; startedAt: number; endsAt: number };
+
 export interface AccountStore {
+  reserveOtp(accountId: string, digest: string, now: number): boolean;
+  cancelOtp(accountId: string, digest: string): void;
+  verifyOtp(accountId: string, digest: string, now: number): boolean;
+  trial(accountId: string, nowSec: number): Trial;
+  startTrial(accountId: string, nowSec: number): Trial;
   loginTelegram(telegramId: string, nowSec: number): { accountId: string; created: boolean };
   createSession(accountId: string, nowSec: number): { token: string; expiresAt: number };
   getSession(token: string, nowSec: number): { accountId: string } | null;
@@ -106,9 +113,14 @@ export function openAccountStore(path: string): AccountStore {
     CREATE TABLE IF NOT EXISTS profile(account_id TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE, code TEXT NOT NULL, code_version INTEGER NOT NULL, updated_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS credential(account_id TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE, password_hash TEXT NOT NULL, updated_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS person(account_id TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE, first_name TEXT NOT NULL, last_name TEXT NOT NULL, phone_verified INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS phone_otp(account_id TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE,
+      digest TEXT, sent_at INTEGER NOT NULL, attempts INTEGER NOT NULL, window_start INTEGER NOT NULL, sends INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS trials(account_id TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE, started_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS auth_throttle(key TEXT PRIMARY KEY, fails INTEGER NOT NULL, window_start INTEGER NOT NULL, locked_until INTEGER NOT NULL);
     INSERT INTO meta(k, v) VALUES('schema', '3') ON CONFLICT(k) DO UPDATE SET v = '3' WHERE CAST(v AS INTEGER) < 3;`);
   const q = {
+    trial: db.prepare('SELECT started_at AS startedAt FROM trials WHERE account_id = ?'),
+    startTrial: db.prepare('INSERT INTO trials(account_id, started_at) VALUES (?, ?) ON CONFLICT(account_id) DO NOTHING'),
     findIdentity: db.prepare('SELECT account_id AS accountId FROM identity WHERE provider = ? AND subject = ?'),
     insertAccount: db.prepare('INSERT INTO account(id, created_at) VALUES(?, ?)'),
     insertIdentity: db.prepare('INSERT INTO identity(provider, subject, account_id, linked_at) VALUES(?, ?, ?, ?)'),
@@ -145,6 +157,41 @@ export function openAccountStore(path: string): AccountStore {
   const tx = <T>(fn: () => T): T => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
 
   const store: AccountStore = {
+    reserveOtp: (id, digest, now) => tx(() => {
+      db.prepare('DELETE FROM phone_otp WHERE window_start <= ? AND sent_at <= ?').run(now - 3600, now - 120);
+      db.prepare('UPDATE phone_otp SET digest = NULL WHERE sent_at <= ? AND digest IS NOT NULL').run(now - 120);
+      const old = db.prepare('SELECT sent_at, window_start, sends FROM phone_otp WHERE account_id = ?').get(id) as
+        { sent_at: number; window_start: number; sends: number } | undefined;
+      if (old && (old.sent_at + 60 > now || (old.window_start + 3600 > now && old.sends >= 5))) return false;
+      const same = old && old.window_start + 3600 > now;
+      db.prepare('INSERT OR REPLACE INTO phone_otp VALUES (?, ?, ?, 0, ?, ?)').run(id, digest, now,
+        same ? old.window_start : now, same ? old.sends + 1 : 1);
+      return true;
+    }),
+    cancelOtp(id, digest) {
+      db.prepare('UPDATE phone_otp SET digest = NULL WHERE account_id = ? AND digest = ?').run(id, digest);
+    },
+    verifyOtp: (id, digest, now) => tx(() => {
+      const match = db.prepare('UPDATE phone_otp SET digest = NULL WHERE account_id = ? AND digest = ? AND attempts < 5 AND sent_at > ?')
+        .run(id, digest, now - 120);
+      if (!match.changes) {
+        db.prepare('UPDATE phone_otp SET attempts = attempts + 1, digest = CASE WHEN attempts >= 4 OR sent_at <= ? THEN NULL ELSE digest END WHERE account_id = ? AND digest IS NOT NULL').run(now - 120, id);
+        return false;
+      }
+      return Boolean(db.prepare('UPDATE person SET phone_verified = 1, updated_at = ? WHERE account_id = ? AND phone_verified = 0').run(now, id).changes);
+    }),
+    trial(accountId, nowSec) {
+      const person = store.getPerson(accountId);
+      if (!person?.phoneVerified || !person.phone) return { status: 'unverified' };
+      const row = q.trial.get(accountId) as { startedAt: number } | undefined;
+      if (!row) return { status: 'eligible' };
+      const endsAt = row.startedAt + 7 * 86400;
+      return { status: nowSec < endsAt ? 'trialing' : 'expired', startedAt: row.startedAt, endsAt };
+    },
+    startTrial: (accountId, nowSec) => tx(() => {
+      if (store.trial(accountId, nowSec).status === 'eligible') q.startTrial.run(accountId, nowSec);
+      return store.trial(accountId, nowSec);
+    }),
     loginTelegram: (telegramId, nowSec) => tx(() => {
       const found = q.findIdentity.get('telegram', telegramId) as { accountId: string } | undefined;
       if (found) return { accountId: found.accountId, created: false };
@@ -209,7 +256,7 @@ export function openAccountStore(path: string): AccountStore {
       const account = q.account.get(accountId) as { createdAt: number } | undefined;
       const person = store.getPerson(accountId);
       return { schemaVersion: 2, exportedAt: nowSec, account: account ? { createdAt: account.createdAt } : null,
-        person, identities: q.identities.all(accountId), consents: store.consents(accountId), preferences: store.getPreferences(accountId), profile: store.getProfile(accountId) };
+        person, ...(q.trial.get(accountId) ? { trial: q.trial.get(accountId) } : {}), identities: q.identities.all(accountId), consents: store.consents(accountId), preferences: store.getPreferences(accountId), profile: store.getProfile(accountId) };
     },
     findPhoneAccount(phone) { return (q.findPhone.get(phone) as { accountId: string } | undefined)?.accountId ?? null; },
     registerPhoneAccount: (input, nowSec) => tx(() => {

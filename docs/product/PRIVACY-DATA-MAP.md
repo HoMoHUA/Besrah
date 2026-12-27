@@ -18,3 +18,11 @@
 | نشست ورود | کوکی HttpOnly + هش در سرور، ۱۴ روز | بله | با ورود | خروج / حذف حساب |
 
 Telegram initData با کلید عمومی Ed25519 خود تلگرام اعتبارسنجی می شود و عمر مجاز آن ۲۴ ساعت است؛ هیچ توکن بات روی سرور لازم نیست.
+
+### Besrah phone verification and trial preview
+
+Core reads the private environment described in [sms.env.example](../../packages/core/sms.env.example). Keep the existing persistent account database. Configure the approved single-code template ID, web service credentials and independent random OTP secret, set BESRAH_SMS_ENABLED=1 and restart Core. Leave the preview off for production. To stop sending, set BESRAH_SMS_ENABLED=0 and restart. No credentials belong in the web client, APK, logs or Git.
+
+Only the signed-in person's explicit send action shares the registered phone and code with MeliPayamak. API acceptance is not proof of delivery. No automatic retries. A session-bound HMAC is valid for 120 seconds and five attempts. Resend cooldown is 60 seconds with five sends per account per hour. Expired challenges are cleaned on subsequent sends. Verification records the phone flag. This is separate from password recovery and provider logins.
+
+BESRAH_TRIAL_PREVIEW=1 enables staging activation only. A verified phone identity has a unique account in the current schema. A single start timestamp per account is exported and cascades on deletion. Resolve deletion and re-registration policy, subscription provisioning and enforcement before public launch. No wallet ledger, balances or payments are created here.

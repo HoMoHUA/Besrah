@@ -12,7 +12,7 @@ threading.Thread(target=server.serve_forever,daemon=True).start()
 url=f'http://127.0.0.1:{server.server_port}/'
 with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  def start():
-  ctx=pw.chromium.launch_persistent_context(tmp,headless=True,args=['--no-sandbox'],viewport={'width':390,'height':800})
+  ctx=pw.chromium.launch_persistent_context(tmp,has_touch=True,headless=True,args=['--no-sandbox'],viewport={'width':390,'height':800})
   p=ctx.new_page();p.set_default_timeout(3000)
   p.on("pageerror",lambda e: print('error',e))
   p.goto(url)
@@ -41,4 +41,78 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  p.go_back();p.get_by_text('نوشابه',exact=True).wait_for()
  p.go_back();p.get_by_text('منو و جزئیات',exact=True).wait_for()
  print('PASS: menu, category, search, back/forward')
+ p.goto(url)
+ p.route("**/api/bus/stops/tile/**",lambda r:r.fulfill(json={"s":[[123,"اتوبوس نمونه",36.3,59.58]]}))
+ for css in ['vendor/hm7/tokens.css','skin.css','vendor/hm7/components/bundle.css','app.css']:
+  p.add_style_tag(url=url+css)
+ p.add_style_tag(content='canvas {width:360px!important;height:400px!important;display:block} .tp-map__viewport {height:400px!important}')
+ p.evaluate("""async()=>{
+  const {createMapPicker}=await import('/ui/map-picker.js');
+  const {createSheetHost}=await import('/ui/sheet.js');
+  const {createStationSheet}=await import('/ui/station.js');
+  const {createBusStopPanel}=await import('/ui/bus-stop.js');
+  const appEl=document.createElement('main'),root=document.createElement('div');
+  document.body.replaceChildren(appEl,root);
+  const sheet=createSheetHost({root,appEl});
+  const start={lat:36.3,lon:59.58};
+  const station={...start,name:'مترو نمونه',lines:[1]};
+  const api={next:async()=>{throw Error('offline')},busEta:async()=>({arrivals:[]})};
+  const metro=createStationSheet({sheet,api,store:(await import("/store.js")).createStore(localStorage),getStations:()=>[station],getOrders:()=>({})});
+  window.mode='metro';
+  window.picker=createMapPicker({inline:true,start,zoom:17,choices:[],transit:{
+    stations:()=>mode==='metro'?[station]:[],busStops:true,onStation:s=>metro.show(s.name),
+    onBusStop:stop=>{
+      const panel=createBusStopPanel({api,stop,onPlan:(_,key)=>{window.plan=key;sheet.close()}});
+      sheet.open(panel.el,{labelledBy:panel.labelledBy,onClosed:panel.close});
+    }
+  }});
+  appEl.append(picker.el);picker.start()
+ }""")
+ for mode in ['metro','bus']:
+  p.evaluate("m=>{window.mode=m;picker.redraw()}",mode)
+  p.wait_for_timeout(550)
+  box=p.locator('canvas').first.bounding_box()
+  def tap():
+   p.touchscreen.tap(box['x']+box['width']/2,box['y']+box['height']/2)
+   p.locator('[role=dialog]').wait_for()
+  tap()
+  p.locator('.sheet-scrim').dispatch_event('click',{'detail':1})
+  p.wait_for_timeout(800)
+  assert p.locator('[role=dialog]').is_visible()
+  p.get_by_text('تازه سازی' if mode=='metro' else 'به‌روزرسانی',exact=True).first.click()
+  p.go_back()
+  p.locator('[role=dialog]').wait_for(state='detached')
+  tap()
+  p.touchscreen.tap(10,10)
+  p.locator('[role=dialog]').wait_for(state='detached')
+  if mode=='bus':
+   for label,key in [('مسیر تا این ایستگاه','to'),('از این ایستگاه','from')]:
+    tap()
+    p.get_by_text(label,exact=True).click()
+    p.locator('[role=dialog]').wait_for(state='detached')
+    assert p.evaluate('window.plan')==key
+  print('PASS: touch, delayed click, refresh, Back, backdrop',mode)
+ # Real application shell and all primary tabs. No external calls.
+ errors=[]
+ p.on('pageerror',lambda error: errors.append(str(error)))
+ p.route('**/api/**',lambda r:r.fulfill(status=503,json={'error':'offline'}))
+ p.route('**/api/account/session',lambda r:r.fulfill(json={'authenticated':True,'available':True,'smsAvailable':True,'methods':['phone'],'person':{'phone':'09120000000','phoneVerified':False},'trial':{'status':'unverified'}}))
+ p.route('**/api/account/phone/otp/send',lambda r:r.fulfill(json={'accepted':True}))
+ p.route('**/api/account/phone/otp/verify',lambda r:r.fulfill(json={'authenticated':True,'available':True,'person':{'phone':'09120000000','phoneVerified':True},'trial':{'status':'eligible'}}))
+ p.route('**/api/account/trial',lambda r:r.fulfill(json={'trial':{'status':'trialing','endsAt':1800000000}}))
+ p.goto(url+'index.html')
+ p.locator('#boot').wait_for(state='detached')
+ for tab in ['saved','services','settings','home','profile']:
+  p.locator('#nav > button[data-view="'+tab+'"]').tap()
+  p.locator('#nav > button[data-view="'+tab+'"][aria-current="page"]').first.wait_for()
+  print('PASS: tab',tab)
+ p.get_by_text('ارسال کد تأیید بسراه',exact=True).tap()
+ p.get_by_label('کد تأیید بسراه',exact=True).fill('۱۲۳۴۵۶')
+ p.get_by_text('تأیید کد بسراه',exact=True).tap()
+ p.get_by_text('شروع دورهٔ آزمایشی ۷ روزه',exact=True).tap()
+ p.get_by_text('به وقت تهران',exact=False).first.wait_for()
+ p.get_by_text('مشاهدهٔ اعتبار اسنپ‌پی',exact=True).tap()
+ p.locator('#panel [data-view="shop"]').wait_for()
+ assert not errors,errors
+ print('PASS: verification, trial and credit navigation')
  ctx.close()

@@ -98,6 +98,9 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (typeof data?.authenticated !== 'boolean') throw new ApiError('server');
       return data;
     },
+    accountSendCode: signal => post('api/account/phone/otp/send', { send: true }, signal, 'same-origin'),
+    accountVerifyCode: (code, signal) => post('api/account/phone/otp/verify', { code }, signal, 'same-origin'),
+    accountStartTrial: signal => post('api/account/trial', { activate: true }, signal, 'same-origin'),
     async accountTelegram(initData, signal) {
       const data = await post('api/account/telegram', { initData }, signal, 'same-origin');
       if (data?.authenticated !== true) throw new ApiError('server');
