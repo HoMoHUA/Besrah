@@ -1,0 +1,37 @@
+name: Build Besrah 0.13.0
+on:
+  push:
+    branches: ['build/apk-0.13.0-fe9208e']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fe9208e66787d35ef2f4f96d4b805160ed701134
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and verify
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+          ANDROID_SDK="$ANDROID_HOME" bash apps/android/build.sh
+          cd apps/android/build
+          mv besrah.apk besrah-0.13.0-test.apk
+          mv aligned.apk besrah-0.13.0-unsigned.apk
+          bt="$ANDROID_HOME/build-tools/34.0.0"
+          "$bt/apksigner" verify --verbose --print-certs besrah-0.13.0-test.apk
+          "$bt/aapt" dump badging besrah-0.13.0-test.apk | grep -E '^package:|^sdkVersion:|^targetSdkVersion:'
+          for f in besrah-*.apk; do
+            sha256sum "$f"
+            base64 -w 1024 "$f" | sed "s/^/APKDATA $f /"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: besrah-0.13.0
+          path: apps/android/build/besrah-*.apk
+          retention-days: 7
