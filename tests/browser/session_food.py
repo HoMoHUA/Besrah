@@ -92,4 +92,27 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
     p.locator('[role=dialog]').wait_for(state='detached')
     assert p.evaluate('window.plan')==key
   print('PASS: touch, delayed click, refresh, Back, backdrop',mode)
+ # Real application shell and all primary tabs. No external calls.
+ errors=[]
+ p.on('pageerror',lambda error: errors.append(str(error)))
+ p.route('**/api/**',lambda r:r.fulfill(status=503,json={'error':'offline'}))
+ p.route('**/api/account/session',lambda r:r.fulfill(json={'authenticated':True,'available':True,'smsAvailable':True,'methods':['phone'],'person':{'phone':'09120000000','phoneVerified':False},'trial':{'status':'unverified'}}))
+ p.route('**/api/account/phone/otp/send',lambda r:r.fulfill(json={'accepted':True}))
+ p.route('**/api/account/phone/otp/verify',lambda r:r.fulfill(json={'authenticated':True,'available':True,'person':{'phone':'09120000000','phoneVerified':True},'trial':{'status':'eligible'}}))
+ p.route('**/api/account/trial',lambda r:r.fulfill(json={'trial':{'status':'trialing','endsAt':1800000000}}))
+ p.goto(url+'index.html')
+ p.locator('#boot').wait_for(state='detached')
+ for tab in ['saved','services','settings','home','profile']:
+  p.locator('#nav [data-view="'+tab+'"]').tap()
+  p.locator('#nav [data-view="'+tab+'"][aria-current="page"]').first.wait_for()
+  print('PASS: tab',tab)
+ p.get_by_text('ارسال کد تأیید بسراه',exact=True).tap()
+ p.get_by_label('کد تأیید بسراه',exact=True).fill('۱۲۳۴۵۶')
+ p.get_by_text('تأیید کد بسراه',exact=True).tap()
+ p.get_by_text('شروع دورهٔ آزمایشی ۷ روزه',exact=True).tap()
+ p.get_by_text('به وقت تهران',exact=False).first.wait_for()
+ p.get_by_text('مشاهدهٔ اعتبار اسنپ‌پی',exact=True).tap()
+ p.locator('#panel [data-view="shop"]').wait_for()
+ assert not errors,errors
+ print('PASS: verification, trial and credit navigation')
  ctx.close()
