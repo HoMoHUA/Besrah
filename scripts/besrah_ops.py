@@ -1,5 +1,8 @@
 """Private operator console. No HTTP listener, application credentials or raw identities."""
 import argparse
+import csv
+import re
+from datetime import date
 from datetime import datetime
 import html
 import json
@@ -58,6 +61,33 @@ def snapshot(path, now):
         db.close()
 
 
+def financial_summary(path, now):
+    """Import reconciled aggregates only. Missing days stay missing."""
+    today = datetime.fromtimestamp(now, ZoneInfo("Asia/Tehran")).date()
+    totals = [0, 0, 0]
+    seen = set()
+    with Path(path).open(encoding="utf-8-sig", newline="") as src:
+        rows = csv.reader(src)
+        if next(rows, []) != ["date", "sales_toman", "refunds_toman", "costs_toman"]:
+            raise ValueError("Invalid finance header")
+        for idx, row in enumerate(rows, 2):
+            if len(row) != 4 or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", row[0]) or not all(
+                    re.fullmatch(r"[0-9]{1,15}", x) for x in row[1:]):
+                raise ValueError(f"Invalid finance row {idx}")
+            day = date.fromisoformat(row[0])
+            if day in seen or day > today:
+                raise ValueError(f"Duplicate or future day at row {idx}")
+            seen.add(day)
+            totals = [n + int(raw) for n, raw in zip(totals, row[1:])]
+    if not seen:
+        raise ValueError("Empty finance file")
+    sales, refunds, costs = totals
+    return {"start": str(min(seen)), "end": str(max(seen)),
+            "values": {"روزهای گزارش‌شده": len(seen), "روزهای فاقد داده": (max(seen)-min(seen)).days+1-len(seen),
+                       "فروش": sales, "برگشت": refunds, "فروش خالص": sales-refunds,
+                       "هزینه": costs, "مانده پس از هزینه": sales-refunds-costs}}
+
+
 def service_states():
     states = {}
     for unit in SERVICES:
@@ -82,6 +112,10 @@ def render(data):
         end = stamp(data["at"]-(6-i)*DAY)
         rows += f'<tr><td dir="ltr">{end}</td><td>{fa(new)} <meter min="0" max="{peak}" value="{new}"></meter></td><td>{fa(trials)}</td><td>{fa(sessions)}</td></tr>'
     services = "".join(f"<li>{html.escape(unit)} · {html.escape(state)}</li>" for unit,state in data.get("services",{}).items())
+    finance = data.get("finance")
+    money = "گزارش مالی وارد نشده است."
+    if finance:
+        money = f"<p>از {finance['start']} تا {finance['end']} · فقط روزهای دارای داده</p>" + cards(finance["values"])
     return f"""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>گزارش داخلی بسراه</title>
@@ -93,6 +127,7 @@ table{{width:100%;text-align:right}}td{{border-top:1px solid #e3eaec}}meter{{max
 {cards(data['accounts'])}<h2>روند هفت روز اخیر</h2>
 <p>هر سطر یک بازهٔ ۲۴ ساعته است. نشست‌ها فقط شامل موارد حذف‌نشده‌اند. نشست معتبر نشان‌دهندهٔ استفادهٔ روزانه نیست.</p>
 <table><tr><th>پایان بازه</th><th>حساب جدید</th><th>شروع تریال</th><th>نشست صادرشده</th></tr>{rows}</table>
+<h2>گزارش مالی واردشده · تومان</h2>{money}
 <h2>تراکنش‌های آزمایشی · تومان</h2>{cards(data['sandbox']) if data['sandbox'] else 'داده در دسترس نیست'}
 <p>مبالغ آزمایشی مربوط به کل سوابق موجودند. درآمد واقعی و هزینه‌های عملیاتی در این پایگاه ثبت نمی‌شوند.</p>
 <h2>وضعیت سرویس‌ها</h2><ul dir="ltr">{services}</ul></html>"""
@@ -102,11 +137,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--db")
     parser.add_argument("--html", type=Path)
+    parser.add_argument("--finance", type=Path)
     parser.add_argument("--restart", choices=(SERVICES[0], SERVICES[2]))
     parser.add_argument("--confirm-unit")
     args = parser.parse_args()
     if args.restart:
-        if args.confirm_unit != args.restart or args.html or args.db:
+        if args.confirm_unit != args.restart or args.html or args.db or args.finance:
             parser.error("Use --restart UNIT --confirm-unit UNIT separately from reporting")
         subprocess.run(["/usr/bin/systemctl", "restart", args.restart], check=True, timeout=90)
         subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", args.restart], check=True, timeout=5)
@@ -115,6 +151,8 @@ def main():
     if not args.db or args.confirm_unit:
         parser.error("Provide --db or BESRAH_ACCOUNT_DB for reporting")
     data = snapshot(args.db, int(time.time()))
+    if args.finance:
+        data["finance"] = financial_summary(args.finance, data["at"])
     data["services"] = service_states()
     if args.html:
         with os.fdopen(os.open(args.html, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w', encoding='utf-8') as out:

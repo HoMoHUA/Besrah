@@ -51,3 +51,16 @@ class OpsTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 ops.main()
             run.assert_not_called()
+
+    def test_finance_excludes_missing_days_and_rejects_bad_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)/'finance.csv'
+            base = "date,sales_toman,refunds_toman,costs_toman\n2026-01-01,100,10,20\n2026-01-03,55,0,5\n"
+            src.write_text(base)
+            values = ops.financial_summary(src, 1800000000)['values']
+            self.assertEqual(values['مانده پس از هزینه'], 120)
+            self.assertEqual(values['روزهای فاقد داده'], 1)
+            for bad in ['2026-01-01,100,10,20', '2026-01-04,=100,0,0', '2030-01-01,1,1,1']:
+                src.write_text(base + bad)
+                with self.assertRaises(ValueError):
+                    ops.financial_summary(src, 1800000000)

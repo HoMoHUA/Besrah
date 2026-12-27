@@ -141,6 +141,16 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  p.locator('#nav > button[data-view="profile"]').tap()
  def choose(label):
   p.get_by_text(label,exact=True).tap()
+ other=pw.request.new_context()
+ assert other.post(address+'/app/api/account/phone/login',data={'phone':'09120000000','password':'Test-only-4937'}).ok
+ choose('نشست‌های فعال بسراه')
+ p.once('dialog',lambda dialog:dialog.accept())
+ choose('بستن این نشست')
+ p.get_by_text('نشست انتخاب‌شده بسته شد.',exact=True).wait_for()
+ assert other.get(address+'/app/api/account/session').json()['authenticated'] is False
+ assert ctx.request.get(address+'/app/api/account/session').json()['authenticated'] is True
+ other.dispose()
+ print('PASS: revoke one device while preserving current browser')
  choose('ویرایش نام')
  p.get_by_label('نام',exact=True).fill('آرش')
  choose('ذخیرهٔ نام')

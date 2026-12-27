@@ -34,3 +34,11 @@ python3 scripts/besrah_ops.py --html "$HOME/besrah-ops-$(date +%s).html"
 The report creates a private file, refuses overwrites and uses no web server. Keep it outside public directories. Counts are based on retained accounts, trials and sessions, so deletion and session expiry affect historical results. They cannot measure daily active users. Reconciliation covers all retained sandbox rows. Real sales, costs and behavioral analytics require separate data sources.
 
 The independent --restart option accepts only besrah-core.service and besrah-food-refresh.timer. It requires --confirm-unit with the identical unit name and existing system permissions. Restarting Core interrupts requests. A timer restart does not run or repair a failed refresh. No command runs on a schedule. The report never triggers a restart.
+
+### Optional reconciled finance input
+
+Pass --finance PATH to the report command for a private UTF-8 CSV with the exact header below. Supply one row per reported Tehran calendar day using Gregorian YYYY-MM-DD. Each amount is a nonnegative integer in toman. Exclude sandbox data, wallet deposits and personal details. Use settled sales before refunds, actual refunds and recorded costs, with no duplicated fees. The report totals only supplied days, identifies gaps and rejects duplicate or future dates. The result is a cash summary of user-supplied data, without independent gateway verification or revenue recognition.
+
+```csv
+date,sales_toman,refunds_toman,costs_toman
+```
