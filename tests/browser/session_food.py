@@ -103,8 +103,8 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  p.goto(url+'index.html')
  p.locator('#boot').wait_for(state='detached')
  for tab in ['saved','services','settings','home','profile']:
-  p.locator('#nav [data-view="'+tab+'"]').tap()
-  p.locator('#nav [data-view="'+tab+'"][aria-current="page"]').first.wait_for()
+  p.locator('#nav > button[data-view="'+tab+'"]').tap()
+  p.locator('#nav > button[data-view="'+tab+'"][aria-current="page"]').first.wait_for()
   print('PASS: tab',tab)
  p.get_by_text('ارسال کد تأیید بسراه',exact=True).tap()
  p.get_by_label('کد تأیید بسراه',exact=True).fill('۱۲۳۴۵۶')
