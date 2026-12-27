@@ -124,6 +124,8 @@ type Hit = { v: IndexedVendor; items: RawItem[]; score: number; dist: number | n
 /** Every vendor that matches the query, with the items that match in it (shared by the vendor and the item views). */
 function collectHits(index: FoodIndex, query: FoodQuery) {
   const tokens = normalizeFa(query.q ?? '').split(' ').filter(Boolean).slice(0, 6);
+  // Plain pizza searches compare prepared dishes. Keep specific searches for ingredients intact.
+  const pizza = tokens.length === 1 && tokens[0] === 'پیتزا';
   const askedForSide = tokens.some(t => SIDE_WORDS.test(t) || SIDE_START.test(t) || SIDE_ANY.test(t)) || SIDE_ANY.test(tokens.join(' '));
   const near = query.near ?? null;
   const radius = near && query.radiusM ? query.radiusM : null;
@@ -146,6 +148,7 @@ function collectHits(index: FoodIndex, query: FoodQuery) {
       let inItem = 0, ok = true;
       for (const t of tokens) { if (text.includes(t)) inItem++; else if (!vendorHits.includes(t)) { ok = false; break; } }
       if (!ok) continue;
+      if (pizza && /(^| )(خمیر پیتزا|پنیر پیتزا|سس پیتزا|پودر پیتزا|نان پیتزا|پیتزایی|پیتزایى)( |$)/.test(v.iName[k]!)) continue;
       const it = v.raw.i[k], p = finalPrice(it);
       if (priced) {
         // only count what the user asked for by name: an item that matched through the vendor name alone is not "unknown price of the dish"

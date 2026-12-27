@@ -109,3 +109,38 @@ it('reconciles all receipts beyond the UI window, including corrections and time
     expect(s.billing.summary(id, now).balance).toBe(expected);
   } finally { s.close(); }
 });
+
+it('prices discounts on the server and preserves the original quote through reversal', () => {
+  const s = openAccountStore(':memory:');
+  try {
+    const id = s.loginTelegram('discount-test', 0).accountId;
+    const offer = sandboxPrices({ BESRAH_BILLING_SANDBOX: '1', BESRAH_MONTHLY_TOMAN: '101',
+      BESRAH_QUARTERLY_TOMAN: '250', BESRAH_ANNUAL_TOMAN: '900', BESRAH_SANDBOX_DISCOUNT_PERCENT: '15' })!;
+    const quote = { action: 'quote', plan: 'monthly', channel: 'test', amount: 86 };
+    expect(s.billing.change(id, 1, offer, 100, { ...quote, amount: 85 })).toBe('invalid');
+    expect(s.billing.change(id, 1, offer, 100, quote)).toBe('ok');
+    const order = s.billing.read(id, 1, offer).rows[0];
+    const payload = { action: 'confirm', id: order.id, amount: 86 };
+    expect(s.billing.change(id, 1, prices, 100, payload)).toBe('price_changed');
+    expect(s.billing.change(id, 1, offer, 100, payload)).toBe('ok');
+    expect(s.billing.change(id, 2, offer, 100, { ...payload, action: 'refund' })).toBe('ok');
+    expect(s.billing.receipts(id)[0]).toMatchObject({ listPrice: 101, amount: 86, refundedAt: 2 });
+  } finally { s.close(); }
+});
+
+it('limits single-session revocation to another device belonging to this account', () => {
+  const s = openAccountStore(':memory:');
+  try {
+    const a = s.loginTelegram('a', 1).accountId, b = s.loginTelegram('b', 1).accountId;
+    const first = s.createSession(a, 2).token, second = s.createSession(a, 3).token;
+    const third = s.createSession(b, 4).token;
+    const handle = s.sessions(a, first, 5).find(r => !r.current)!.handle!;
+    s.revokeDevice(b, third, handle);
+    s.revokeDevice(a, second, handle);
+    expect(s.getSession(second, 5)).toBeTruthy();
+    s.revokeDevice(a, first, handle);
+    expect(s.getSession(second, 5)).toBeNull();
+    expect(s.getSession(first, 5)).toBeTruthy();
+    expect(s.getSession(third, 5)).toBeTruthy();
+  } finally { s.close(); }
+});

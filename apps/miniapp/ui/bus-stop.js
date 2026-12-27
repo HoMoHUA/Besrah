@@ -79,11 +79,13 @@ export function createBusStopPanel({ api, stop, onPlan = null, setTimer = setTim
       if (first) enter(keep.map(r => r.el));
       first = false;
     } catch (e) {
-      if (closed || e?.kind === 'aborted') return;
-      if (first) list.replaceChildren();
+      if (closed || mine !== ctrl) return;
+      rows.clear();
+      list.replaceChildren();
+      stamp.textContent = 'زمان زنده در دسترس نیست';
       status.textContent = 'سامانهٔ شهرداری الان پاسخ نداد؛ کمی بعد دوباره امتحان کنید.';
     } finally { if (mine === ctrl) refresh.disabled = false; }
-    if (!closed) timer = setTimer(load, BUS_STOP_REFRESH_MS);
+    if (!closed && mine === ctrl) timer = setTimer(load, BUS_STOP_REFRESH_MS);
   }
   load();
   return { el, labelledBy: id, close() { closed = true; clearTimer(timer); ctrl?.abort?.(); } };

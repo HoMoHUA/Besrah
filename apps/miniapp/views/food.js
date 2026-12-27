@@ -37,6 +37,26 @@ function openPlatformVendor(provider, webUrl, sheet) {
   openVendor(provider, webUrl, { sheet });
 }
 
+export function freshMenu(iso, now = Date.now()) {
+  const age = now - Date.parse(iso ?? '');
+  return age >= 0 && age <= 48 * 3600000;
+}
+
+// Compare only identical titles and variants, never unknown prices or two rows of one shop.
+export function compareMenus(rows, now = Date.now()) {
+  const groups = new Map();
+  for (const { item, vendor } of rows) {
+    const price = item.finalPriceToman;
+    if (!freshMenu(vendor.capturedAt, now) || item.priceState !== 'known' || !Number.isSafeInteger(price) || price <= 0) continue;
+    const variant = item.variation && item.variation !== item.name ? item.variation : '';
+    const key = JSON.stringify([normalize(item.name), normalize(variant)]);
+    if (!groups.has(key)) groups.set(key, new Map());
+    const shops = groups.get(key);
+    if (!shops.has(vendor.id) || price < shops.get(vendor.id).price) shops.set(vendor.id, { item, vendor, price });
+  }
+  return [...groups.values()].filter(g => g.size > 1).map(g => [...g.values()].sort((a,b) => a.price - b.price));
+}
+
 function priceLine(item) {
   if (item.priceState === 'unknown') return h('span', { class: 'fd-price fd-price--unknown', text: 'قیمت نامشخص' });
   return h('span', { class: 'fd-price' },
@@ -285,7 +305,7 @@ export function createFoodView(ctx) {
       S.decision ? h('p', { class: 'fd-note', text: 'مقایسه هوشمند، در صورت وجود قیمت تازه و قلم‌های هم‌نام، فقط میان گزینه‌های همین صفحه است. قیمت سفارش نهایی نامعلوم است.' }) : null,
       snapshotNote(),
       ...S.vendors.map(vendorCard),
-      S.vendors.length < S.total ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: S.status === 'more' ? 'true' : null, onClick: () => run(false) }, S.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
+      S.offset > 400 && S.vendors.length < S.total ? h("p", { class: "fd-note", text: "برای دیدن نتایج دقیق‌تر، جست‌وجو را محدود کنید." }) : S.vendors.length < S.total ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: S.status === 'more' ? 'true' : null, onClick: () => run(false) }, S.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
       h('ul', { class: 'fd-notes' }, S.notes.map(t => h('li', { text: t }))));
   }
 
@@ -297,6 +317,8 @@ export function createFoodView(ctx) {
         h('h3', { class: 'fd-dish__name', text: item.name + (item.variation && item.variation !== item.name ? ` · ${item.variation}` : '') }),
         h('p', { class: 'fd-dish__vendor' }, h('span', { text: v.name + (v.branch ? ` · ${v.branch}` : '') }), h('span', { class: 'cm-badge', text: PROVIDERS[v.provider] })),
         h('p', { class: 'fd-card__meta' }, priceLine(item), v.distanceM != null ? h('span', { text: distanceLabel(v.distanceM) }) : null, v.rating ? h('span', { text: `امتیاز ${fa(Math.round(v.rating * 10) / 10)}` }) : null),
+        h('p', { class: ['fd-snapshot', !freshMenu(v.capturedAt) && 'is-stale'],
+          text: 'ثبت منو · ' + dayLabel(v.capturedAt) + (freshMenu(v.capturedAt) ? '' : ' · تازگی قیمت تأیید نشده') }),
         h('div', { class: 'fd-actions fd-dish__actions' },
           h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => openVendor(v.id) }, 'منوی کامل'),
           h('button', { type: 'button', class: ['cm-btn', 'cm-btn--sm'], onClick: () => openPlatformVendor(v.provider, v.orderUrl, ctx.sheet) }, `سفارش در ${PROVIDERS[v.provider]}`))));
@@ -308,8 +330,16 @@ export function createFoodView(ctx) {
     return h('div', { class: 'fd-results' },
       h('p', { class: 'fd-count', role: 'status', text: `${fa(S.total)} قلم «${S.q.trim()}» در منوها، ${S.sort === 'distance' && S.near ? 'نزدیک‌ترین' : 'ارزان‌ترین'} اول${nearbyCap() ? `، تا ${fa(NEAR_KM)} کیلومتری` : ''}` }),
       snapshotNote(),
+      ...compareMenus(S.items).slice(0, 3).map(group => {
+        const { item, price } = group[0];
+        return h('details', { class: 'cm-card spay-acct__history' },
+          h('summary', { text: 'مقایسهٔ ' + item.name + (item.variation && item.variation !== item.name ? ' · ' + item.variation : '') + ' · اختلاف ' + toman(group.at(-1).price - price) }),
+          h('p', { class: 'fd-note', text: 'اقلام هم‌نامِ نتایج بارگذاری‌شده در ۴۸ ساعت اخیر، بدون هزینهٔ ارسال. حجم و مواد را در منو بررسی کنید.' }),
+          group.map(({vendor, price}) => h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm',
+            text: vendor.name + ' · ' + PROVIDERS[vendor.provider] + ' · ' + toman(price), onClick: () => openVendor(vendor.id) })));
+      }),
       ...S.items.map(itemCard),
-      S.items.length < S.total ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: S.status === 'more' ? 'true' : null, onClick: () => run(false) }, S.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
+      S.offset > 600 && S.items.length < S.total ? h("p", { class: "fd-note", text: "برای دیدن نتایج دقیق‌تر، نام غذا یا فیلترها را تغییر دهید." }) : S.items.length < S.total ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: S.status === 'more' ? 'true' : null, onClick: () => run(false) }, S.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
       h('ul', { class: 'fd-notes' }, S.notes.map(t => h('li', { text: t }))));
   }
 
@@ -318,7 +348,7 @@ export function createFoodView(ctx) {
     const panel = h('div', { class: 'food-card__status', 'aria-live': 'polite' });
     const draw1 = () => {
       const item = statusMemo.get(v.orderCode);
-      const fresh = item?.observedAt && Date.now() - Date.parse(item.observedAt) < 60_000;
+      const fresh = item?.observedAt && Date.parse(item.observedAt) <= Date.now() && Date.now() - Date.parse(item.observedAt) < 60_000;
       const labels = { open: 'باز', closed: 'بسته', out_of_coverage: 'خارج از محدودهٔ پوشش', unknown: 'نامشخص' };
       panel.replaceChildren(
         h('p', null, `وضعیت ثبت‌شدهٔ این فروشگاه: ${fresh ? labels[item.status] : 'نامشخص'}`),

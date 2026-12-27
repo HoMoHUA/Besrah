@@ -56,7 +56,7 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
   const sheet=createSheetHost({root,appEl});
   const start={lat:36.3,lon:59.58};
   const station={...start,name:'مترو نمونه',lines:[1]};
-  const api={next:async()=>{throw Error('offline')},busEta:async()=>({arrivals:[]})};
+  const api={next:async()=>{throw Error('offline')},busEta:async()=>{if(window.busFailed) throw Error('offline');return {arrivals:[{line:'1',destination:'نمونه',state:'live',etaMin:4}]}}};
   const metro=createStationSheet({sheet,api,store:(await import("/store.js")).createStore(localStorage),getStations:()=>[station],getOrders:()=>({})});
   window.mode='metro';
   window.picker=createMapPicker({inline:true,start,zoom:17,choices:[],transit:{
@@ -79,7 +79,16 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
   p.locator('.sheet-scrim').dispatch_event('click',{'detail':1})
   p.wait_for_timeout(800)
   assert p.locator('[role=dialog]').is_visible()
+  if mode=='bus':
+   p.get_by_text('۴ دقیقه',exact=True).wait_for()
+   p.evaluate('window.busFailed=true')
   p.get_by_text('تازه سازی' if mode=='metro' else 'به‌روزرسانی',exact=True).first.click()
+  if mode=='bus':
+   p.get_by_text('زمان زنده در دسترس نیست').wait_for()
+   assert not p.get_by_text('۴ دقیقه',exact=True).count()
+   p.evaluate('window.busFailed=false')
+   p.get_by_text('به‌روزرسانی',exact=True).first.click()
+   p.get_by_text('۴ دقیقه',exact=True).wait_for()
   p.go_back()
   p.locator('[role=dialog]').wait_for(state='detached')
   tap()

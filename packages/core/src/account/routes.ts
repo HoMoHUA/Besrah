@@ -115,6 +115,16 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     return { sessions: get()!.sessions(auth.accountId, auth.token, Math.floor(now() / 1000)) };
   });
 
+  app.post('/app/api/account/sessions/revoke', { bodyLimit: 160 }, async (req, reply) => {
+    if (!guard(req, reply, true)) return;
+    const auth = sessionOf(req); if (!auth) return unauth(reply);
+    const b = req.body as { handle?: unknown };
+    if (typeof b?.handle !== 'string' || !/^[0-9a-f]{64}$/.test(b.handle) || !hasOnly(b, ['handle'])) return rejectBody(reply, 'handle');
+    const s = get()!;
+    s.revokeDevice(auth.accountId, auth.token, b.handle);
+    return { sessions: s.sessions(auth.accountId, auth.token, Math.floor(now() / 1000)) };
+  });
+
   app.post('/app/api/account/sessions/revoke-others', { bodyLimit: 64 }, async (req, reply) => {
     if (!guard(req, reply, true)) return;
     const auth = sessionOf(req); if (!auth) return unauth(reply);

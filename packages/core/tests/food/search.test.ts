@@ -62,9 +62,10 @@ describe('searchFood on a small fixture', () => {
   });
   it('extras named anywhere («پنیر پیتزا اضافه») do not head the cheapest pizza list; asking for them finds them', () => {
     const idx = parseFoodIndex(gzipSync(Buffer.from(JSON.stringify({ v: 1, capturedFrom: CAP, capturedTo: CAP, vendors: [
-      vendor('t:eee', 'فست فود دنیا', { i: [['پیتزا مخصوص', '', 290000, null, 'پیتزا'], ['پنیر پیتزا اضافه', '', 40000, null, 'پیتزا'], ['قارچ اضافی', '', 30000, null, 'پیتزا']] }),
+      vendor('t:eee', 'فست فود دنیا', { i: [['پیتزا مخصوص', '', 290000, null, 'پیتزا'], ['پنیر پیتزا اضافه', '', 40000, null, 'پیتزا'], ['خمیر پیتزا یک نفره', '', 29000, null, 'نان'], ['سمبوسه پیتزایی', '', 31000, null, 'فست فود'], ['قارچ اضافی', '', 30000, null, 'پیتزا']] }),
     ] }))));
     expect(searchFoodItems(idx, { q: 'پیتزا', sort: 'price' }, NOW).items.map(r => r.item.name)).toEqual(['پیتزا مخصوص']);
+    expect(searchFoodItems(idx, { q: 'خمیر پیتزا' }, NOW).items[0].item.name).toBe('خمیر پیتزا یک نفره');
     expect(searchFoodItems(idx, { q: 'پنیر پیتزا', sort: 'price' }, NOW).items.map(r => r.item.name)).toContain('پنیر پیتزا اضافه');
   });
   it('an item filed under the dish category but not named for it is a fallback, never listed beside real dishes', () => {

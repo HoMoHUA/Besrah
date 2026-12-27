@@ -63,7 +63,8 @@ export type Trial = { status: 'eligible' | 'unverified' } | { status: 'trialing'
 
 export interface AccountStore {
   billing: ReturnType<typeof openBilling>;
-  sessions(id: string, token: string, now: number): { issued: number; expires: number; current: boolean }[];
+  sessions(id: string, token: string, now: number): { issued: number; expires: number; current: boolean; handle?: string }[];
+  revokeDevice(id: string, token: string, handle: string): void;
   revokeOthers(id: string, token: string): void;
   reserveOtp(accountId: string, digest: string, now: number): boolean;
   cancelOtp(accountId: string, digest: string): void;
@@ -174,8 +175,16 @@ export function openAccountStore(path: string): AccountStore {
   const store: AccountStore = {
     billing: openBilling(db, tx),
     sessions(id, token, now) {
-      return db.prepare('SELECT issued_at issued, expires_at expires, token_hash = ? AS mine FROM session WHERE account_id=? AND expires_at>? ORDER BY mine DESC, issued DESC')
-        .all(hashToken(token), id, now).map(r => ({ issued: Number(r.issued), expires: Number(r.expires), current: Boolean(r.mine) }));
+      return db.prepare('SELECT issued_at issued, expires_at expires, token_hash, token_hash = ? AS mine FROM session WHERE account_id=? AND expires_at>? ORDER BY mine DESC, issued DESC')
+        .all(hashToken(token), id, now).map(r => ({ issued: Number(r.issued), expires: Number(r.expires), current: Boolean(r.mine),
+          ...(r.mine ? {} : { handle: hashToken('device:' + String(r.token_hash)) }) }));
+    },
+    revokeDevice(id, token, handle) {
+      const rows = db.prepare('SELECT token_hash FROM session WHERE account_id=? AND token_hash<>?').all(id, hashToken(token));
+      for (const row of rows) {
+        const hash = String(row.token_hash);
+        if (hashToken('device:' + hash) === handle) q.delSession.run(hash);
+      }
     },
     revokeOthers(id, token) {
       db.prepare('DELETE FROM session WHERE account_id=? AND token_hash<>?').run(id, hashToken(token));
