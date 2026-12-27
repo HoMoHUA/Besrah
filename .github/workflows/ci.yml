@@ -88,7 +88,7 @@ jobs:
           "$sdkmanager" "platforms;android-34" "build-tools;34.0.0"
           ANDROID_SDK="$ANDROID_HOME" bash apps/android/build.sh
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
