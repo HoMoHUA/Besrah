@@ -1,5 +1,5 @@
-// Account storage on node:sqlite (built in, no new dependency). One small file, versioned schema, no personal data beyond the
-// provider subject id: no phone, no e-mail, no name, no coordinates, no history. Sessions store only a hash of the token.
+// Phone accounts store the number as an identity and names in person. A password does not verify phone ownership.
+// Besrah session tokens are stored as hashes.
 // Schema 2 (2026-11-19) adds `profile` (only the derived profile code, see profile/code.ts); it is created on open, additively.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { FOOD_VERTICALS, type FoodVertical } from '../food/verticals.js';

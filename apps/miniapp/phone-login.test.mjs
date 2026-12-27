@@ -187,3 +187,17 @@ test('the failure carries the server\'s reason, field and wait for the form to e
   const bad = createApi({ fetch: async () => ({ ok: false, status: 400, json: async () => ({ error: 'bad_request', field: 'phone' }) }) });
   await assert.rejects(bad.accountPhoneCheck('x'), e => e.field === 'phone');
 });
+
+test('failed logout stays signed in with a retry action', async t => {
+  const { view, api } = setup(t, { exists: true });
+  view.onShow(); await flushView();
+  await type(card(view), 'pl-phone', '09121234567'); await submit(card(view));
+  await type(card(view), 'pl-password', 'Besrah-2026!'); await submit(card(view)); await flushView();
+  const logout = api.accountLogout;
+  api.accountLogout = async () => { throw new Error('offline'); };
+  await click(button(view.el, 'خروج'));
+  assert.match(view.el.textContent, /خروج از سرور تأیید نشد/);
+  api.accountLogout = logout;
+  await click(button(view.el, 'خروج'));
+  assert.equal(card(view).getAttribute('hidden'), null);
+});

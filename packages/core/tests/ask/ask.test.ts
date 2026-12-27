@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { buildServer } from '../../src/server.js';
-import { amounts, normalize, parseRules, snapBudget, FOOD_BUDGETS, SHOP_BUDGETS } from '../../src/ask/parse.js';
+import { amounts, normalize, parseRules } from '../../src/ask/parse.js';
 import { replyFor, validateModelAnswer } from '../../src/ask/intent.js';
 import { createAsk, createBridgeModel, loadAskVocabulary, type AskModel } from '../../src/ask/index.js';
 
@@ -20,11 +20,12 @@ describe('numbers come only from the person’s words', () => {
     expect(amounts('اتوبوس خط ۳۸')).toEqual([]);
     expect(amounts('۱۵۰۰ تومن')).toEqual([]);
   });
-  it('a budget becomes the strictest offered cap that still respects it, never a higher one', () => {
-    expect(snapBudget(200_000, FOOD_BUDGETS)).toBe(150_000);
-    expect(snapBudget(5_000_000, SHOP_BUDGETS)).toBe(5_000_000);
-    expect(snapBudget(50_000, FOOD_BUDGETS)).toBeUndefined();
-    expect(snapBudget(40_000_000, SHOP_BUDGETS)).toBeUndefined();   // «لپ تاپ تا ۴۰ میلیون»: no 5-million cap
+  it.each([
+    ['پیتزا تا ۹۰ هزار تومان', 90000], ['پیتزا زیر ۱۸۰ هزار تومان', 180000],
+    ['پیتزا تا ۵۰۰ هزار تومان', 500000], ['هدفون زیر ۳ میلیون تومان', 3000000],
+    ['لپ تاپ تا ۴۰ میلیون', 40000000],
+  ] as const)('preserves the stated amount for %s', (q, amount) => {
+    expect(parseRules(q, stations, busLines).params.budget).toBe(amount);
   });
   it('normalises letters, digits and spacing', () => {
     expect(normalize('ايستگاه  وكيل‌آباد؟')).toBe('ایستگاه وکیل آباد');

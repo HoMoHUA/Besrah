@@ -336,3 +336,15 @@ test('explicit arbitrary food budget stays exact across a follow-up and is not a
   assert.equal(query.get('maxPrice'), '230000');
   assert.doesNotMatch(text(view), /این سقف را خودتان در پروفایل گذاشته اید/);
 });
+
+test('leaving before the first GPS search resumes once without reading GPS again', async t => {
+  const callbacks = [];
+  const { view, requests } = setup(t, { browser: ok => callbacks.push(ok) });
+  view.onShow({ q: 'پیتزا', near: true, budget: 180000 }); await flushView();
+  view.onHide(); view.onShow(); await flushView();
+  callbacks[0]({ coords: gps }); await flushView();
+  assert.equal(callbacks.length, 1);
+  assert.equal(search(requests).length, 1);
+  assert.match(search(requests)[0].url, /maxPrice=180000/);
+  assert.doesNotMatch(search(requests)[0].url, /lat=/);
+});

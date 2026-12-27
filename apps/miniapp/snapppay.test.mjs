@@ -59,8 +59,10 @@ test('the Snapp Pay session is kept on this device only after validation, and «
   store.setSnappPaySession({ access: 'x', refresh: 'y' }, '4567');
   assert.equal(store.snappPaySession(), null, 'a malformed session is ignored');
   store.setSnappPaySession(SESSION, '4567');
-  assert.deepEqual(createStore(storage).snappPaySession(), SESSION, 'survives a restart on this device');
-  assert.equal(createStore(storage).snappPayLink().phoneHint, '4567');
+  assert.deepEqual(store.snappPaySession(), SESSION);
+  assert.equal(store.snappPayLink().phoneHint, '4567');
+  assert.equal(storage.getItem('besrah:snapppay-session:v1'), null);
+  assert.equal(createStore(storage).snappPaySession(), null);
   store.setSnappPaySession(null);
   assert.equal(storage.getItem('besrah:snapppay-session:v1'), null);
   assert.equal(validSnappPaySession(SESSION), true);

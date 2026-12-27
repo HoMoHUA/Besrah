@@ -5,8 +5,6 @@
 
 export const INTENTS = ['trip', 'food', 'shop', 'metro_board', 'bus_eta', 'unknown'] as const;
 export type Intent = typeof INTENTS[number];
-export const FOOD_BUDGETS = [100000, 150000, 250000, 400000] as const;
-export const SHOP_BUDGETS = [500000, 1000000, 2000000, 5000000] as const;
 export const VERTICALS = ['meals', 'restaurant', 'fast_food', 'cafe', 'sweets', 'bakery', 'flowers', 'grocery', 'produce', 'protein', 'nuts'] as const;
 export type Vertical = typeof VERTICALS[number];
 
@@ -72,12 +70,9 @@ export function amounts(text: string): number[] {
   }
   return out;
 }
-/** The strictest offered cap that still respects the stated one (never a cap above what the person said). Above every
- *  offered cap there is no fitting chip: no cap is set rather than one that would hide nearly everything. */
-export function snapBudget(amount: number | undefined, chips: readonly number[]): number | undefined {
-  if (!amount || amount > chips[chips.length - 1]!) return undefined;
-  const fits = chips.filter(c => c <= amount);
-  return fits.length ? fits[fits.length - 1] : undefined;
+/** Price chips are shortcuts. Preserve the integer amount in both Ask paths. */
+export function statedBudget(amount: number | undefined): number | undefined {
+  return amount !== undefined && Number.isSafeInteger(amount) && amount >= 1000 ? amount : undefined;
 }
 
 // ── vocabulary ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -187,7 +182,7 @@ function foodParams(t: string): AskParams | null {
   if (!all.length && !anyStem(t, FOOD_CUES)) return null;
   const specific = all.filter(([, , keep]) => keep).sort((a, b) => b[0].length - a[0].length)[0];
   const vertical = (specific ?? all[0])?.[1] ?? 'meals';
-  const budget = snapBudget(amounts(t)[0], FOOD_BUDGETS);
+  const budget = statedBudget(amounts(t)[0]);
   return { ...(specific ? { q: specific[0] } : {}), vertical, ...(budget ? { budget } : {}), ...(nearby(t) ? { near: true } : {}) };
 }
 function shopParams(t: string): AskParams | null {
@@ -196,7 +191,7 @@ function shopParams(t: string): AskParams | null {
   if (!term) return null;
   const toks = t.split(' '), at = toks.findIndex(x => x.startsWith(term.split(' ')[0]!));
   const brand = at >= 0 ? BRANDS.find(b => ` ${toks.slice(at + term.split(' ').length, at + term.split(' ').length + 3).join(' ')} `.startsWith(` ${b} `)) : undefined;
-  const budget = snapBudget(amounts(t)[0], SHOP_BUDGETS);
+  const budget = statedBudget(amounts(t)[0]);
   return { q: brand ? `${term} ${brand}` : term, ...(budget ? { budget } : {}) };
 }
 const nearby = (t: string) => anyStem(t, ['نزدیک', 'نزدیکی', 'نزدیکم', 'اطراف', 'اطرافم', 'nazdik', 'nazdikam']) || hasWord(t, 'دور و بر') || t.includes('دور و بر') || t.includes('همین دور');

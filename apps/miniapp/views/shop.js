@@ -17,7 +17,7 @@ const DEBOUNCE_MS = 350;
 const toman = v => `${Number(v).toLocaleString('fa-IR')} تومان`;
 const dayLabel = iso => { const ms = Date.parse(iso ?? ''); return Number.isFinite(ms) ? new Date(ms).toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', day: 'numeric', month: 'long' }) : 'نامشخص'; };
 const faDigits = text => String(text).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
-const budgetLabel = b => (b === null ? 'بدون سقف' : b >= 1000000 ? `تا ${fa(b / 1000000)} میلیون` : `تا ${fa(b / 1000)} هزار`);
+const budgetLabel = b => (b === null ? 'بدون سقف' : b % 1000 ? 'تا ' + toman(b) : b >= 1000000 && b % 1000000 === 0 ? `تا ${fa(b / 1000000)} میلیون` : `تا ${fa(b / 1000)} هزار`);
 
 // Through the shared opener: the Besrah Android app's WebView ignores window.open (see ui/open-url.js).
 function openLink(url) {
@@ -55,7 +55,15 @@ export function createShopView(ctx) {
   const acctBox = h('div', { class: 'spay-acct-box' });
   const barcode = typeof snappPay?.barcode === 'function' ? createSnappPayBarcode({ snappPay }) : null;
   const linkCard = snappPay && typeof api?.snappPayLogin === 'function' ? createSnappPayLinkCard({ api, store, compact: true, onLinked: () => { S.mode = 'online'; loadAccount(); if (S.q.trim()) run(true); else draw(); } }) : null;
-  let timer = 0, controller = null;
+  let timer = 0, controller = null, locationGeneration = 0, accountGeneration = 0, resume = false;
+  function cancelSearch() {
+    locationGeneration++;
+    if (S.near.status === 'locating') S.near.status = 'idle';
+    clearTimeout(timer); timer = 0;
+    controller?.abort(); controller = null;
+    clearTimeout(wordsTimer); wordsController?.abort(); wordsController = null;
+    S.words = []; drawWords();
+  }
   const el = h('div', { class: 'view view--shop', dataset: { view: 'shop' } });
   const body = h('div', { class: 'fd-body' });
   const searchBox = h('div', { class: 'fd-search' });
@@ -83,10 +91,11 @@ export function createShopView(ctx) {
   input.addEventListener('keydown', e => { if (e.key === 'Enter') { S.words = []; drawWords(); runCurrent(true); } });
 
   async function loadAccount() {
+    const generation = ++accountGeneration;
     if (!linked()) { S.acct = { status: 'idle', data: null }; drawAccount(); return; }
     S.acct = { status: 'loading', data: S.acct.data }; drawAccount();
-    try { S.acct = { status: 'ok', data: await snappPay.account() }; store?.recordCredit?.(creditSnapshot(S.acct.data)); }
-    catch (e) { S.acct = { status: e?.kind === 'unauthenticated' ? 'unauthenticated' : 'error', data: null }; }
+    try { const data = await snappPay.account(); if (generation !== accountGeneration || !linked()) return; S.acct = { status: 'ok', data }; store?.recordCredit?.(creditSnapshot(S.acct.data)); }
+    catch (e) { if (generation !== accountGeneration) return; S.acct = { status: e?.kind === 'unauthenticated' ? 'unauthenticated' : 'error', data: null }; }
     drawAccount();
   }
   function drawAccount() {
@@ -98,7 +107,7 @@ export function createShopView(ctx) {
     else if (!linkCard) acctBox.replaceChildren();
   }
   async function runSnappPay(reset) {
-    clearTimeout(timer); controller?.abort(); controller = new AbortController();
+    clearTimeout(timer); timer = 0; controller?.abort(); controller = new AbortController();
     const mine = controller, q = S.q.trim();
     if (!q) { S.spay = { ...S.spay, status: 'idle', products: [], stores: [] }; draw(); return; }
     const page = reset ? 1 : S.spay.page + 1;
@@ -152,13 +161,16 @@ export function createShopView(ctx) {
 
   // In-store shops near the person: the position is read only when they tap «فروشگاه‌های حضوری نزدیک من» (D1).
   async function locateAndRunNear() {
+    cancelSearch();
+    const generation = locationGeneration;
+    const current = () => generation === locationGeneration && mode() === 'near' && linked();
     if (!globalThis.navigator?.geolocation) { S.near = { ...S.near, status: 'error', message: 'این دستگاه موقعیت را نمی‌دهد.' }; draw(); return; }
     S.near = { ...S.near, status: 'locating', message: '' }; draw();
-    navigator.geolocation.getCurrentPosition(p => { S.near.place = null; S.near.at = { lat: Math.round(p.coords.latitude * 1e5) / 1e5, lon: Math.round(p.coords.longitude * 1e5) / 1e5 }; runNear(); },
-      () => { S.near = { ...S.near, status: 'error', message: 'موقعیت خوانده نشد؛ اجازهٔ موقعیت را بدهید و دوباره بزنید.' }; draw(); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+    navigator.geolocation.getCurrentPosition(p => { if (!current()) return; S.sup.at = null; S.near.place = null; S.near.at = { lat: Math.round(p.coords.latitude * 1e5) / 1e5, lon: Math.round(p.coords.longitude * 1e5) / 1e5 }; runNear(); },
+      () => { if (!current()) return; S.near = { ...S.near, status: 'error', message: 'موقعیت خوانده نشد؛ اجازهٔ موقعیت را بدهید و دوباره بزنید.' }; draw(); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
   }
   async function runNear() {
-    clearTimeout(timer); controller?.abort(); controller = new AbortController();
+    clearTimeout(timer); timer = 0; controller?.abort(); controller = new AbortController();
     const mine = controller, q = S.q.trim();
     if (!S.near.at) { S.near = { ...S.near, status: 'idle' }; draw(); return; }
     S.near = { ...S.near, status: 'loading', items: [] }; draw();
@@ -175,20 +187,20 @@ export function createShopView(ctx) {
   }
   // The place the results are for: the person's position when they allow it, else the centre of Mashhad (said so).
   const MASHHAD = { lat: 36.2973, lon: 59.588 };
-  const where = () => new Promise(done => {
+  const where = signal => new Promise(done => {
     if (S.sup.at) return done(S.sup.at);
     if (S.near.at) { S.sup.at = S.near.at; return done(S.sup.at); }
     if (!globalThis.navigator?.geolocation) { S.sup.at = MASHHAD; S.sup.approx = true; return done(MASHHAD); }
-    navigator.geolocation.getCurrentPosition(p => { S.sup.at = { lat: Math.round(p.coords.latitude * 1e5) / 1e5, lon: Math.round(p.coords.longitude * 1e5) / 1e5 }; S.sup.approx = false; done(S.sup.at); },
-      () => { S.sup.at = MASHHAD; S.sup.approx = true; done(MASHHAD); }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 });
+    navigator.geolocation.getCurrentPosition(p => { if (signal.aborted) return done(null); S.sup.at = { lat: Math.round(p.coords.latitude * 1e5) / 1e5, lon: Math.round(p.coords.longitude * 1e5) / 1e5 }; S.sup.approx = false; done(S.sup.at); },
+      () => { if (signal.aborted) return done(null); S.sup.at = MASHHAD; S.sup.approx = true; done(MASHHAD); }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 });
   });
   async function runSuper() {
-    clearTimeout(timer); controller?.abort(); controller = new AbortController();
+    clearTimeout(timer); timer = 0; controller?.abort(); controller = new AbortController();
     const mine = controller, q = S.q.trim();
     if (q.length < 2) { S.sup = { ...S.sup, status: 'idle', data: null, q: '' }; draw(); return; }
     S.sup = { ...S.sup, status: 'loading', q }; draw();
     try {
-      const at = await where();
+      const at = await where(mine.signal);
       if (mine !== controller) return;
       const data = await api.snappSuperSearch(store.snappSession(), q, at, mine.signal);
       if (mine !== controller) return;
@@ -211,7 +223,7 @@ export function createShopView(ctx) {
   const runCurrent = reset => (mode() === 'online' ? runSnappPay(reset) : mode() === 'near' ? runNear() : mode() === 'snapp' ? runSuper() : run(reset));
 
   async function run(reset) {
-    clearTimeout(timer); controller?.abort(); controller = new AbortController();
+    clearTimeout(timer); timer = 0; controller?.abort(); controller = new AbortController();
     const mine = controller, offset = reset ? 0 : S.offset;
     if (reset) { S.status = 'loading'; S.products = []; } else S.status = 'more';
     draw();
@@ -239,7 +251,7 @@ export function createShopView(ctx) {
   function controls() {
     return h('div', { class: 'fd-controls' },
       S.fromProfile && S.budget !== null ? h('p', { class: 'fd-note', text: 'این سقف را خودتان در پروفایل گذاشته اید؛ همین جا می توانید عوضش کنید.' }) : null,
-      h('div', { class: 'fd-scroll', role: 'group', 'aria-label': 'سقف قیمت' }, BUDGETS.map(b => chip(budgetLabel(b), S.budget === b, () => { S.budget = b; S.fromProfile = false; run(true); }))),
+      h('div', { class: 'fd-scroll', role: 'group', 'aria-label': 'سقف قیمت' }, (BUDGETS.includes(S.budget) ? BUDGETS : [...BUDGETS, S.budget]).map(b => chip(budgetLabel(b), S.budget === b, () => { S.budget = b; S.fromProfile = false; run(true); }))),
       h('div', { class: 'fd-scroll', role: 'group', 'aria-label': 'مرتب سازی' }, [['relevance', 'مرتبط ترین'], ['price', 'کمترین قیمت ثبت شده']].map(([k, label]) => chip(label, S.sort === k, () => { S.sort = k; run(true); }))),
       h('div', { class: 'fd-scroll fd-quick', role: 'group', 'aria-label': 'پیشنهاد جست وجو' }, QUICK.map(q => h('button', { type: 'button', class: 'fd-quick__item', onClick: () => { S.q = q; input.value = q; run(true); } }, q))));
   }
@@ -307,7 +319,7 @@ export function createShopView(ctx) {
     const modes = [snappPay && ['online', 'اسنپ‌پی آنلاین'], snappPay && ['near', 'حضوری نزدیک من'], snappLinked() && ['snapp', 'همهٔ اسنپ'], ['catalog', 'کالاهای منتخب']].filter(Boolean);
     if (modes.length < 2) return null;
     return h('div', { class: 'fd-scroll spay-modes', role: 'group', 'aria-label': 'جست‌وجو در' }, modes
-      .map(([k, label]) => chip(label, mode() === k, () => { S.mode = k; if (k === 'near' && !S.near.at) draw(); else runCurrent(true); })));
+      .map(([k, label]) => chip(label, mode() === k, () => { cancelSearch(); S.mode = k; if (k === 'near' && !S.near.at) draw(); else runCurrent(true); })));
   }
   const linkPrompt = () => h('div', { class: 'empty-state' }, h('p', { text: 'برای جست‌وجو در اسنپ‌پی، بالای همین صفحه وارد حساب اسنپ‌پی خودتان شوید.' }));
   const skeleton = label => h('div', { class: 'fd-skeleton', 'aria-busy': 'true', 'aria-label': label }, [0, 1, 2].map(() => h('div', { class: 'cm-skel fd-skeleton__card' })));
@@ -341,14 +353,14 @@ export function createShopView(ctx) {
   const onRoute = (w, b) => openRouteChoice({ sheet: ctx.sheet, point: { lat: w.lat, lon: w.lon, name: [b.name, w.branch].filter(Boolean).join('، ').slice(0, 80) },
     onBesrah: (role, p) => actions.go?.('trip', { [role]: { lat: p.lat, lon: p.lon, name: p.name } }) });
   // A saved address (خانه، محل کار…) instead of the phone's position: nothing is read, the shops are found around it.
-  function usePlace(p) { S.near = { ...S.near, at: { lat: p.lat, lon: p.lon }, place: { id: p.id, title: p.title } }; runNear(); }
+  function usePlace(p) { locationGeneration++; S.sup.at = null; S.near = { ...S.near, at: { lat: p.lat, lon: p.lon }, place: { id: p.id, title: p.title } }; runNear(); }
   function nearResults() { const out = nearInner(); const row = nearPlaceRow(); return row ? h('div', null, row, out) : out; }
   let nearPlaceRow = () => null;
   function nearInner() {
     if (!linked()) return linkPrompt();
     if (!S.near.at && typeof store?.place === 'function') { const p = store.place(store.activePlace?.()); if (p) S.near = { ...S.near, at: { lat: p.lat, lon: p.lon }, place: { id: p.id, title: p.title } }; }
     const n = S.near;
-    nearPlaceRow = () => (typeof store?.places === 'function' && store.places().length ? placeRow({ store, current: n.place?.id ?? (n.at ? 'gps' : null), onPlace: usePlace, onManage: () => actions.go('places'), label: 'فروشگاه‌های نزدیک کجا؟' }) : null);
+    nearPlaceRow = () => (typeof store?.places === 'function' ? placeRow({ store, current: n.place?.id ?? (n.at ? 'gps' : null), onPlace: usePlace, onManage: () => actions.go('places'), label: 'فروشگاه‌های نزدیک کجا؟' }) : null);
     const locate = h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: 'cm-btn', disabled: n.status === 'locating' || n.status === 'loading' ? 'true' : null, onClick: locateAndRunNear }, n.at ? 'به‌روزرسانی موقعیت' : 'فروشگاه‌های حضوری نزدیک من'));
     if (n.status === 'locating') return h('div', null, locate, h('p', { class: 'tp-status', role: 'status', text: 'در حال خواندن موقعیت…' }));
     if (!n.at) return h('div', { class: 'empty-state' }, h('p', { text: 'خرید حضوری با اسنپ‌پی پیش‌پرداخت ندارد؛ بارکد پرداخت را به صندوقدار نشان می‌دهید. برای دیدن نزدیک‌ترین فروشگاه‌ها موقعیت‌تان را بدهید؛ موقعیت فقط برای همین جست‌وجو خوانده می‌شود.' }), n.message ? h('p', { class: 'fd-note', role: 'status', text: n.message }) : null, locate);
@@ -363,7 +375,8 @@ export function createShopView(ctx) {
   function draw() {
     searchBox.hidden = Boolean(S.detail);
     const m = mode();
-    body.replaceChildren(...(S.detail ? [detailView()] : [modeChips(), m === 'catalog' ? controls() : null, m === 'catalog' ? results() : m === 'online' ? spayResults() : m === 'snapp' ? superResults() : nearResults()].filter(Boolean)));
+    body.replaceChildren(...(S.detail ? [detailView()] : [modeChips(), m === 'catalog' ? controls() : m === 'online' && S.budget !== null
+      ? chip(budgetLabel(S.budget) + ' · حذف سقف', true, () => { S.budget = null; S.fromProfile = false; runCurrent(true); }) : null, m === 'catalog' ? results() : m === 'online' ? spayResults() : m === 'snapp' ? superResults() : nearResults()].filter(Boolean)));
   }
 
   el.append(h('header', { class: 'metro-head' },
@@ -372,14 +385,15 @@ export function createShopView(ctx) {
     ...[acctBox, barcode?.el, searchBox, body].filter(Boolean));
   drawAccount();
   draw();
-  store?.subscribe?.(key => { if (key === 'snapp') { draw(); return; } if (key === 'snappPay') { barcode?.sync(); if (!linked() && S.mode !== 'catalog') S.mode = null; loadAccount(); draw(); } });
+  store?.subscribe?.(key => { if (key === 'snapp') { draw(); return; } if (key === 'snappPay') { barcode?.sync(); if (!linked() && S.mode !== 'catalog') { cancelSearch(); S.mode = null; } loadAccount(); draw(); } });
   let started = false;
   return { el, onShow(options) {
-    // A hint from the header can preset the query or a Profile-sized budget; each preset runs one search.
+    // An explicit Ask cap takes precedence over Profile even when the amounts match.
     const hasQuery = typeof options?.q === 'string' && options.q !== S.q;
-    const hasBudget = options?.budget != null && BUDGETS.includes(options.budget) && options.budget !== S.budget;
+    const hasBudget = Number.isSafeInteger(options?.budget) && options.budget >= 1000;
+    if (hasQuery || hasBudget) cancelSearch();
     if (hasQuery) { S.q = options.q; input.value = options.q; }
-    if (hasBudget) { S.budget = options.budget; S.fromProfile = true; }
+    if (hasBudget) { S.budget = options.budget; S.fromProfile = false; }
     if (hasQuery || hasBudget) S.detail = null;
     if (!started) {
       started = true;
@@ -390,7 +404,9 @@ export function createShopView(ctx) {
       runCurrent(true);
       return;
     }
-    if (hasQuery || hasBudget) runCurrent(true);
+    if (linked() && S.acct.status === 'loading') loadAccount();
+    if (resume || hasQuery || hasBudget) { resume = false; runCurrent(true); }
+    else draw();
   }, refineAsk(refinement) {
     // Do not switch providers/modes or manufacture a distance ordering for products.
     const current = mode();
@@ -400,5 +416,8 @@ export function createShopView(ctx) {
     else S.sort = 'price';
     runCurrent(true);
     return true;
-  }, onHide() { barcode?.reset(); controller?.abort(); clearTimeout(timer); } };
+  }, onHide() {
+    resume ||= Boolean(timer) || [S.status, S.near.status, S.sup.status, S.spay.status].some(s => s === 'loading' || s === 'more');
+    accountGeneration++; barcode?.reset(); cancelSearch();
+  } };
 }
