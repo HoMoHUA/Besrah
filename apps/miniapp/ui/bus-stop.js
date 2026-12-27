@@ -80,6 +80,12 @@ export function createBusStopPanel({ api, stop, onPlan = null, setTimer = setTim
       first = false;
     } catch (e) {
       if (closed || mine !== ctrl) return;
+      // Auto-animate keeps exiting nodes around. Remove live values before the exit.
+      for (const r of rows.values()) {
+        r.time.replaceChildren();
+        r.sub.textContent = '';
+        r.el.setAttribute('aria-hidden', 'true');
+      }
       rows.clear();
       list.replaceChildren();
       stamp.textContent = 'زمان زنده در دسترس نیست';

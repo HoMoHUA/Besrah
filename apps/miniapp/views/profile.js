@@ -479,10 +479,10 @@ export function createProfileView(ctx) {
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: 'center' });
     });
-    return h('nav', { class: 'fd-actions', 'aria-label': 'دسترسی سریع پروفایل' },
+    return h('nav', { class: 'fd-actions pf-shortcuts', 'aria-label': 'دسترسی سریع پروفایل' },
       jump('حساب و امنیت', 'pf-acc'), jump('کیف پول', S.session?.billing ? 'pf-sandbox' : 'pf-wallet'),
       jump('اشتراک', S.session?.billing?.ends && S.session.trial?.status !== 'trialing' ? 'pf-sandbox' : 'pf-access'),
-      jump('آدرس‌ها', 'pf-places'), jump('حریم خصوصی', 'pf-priv'));
+      typeof store?.places === 'function' && jump('آدرس‌ها', 'pf-places'), jump('حریم خصوصی', 'pf-priv'));
   }
   function draw() {
     if (awaitingPhone && awaitingPhone !== S.session?.person?.phone) { awaitingPhone = null; codeField.clear(); }
@@ -498,5 +498,5 @@ export function createProfileView(ctx) {
   }
   el.append(h('header', { class: 'view__head' }, h('p', { class: 'eyebrow', text: 'PROFILE' }), h('h1', { class: 'view__title', text: 'پروفایل' }), h('p', { class: 'view__sub', text: 'ترجیحات و حساب شما؛ همه چیز اختیاری است.' })), body);
   draw();
-  return { el, applyViewToken, viewToken: () => (S.wizard ? 'wizard' : null), onHide() { sessions = null; codeField.clear(); }, onShow() { S.message = ''; S.confirmDelete = false; draw(); refresh(); } };
+  return { el, applyViewToken, viewToken: () => (S.wizard ? 'wizard' : null), onHide() { sessions = null; if (phoneCard?.stage === 'reset') phoneCard.reset(); codeField.clear(); }, onShow() { S.message = ''; S.confirmDelete = false; draw(); refresh(); } };
 }

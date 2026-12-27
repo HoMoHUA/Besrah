@@ -2129,3 +2129,18 @@ html[data-motion="reduce"] .pw *, html[data-motion="reduce"] .pf-type * { animat
 .rc__back { justify-self: start; margin: 8px 14px 10px; }
 .rc__note { margin: 0; color: var(--muted); line-height: 1.8; }
 .rc__bar { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* Account overview and checkout, shared by the web app and Android shell. */
+.view--profile .pf-body { grid-template-columns: minmax(0, 1fr); }
+.view--profile .pf-shortcuts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr)); gap: 8px; }
+.view--profile .pf-shortcuts .cm-btn { white-space: normal; min-width: 0; }
+.view--profile .pf-shortcuts .cm-btn:first-child { background: var(--besrah-citron); color: var(--besrah-on-citron); }
+.view--profile .about-card__title { scroll-margin-block: 96px; }
+.view--profile .about-card__title:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+.view--profile .spay-acct__history { min-width: 0; padding-block: 4px; border-block-start: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+.view--profile .spay-acct__history[open] { display: grid; gap: 10px; }
+.view--profile .spay-acct__history summary { justify-content: space-between; gap: 8px; }
+.view--profile .spay-acct__history summary::after { content: '+'; font-size: 20px; }
+.view--profile .spay-acct__history[open] > summary::after { content: '−'; }
+.view--profile .spay-acct__history code { overflow-wrap: anywhere; user-select: all; }
+.view--profile [aria-labelledby="pf-sandbox"] .pf-state { padding: 18px; border-radius: 16px; background: var(--hm7-cobalt); color: var(--besrah-citron); font-size: clamp(16px, 4vw, 22px); }
