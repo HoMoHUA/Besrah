@@ -265,9 +265,10 @@ export function createProfileView(ctx) {
         note('با خاموش کردن، نسخهٔ همگام شده از سرور پاک می شود و نسخهٔ این دستگاه می ماند.')) : null,
       h('div', { class: 'fd-actions' },
         h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { store.clearRecents(); store.setPrefs({}); store.clearSavedChoices?.(); store.clearMealPlan?.(); store.clearDismissed?.(); S.message = 'ایستگاه های اخیر و ترجیحات این دستگاه پاک شد.'; draw(); refreshCode().then(draw); } }, 'پاک کردن اخیرها، ترجیحات، انتخاب‌ها و برنامهٔ غذا'),
-        h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => {
+        h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: async () => {
           if (!globalThis.confirm('نشانی‌ها، برنامه‌ها، تاریخچهٔ اعتبار، اتصال سرویس‌ها، تنظیمات و ذخیره‌های محلی پاک و صفحه بازخوانی می‌شود. حساب بسراه، اطلاعات همگام‌شده و یادآورها باقی می‌مانند. سفر جاری لغو نمی‌شود. ادامه می‌دهید؟')) return;
           if (!store.clearLocalProfile()) globalThis.alert('پاک‌سازی کامل نشد. داده‌های سایت را از تنظیمات مرورگر بررسی کنید.');
+          await store.flushSessions?.();
           globalThis.location.reload();
         } }, 'پاک کردن پروفایل محلی و قطع اتصال سرویس‌ها'),
         S.phase === 'user' ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], disabled: S.busy ? 'true' : null, onClick: exportData }, 'دریافت داده های حساب') : null,

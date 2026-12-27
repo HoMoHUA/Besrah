@@ -32,7 +32,7 @@ function setup(t, options, handler) {
     if (url.startsWith('api/food-status')) return new Response(JSON.stringify({ status: 'unknown', observedAt: null }));
     throw new Error('unexpected request: ' + url);
   } });
-  const view = createFoodView({ api, state: {}, store: options?.prefs ? { prefs: () => options.prefs } : undefined, actions: { go() {} } });
+  const view = createFoodView({ api, state: {}, store: options?.prefs ? { prefs: () => options.prefs } : undefined, actions: options?.actions ?? { go() {} } });
   return { view, requests };
 }
 const text = view => view.el.textContent;
@@ -347,4 +347,25 @@ test('leaving before the first GPS search resumes once without reading GPS again
   assert.equal(search(requests).length, 1);
   assert.match(search(requests)[0].url, /maxPrice=180000/);
   assert.doesNotMatch(search(requests)[0].url, /lat=/);
+});
+
+test('food history restores menu, category, query and results without another request', async t => {
+  const ids = [];
+  const push = (_, id) => ids.push(id);
+  const { view, requests } = setup(t, { actions: { markView: push, pushView: push } });
+  view.onShow(); await flushView();
+  await button(view.el, 'منو و جزئیات').dispatch('click'); await flushView();
+  await button(view.el, 'پیتزا').dispatch('click');
+  const filter = () => findAll(view.el, n => n.tagName === 'input' && n.getAttribute('aria-label') === 'جست وجو در منو')[0];
+  await filter().dispatch('input', 'ق');
+  await filter().dispatch('input', 'قارچ');
+  assert.equal(ids.length, 4);
+  assert.doesNotMatch(text(view), /مخصوص/);
+  view.applyViewToken(ids[2]);
+  assert.match(text(view), /مخصوص/);
+  view.applyViewToken(ids[3]);
+  assert.doesNotMatch(text(view), /مخصوص/);
+  view.applyViewToken(ids[0]);
+  assert.match(text(view), /منو و جزئیات/);
+  assert.equal(requests.length, 2);
 });

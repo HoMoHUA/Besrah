@@ -4,6 +4,7 @@ import { createApi } from './api.js';
 import { createSequencer } from './async.js';
 import { nearestStation, requestPosition } from './logic.js';
 import { createState } from './state.js';
+import { openVault } from './session-vault.js';
 import { createStore } from './store.js';
 import { createReminders } from './reminders.js';
 import { createTelegram } from './tg.js';
@@ -47,7 +48,15 @@ tg.start();
 
 const safeStorage = (() => { try { return window.localStorage; } catch { return undefined; } })();
 if (safeStorage) void createReminders({ storage: safeStorage }).recover().catch(() => {});
-const store = createStore(safeStorage);
+async function bootWithSessions() {
+let warningShown = false;
+setToastHost($('#toasts'));
+const vault = await openVault(safeStorage, window.BesrahNative, () => {
+  if (warningShown) return;
+  warningShown = true;
+  toast({ title: 'ذخیره یا بازیابی اتصال ممکن نشد', text: 'ممکن است دفعهٔ بعد دوباره وارد سرویس شوید.', icon: 'info_circle_fill', life: 6000 });
+});
+const store = createStore(safeStorage, { vault });
 const serviceStore = createServiceStore(safeStorage);
 // Inside the Besrah Android app the phone talks to Snapp and Snapp Pay itself (snapp-device.js, snapppay-device.js); elsewhere through this app's server.
 const api = (() => {
@@ -69,7 +78,7 @@ const askSession = createAskSession();
 window.addEventListener('pagehide', () => { askSeq.cancel(); askSession.clear(); });
 
 const appEl = $('#app'), panel = $('#panel'), nav = $('#nav');
-setToastHost($('#toasts'));
+
 const announce = text => { const el = $('#announce'); el.textContent = ''; setTimeout(() => { el.textContent = text; }, 30); };
 
 /* ── theme ── */
@@ -442,3 +451,6 @@ let routineAsk = null;
 const askRoutine = () => { if (!routineAsk?.el?.isConnected && !document.hidden) routineAsk = showRoutinePrompt({ store, actions }); };
 setTimeout(askRoutine, 1200);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(askRoutine, 600); });
+
+}
+void bootWithSessions();

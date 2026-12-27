@@ -94,6 +94,7 @@ export const MINIAPP_ASSETS: ReadonlyArray<readonly [route: string, file: string
   ['/app/snapppay-device.js', 'snapppay-device.js'],
   ['/app/snapppay.js', 'snapppay.js'],
   ['/app/store.js', 'store.js'],
+  ['/app/session-vault.js', 'session-vault.js'],
   ['/app/async.js', 'async.js'],
   ['/app/api.js', 'api.js'],
   ['/app/format.js', 'format.js'],

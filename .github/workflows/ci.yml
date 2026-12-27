@@ -73,3 +73,28 @@ jobs:
       - run: python -m unittest discover -s tests/release -p 'test_*.py'
         env:
           TMPDIR: /home/runner/besrah-ci-tmp
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and verify Android shell using a disposable debug key
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+          ANDROID_SDK="$ANDROID_HOME" bash apps/android/build.sh
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/browser/session_food.py

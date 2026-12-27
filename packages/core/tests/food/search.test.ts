@@ -232,3 +232,11 @@ describe('searchFoodItems: one list of dishes across all menus', () => {
     expect(r.items[0].vendor.id).toBe('t:bbb');
   });
 });
+
+it('includes items beyond the first 400 in vendor menu search', () => {
+  const i = Array.from({ length: 405 }, (_, n) => ['item ' + n, '', 10000, null, 'group']);
+  const index = parseFoodIndex(gzipSync(Buffer.from(JSON.stringify({
+    v: 1, capturedFrom: CAP, capturedTo: CAP, vendors: [vendor('s:aaa', 'sample', { i })],
+  }))));
+  expect(foodVendorDetail(index, 's:aaa')!.menu[0]!.items).toHaveLength(405);
+});
