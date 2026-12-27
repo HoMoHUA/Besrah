@@ -41,7 +41,16 @@ export function createSheetHost({ root, appEl, onChange = () => {} }) {
     }
     release = trapFocus(dialog);
     layer.addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } });
-    scrim.addEventListener('click', () => close());
+    // A map marker opens on pointerup. A WebView can deliver the following
+    // compatibility click to the new backdrop. Only dismiss a tap begun here.
+    let pressed = false;
+    scrim.addEventListener('pointerdown', () => { pressed = true; });
+    scrim.addEventListener('pointercancel', () => { pressed = false; });
+    scrim.addEventListener('click', event => {
+      const dismiss = pressed || !event?.detail || !window.PointerEvent;
+      pressed = false;
+      if (dismiss) close();
+    });
     animateIn();
     focusInitial();
     return api;
@@ -137,8 +146,9 @@ export function createSheetHost({ root, appEl, onChange = () => {} }) {
     if (!layer) return;
     if (pushed && history.state?.besrahSheet) {
       const depth = Number.isInteger(history.state.besrahSheetPage) ? history.state.besrahSheetPage : 0;
+      const closingLayer = layer;
       history.go(-(depth + 1));                      // past every stacked page; popstate -> finish()
-      setTimeout(() => { if (layer) finish(); }, 450); // the entry was already gone: never leave the sheet stuck
+      setTimeout(() => { if (layer === closingLayer) finish(); }, 450); // the entry was already gone: never leave the sheet stuck
     } else finish();
   }
 
