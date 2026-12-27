@@ -1,3 +1,4 @@
+import type { Prices } from './billing.js';
 import { newCode, type SmsVerification } from './melipayamak.js';
 // /app/api/account/*: guest-first accounts. No endpoint here is needed to use the app; everything degrades to "guest".
 // Mutations are JSON-only POSTs with an Origin check and a SameSite=Lax HttpOnly cookie (CSRF), per-client rate limits,
@@ -19,6 +20,7 @@ export interface AccountRoutesOptions {
   store?: AccountStore | null;
   // Staging only until verified identity, re-registration policy and paid access are ready.
   trialsEnabled?: boolean;
+  sandbox?: Prices;
   sms?: SmsVerification | undefined;
   botId?: string; telegramPublicKeyHex?: string;
   now?: () => number; limiterClock?: () => number;
@@ -75,6 +77,7 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     const s = get()!, consents = s.consents(accountId);
     const person = s.getPerson(accountId);
     return { authenticated: true, available: true, methods: s.methods(accountId),
+      ...(opts.sandbox && person?.phoneVerified ? { billing: s.billing.read(accountId, Math.floor(now() / 1000), opts.sandbox) } : {}),
       ...(opts.sms ? { smsAvailable: true } : {}),
       ...(opts.trialsEnabled ? { trial: s.trial(accountId, Math.floor(now() / 1000)) } : {}), ...(person ? { person } : {}), consents, consentVersion: CONSENT_VERSION };
   };
@@ -104,6 +107,37 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     return { ...view(accountId), created, displayName: verdict.firstName };
   });
 
+  app.get('/app/api/account/sessions', async (req, reply) => {
+    if (!guard(req, reply, false)) return;
+    const auth = sessionOf(req); if (!auth) return unauth(reply);
+    return { sessions: get()!.sessions(auth.accountId, auth.token, Math.floor(now() / 1000)) };
+  });
+
+  app.post('/app/api/account/sessions/revoke-others', { bodyLimit: 64 }, async (req, reply) => {
+    if (!guard(req, reply, true)) return;
+    const auth = sessionOf(req); if (!auth) return unauth(reply);
+    const b = req.body as { confirm?: boolean };
+    if (b?.confirm !== true || !hasOnly(b, ['confirm'])) return reply.code(400).send({ error: 'confirm_required' });
+    get()!.revokeOthers(auth.accountId, auth.token);
+    return { sessions: get()!.sessions(auth.accountId, auth.token, Math.floor(now() / 1000)) };
+  });
+
+  app.post('/app/api/account/sandbox/orders', { bodyLimit: 512 }, async (req, reply) => {
+    if (!guard(req, reply, true)) return;
+    if (!opts.sandbox) return reply.code(404).send({ error: 'disabled' });
+    const auth = sessionOf(req); if (!auth) return unauth(reply);
+    const s = get()!, id = auth.accountId, sec = Math.floor(now() / 1000);
+    const trial = s.trial(id, sec);
+    if (trial.status === 'unverified') return reply.code(403).send({ error: 'verification_required' });
+    const b = req.body as Record<string, unknown> | null;
+    if (!b || !hasOnly(b, b.action === 'quote' ? ['action', 'plan', 'channel', 'amount'] : ['action', 'id', 'amount'])) {
+      return reply.code(400).send({ error: 'invalid' });
+    }
+    const result = s.billing.change(id, sec, opts.sandbox, trial.status === 'trialing' ? trial.endsAt : 0, b);
+    if (result !== 'ok') return reply.code(result === 'invalid' ? 400 : 409).send({ error: result });
+    return view(id);
+  });
+
   app.post('/app/api/account/trial', { bodyLimit: 128 }, async (req, reply) => {
     if (!guard(req, reply, true)) return;
     if (!opts.trialsEnabled) return reply.code(404).send({ error: 'trial_unavailable' });
@@ -111,6 +145,9 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     if (!session) return reply.code(401).send({ error: 'unauthenticated' });
     const body = req.body as Record<string, unknown> | null;
     if (body?.activate !== true || !hasOnly(body, ['activate'])) return reply.code(400).send({ error: 'explicit_activation_required' });
+    if (opts.sandbox && get()!.billing.summary(session.accountId, Math.floor(now() / 1000)).ends) {
+      return reply.code(409).send({ error: 'already_subscribed' });
+    }
     const trial = get()!.startTrial(session.accountId, Math.floor(now() / 1000));
     if (trial.status === 'unverified') return reply.code(403).send({ error: 'verification_required' });
     return { trial };

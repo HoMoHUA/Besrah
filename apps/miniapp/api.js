@@ -98,6 +98,9 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (typeof data?.authenticated !== 'boolean') throw new ApiError('server');
       return data;
     },
+    accountSessions: signal => get('api/account/sessions', signal, 'same-origin'),
+    accountRevokeOthers: signal => post('api/account/sessions/revoke-others', { confirm: true }, signal, 'same-origin'),
+    sandboxOrder: (body, signal) => post('api/account/sandbox/orders', body, signal, 'same-origin'),
     accountSendCode: signal => post('api/account/phone/otp/send', { send: true }, signal, 'same-origin'),
     accountVerifyCode: (code, signal) => post('api/account/phone/otp/verify', { code }, signal, 'same-origin'),
     accountStartTrial: signal => post('api/account/trial', { activate: true }, signal, 'same-origin'),

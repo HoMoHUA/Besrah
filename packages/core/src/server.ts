@@ -1,3 +1,4 @@
+import { sandboxPrices } from './account/billing.js';
 import { meliPayamak } from './account/melipayamak.js';
 import Fastify from 'fastify';
 import { registerMiniapp } from './miniapp.js';
@@ -88,7 +89,7 @@ export function buildServer(opts: { now?: () => number; foodStatusFetch?: typeof
   });
   // Guest-first accounts: enabled only when BESRAH_ACCOUNT_DB points at a writable file; otherwise the app stays guest-only.
   const accountDb = process.env.BESRAH_ACCOUNT_DB?.trim();
-  registerAccount(app, { now, sms: meliPayamak(process.env), trialsEnabled: process.env.BESRAH_TRIAL_PREVIEW === '1', limiterClock: opts.limiterClock, ...(accountDb ? { open: () => openAccountStore(accountDb) } : {}),
+  registerAccount(app, { now, sandbox: sandboxPrices(process.env), sms: meliPayamak(process.env), trialsEnabled: process.env.BESRAH_TRIAL_PREVIEW === '1', limiterClock: opts.limiterClock, ...(accountDb ? { open: () => openAccountStore(accountDb) } : {}),
     ...(process.env.BESRAH_TELEGRAM_BOT_ID ? { botId: process.env.BESRAH_TELEGRAM_BOT_ID } : {}),
     allowedOrigins: (process.env.BESRAH_ALLOWED_ORIGINS ?? '').split(',').map(x => x.trim()).filter(Boolean), ...opts.account });
   registerHomeRecommendations(app, { now, limiterClock: opts.limiterClock });

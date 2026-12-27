@@ -115,4 +115,40 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  p.locator('#panel [data-view="shop"]').wait_for()
  assert not errors,errors
  print('PASS: verification, trial and credit navigation')
+ # A separate verified test account. The order endpoints below are fixtures.
+ demo={'authenticated':True,'available':True,'person':{'phone':'09120000000','phoneVerified':True,'firstName':'علی','lastName':'رضایی','hasPassword':True},
+       'billing':{'mode':'sandbox','balance':0,'prices':{'monthly':100,'quarterly':250,'annual':900},'rows':[]}}
+ def update_name(r):
+  demo['person'].update(r.request.post_data_json)
+  r.fulfill(json=demo)
+ def checkout(r):
+  b=demo['billing']
+  body=r.request.post_data_json
+  if body['action']=='quote':
+   b['rows'].insert(0,{**body,'id':'fixture','created':1800000000,'status':'pending'})
+  else:
+   row=b['rows'][0]
+   row['status']='paid'
+   b['balance']+=row['amount'] if row['plan']=='deposit' else -row['amount']
+  r.fulfill(json=demo)
+ p.route('**/api/account/session',lambda r:r.fulfill(json=demo))
+ p.route('**/api/account/person',update_name)
+ p.route('**/api/account/sandbox/orders',checkout)
+ p.locator('#nav > button[data-view="profile"]').tap()
+ def choose(label):
+  p.get_by_text(label,exact=True).tap()
+ choose('ویرایش نام')
+ p.get_by_label('نام',exact=True).fill('آرش')
+ choose('ذخیرهٔ نام')
+ p.get_by_text('نام شما ذخیره شد.',exact=True).wait_for()
+ choose('شارژ آزمایشی')
+ choose('۱۰۰ تومان')
+ choose('تأیید پرداخت آزمایشی')
+ p.get_by_text('موجودی آزمایشی · ۱۰۰ تومان',exact=True).wait_for()
+ choose('یک‌ماهه · ۱۰۰ تومان')
+ choose('پرداخت از کیف پول')
+ choose('تأیید پرداخت آزمایشی')
+ p.get_by_text('موجودی آزمایشی · ۰ تومان',exact=True).wait_for()
+ assert not errors,errors
+ print('PASS: edit profile, test deposit, wallet subscription')
  ctx.close()
