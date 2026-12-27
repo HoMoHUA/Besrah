@@ -8,7 +8,7 @@ import org.json.JSONObject;
 /**
  * window.BesrahNative, exposed to the Besrah page only. Every call re-checks that the page currently loaded is our own
  * origin, so a provider page opened by mistake can never drive notifications. Input is the same small, device-only trip
- * summary the web app keeps (station names, line, times); nothing is stored by the shell.
+ * summary the web app keeps (station names, line, times); session encryption keys are held by AndroidKeyStore.
  */
 final class NativeBridge {
     private final MainActivity activity;
@@ -40,7 +40,17 @@ final class NativeBridge {
     }
 
     @JavascriptInterface
-    public int version() { return 11; }   // 11: Snapp Pay login, refresh and in-store barcode from the phone; 10: hand-offs outside Besrah (a provider's app on its vendor page, the browser, the map apps' «open with» list); 9: phone care (device, notifications, battery, App launch, navigation, screen on); 8: open Snapp or Tapsi with a destination (geo intent, as Telegram's «باز کردن با…»); 4: ride status and cancel; 5: Snapp map search, saved places, cancel heads-up, driver rating and live position; 6: cars around the pickup; 7: account summary, ride history, super-app search
+    public String sealSession(String provider, String json) {
+        return fromOurPage() ? SessionCipher.transform(provider, json, true) : null;
+    }
+
+    @JavascriptInterface
+    public String openSession(String provider, String encrypted) {
+        return fromOurPage() ? SessionCipher.transform(provider, encrypted, false) : null;
+    }
+
+    @JavascriptInterface
+    public int version() { return 12; }   // 11: Snapp Pay login, refresh and in-store barcode from the phone; 10: hand-offs outside Besrah (a provider's app on its vendor page, the browser, the map apps' «open with» list); 9: phone care (device, notifications, battery, App launch, navigation, screen on); 8: open Snapp or Tapsi with a destination (geo intent, as Telegram's «باز کردن با…»); 4: ride status and cancel; 5: Snapp map search, saved places, cancel heads-up, driver rating and live position; 6: cars around the pickup; 7: account summary, ride history, super-app search
 
     /**
      * Opens the Snapp (provider "snapp") or Tapsi ("tapsi") app on a point, with the same geo: intent Telegram sends for a shared

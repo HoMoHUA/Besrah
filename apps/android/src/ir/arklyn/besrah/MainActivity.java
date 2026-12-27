@@ -77,7 +77,7 @@ public class MainActivity extends Activity {
     }
 
     static boolean isOurs(Uri uri) {
-        return uri != null && "https".equals(uri.getScheme()) && HOST.equals(uri.getHost());
+        return uri != null && "https".equals(uri.getScheme()) && HOST.equals(uri.getHost()) && (uri.getPort() == -1 || uri.getPort() == 443) && uri.getUserInfo() == null;
     }
 
     @Override

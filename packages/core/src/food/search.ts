@@ -250,7 +250,7 @@ export function foodVendorDetail(index: FoodIndex, id: string, near?: FoodQuery[
   if (!v) return null;
   const base = vendorDto(v.raw, [], 0, near ?? null);
   const { matched: _m, matchedCount: _c, cheapestMatchedToman: _p, ...rest } = base;
-  const cap = 400, groups = new Map<string, FoodItemDto[]>();
-  for (const it of v.raw.i.slice(0, cap)) { const key = it[4] || 'سایر'; (groups.get(key) ?? groups.set(key, []).get(key)!).push(itemDto(it)); }
-  return { ...rest, menu: [...groups].map(([category, items]) => ({ category, items })), itemCount: v.raw.i.length, truncated: v.raw.i.length > cap };
+  const groups = new Map<string, FoodItemDto[]>();
+  for (const it of v.raw.i) { const key = it[4] || 'سایر'; (groups.get(key) ?? groups.set(key, []).get(key)!).push(itemDto(it)); }
+  return { ...rest, menu: [...groups].map(([category, items]) => ({ category, items })), itemCount: v.raw.i.length, truncated: false };
 }

@@ -77,7 +77,7 @@ export function createTapsiLinkCard({ api, store, onLinked = () => {} }) {
         h('p', { class: 'fd-note', text: 'قیمت تپسی با حساب خود شما پرسیده می‌شود و می‌توانید از صفحهٔ سفر، تپسی بگیرید، وضعیت راننده را ببینید و سفر را لغو کنید. هر درخواست جداگانه تأیید می‌شود.' }),
         h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { store.setTapsiSession(null); S.message = 'اتصال تپسی از این دستگاه برداشته شد.'; draw(); } }, 'قطع اتصال')));
     } else {
-      kids.push(h('p', { class: 'fd-note', text: 'با ورود به تپسی خودتان، قیمت تپسی با حساب شما نمایش داده می‌شود و می‌توانید از همین‌جا تپسی بگیرید یا اسنپ و تپسی را با هم درخواست کنید. نشست تپسی فقط روی همین دستگاه می‌ماند و با بارگذاری دوبارهٔ صفحه باید دوباره وارد شوید.' }));
+      kids.push(h('p', { class: 'fd-note', text: 'با ورود به تپسی خودتان، قیمت تپسی با حساب شما نمایش داده می‌شود و می‌توانید از همین‌جا تپسی بگیرید یا اسنپ و تپسی را با هم درخواست کنید. نشست تپسی فقط روی همین دستگاه می‌ماند و برای ورود بعدی به‌صورت رمزگذاری‌شده نگهداری می‌شود. در دستگاه مشترک، پیش از ترک برنامه اتصال را قطع کنید.' }));
       if (S.step === 'phone') {
         if (phoneInput.value !== S.phone) phoneInput.value = S.phone;
         kids.push(phoneInput, h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: 'cm-btn', disabled: S.busy ? 'true' : null, onClick: () => { S.phone = phoneInput.value.trim(); sendCode(); } }, 'دریافت کد پیامک')));

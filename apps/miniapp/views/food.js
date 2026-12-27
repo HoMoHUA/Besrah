@@ -48,6 +48,42 @@ export function createFoodView(ctx) {
   const { actions, api, store } = ctx;
   const S = { view: 'items', items: [], fromProfile: false, fromVerticalProfile: false, vertical: 'all', decision: null, q: '', source: 'all', budget: null, sort: 'relevance', near: null, nearState: 'idle', status: 'idle', vendors: [], total: 0, notes: [], snapshot: null, offset: 0, detail: null, planOpen: false, planDay: 0, planSlot: 'lunch', planVertical: 'restaurant' };
   let timer = 0, controller = null, locationGeneration = 0;
+  // History gets opaque ids only. Queries, coordinates and menu data stay in this document.
+  const steps = new Map();
+  let serial = 0, token = null, editing = false, vendorRequest = null;
+  const snapshot = () => ({ ...S, detail: S.detail && { ...S.detail } });
+  function remember() {
+    if (!token) return;
+    steps.set(token, { state: snapshot(), scroll: globalThis.scrollY ?? 0 });
+    if (steps.size > 40) steps.delete(steps.keys().next().value);
+  }
+  function step(replace = false) {
+    if (!actions.pushView) return;
+    const previous = steps.get(token);
+    if (previous) previous.scroll = globalThis.scrollY ?? 0;
+    if (!token || !replace) {
+      const first = !token;
+      token = 'food-' + (++serial);
+      if (first) actions.markView?.('food', token);
+      else actions.pushView('food', token);
+    }
+    remember();
+  }
+  function applyViewToken(id) {
+    const saved = steps.get(id);
+    clearTimeout(timer); timer = 0; locationGeneration++;
+    controller?.abort(); controller = null;
+    vendorRequest?.abort(); vendorRequest = null;
+    editing = false;
+    if (!saved) { token = null; S.detail = null; run(true); return; }
+    token = id;
+    Object.assign(S, saved.state, { detail: saved.state.detail && { ...saved.state.detail } });
+    input.value = S.q;
+    if (S.detail?.status === 'loading') openVendor(S.detail.id, true);
+    else if (!S.detail && ['loading', 'more', 'idle'].includes(S.status)) run(true, true);
+    else draw();
+    globalThis.scrollTo?.(0, saved.scroll);
+  }
   const statusMemo = new Map();
   const el = h('div', { class: 'view view--food', dataset: { view: 'food' } });
   const body = h('div', { class: 'fd-body' });
@@ -59,7 +95,7 @@ export function createFoodView(ctx) {
     if (S.fromVerticalProfile && S.q.trim()) { S.vertical = 'all'; S.fromVerticalProfile = false; }
     schedule();
   });
-  input.addEventListener('keydown', e => { if (e.key === 'Enter') run(true); });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { run(true, false, true); editing = false; } });
 
   const params = (offset = 0) => ({
     q: S.q.trim() || undefined, source: S.source === 'all' ? undefined : S.source, vertical: S.vertical === 'all' ? undefined : S.vertical, maxPrice: S.budget ?? undefined,
@@ -77,9 +113,15 @@ export function createFoodView(ctx) {
   // the item view has two orders only: cheapest first, or nearest first once the position is known
   const sortNow = () => (itemView() ? (S.sort === 'distance' && S.near ? 'distance' : 'price') : S.sort);
 
-  function schedule() { clearTimeout(timer); timer = setTimeout(() => run(true), DEBOUNCE_MS); }
+  function schedule() { clearTimeout(timer); timer = setTimeout(() => run(true, false, true), DEBOUNCE_MS); }
 
-  async function run(reset) {
+  async function run(reset, restoring = false, typing = false) {
+    if (reset && !restoring) {
+      const old = steps.get(token)?.state;
+      const changed = !old || old.detail || ['q', 'vertical', 'source', 'view', 'budget', 'sort'].some(k => old[k] !== S[k]);
+      if (changed) step(typing && editing);
+      editing = typing;
+    }
     clearTimeout(timer); timer = 0;
     controller?.abort(); controller = new AbortController();
     const mine = controller, offset = reset ? 0 : S.offset;
@@ -127,13 +169,20 @@ export function createFoodView(ctx) {
     if (rerun) run(true);
   }
 
-  async function openVendor(id) {
-    S.detail = { id, status: 'loading', data: null, filter: '', sort: 'menu' }; draw();
+  async function openVendor(id, retry = false) {
+    clearTimeout(timer); timer = 0; locationGeneration++; editing = false;
+    if (S.nearState === 'locating') S.nearState = 'idle';
+    vendorRequest?.abort();
+    const mine = vendorRequest = new AbortController();
+    if (!retry) remember();
+    S.detail = { id, status: 'loading', data: null, filter: '', sort: 'menu', category: null, limit: 80 };
+    if (!retry) step();
+    draw(); globalThis.scrollTo?.(0, 0);
     try {
-      const data = await api.foodVendor(id, S.near ? { lat: round3(S.near.lat), lon: round3(S.near.lon) } : {});
-      if (S.detail?.id !== id) return;
-      S.detail = { id, status: 'ok', data, filter: '' };
-    } catch { if (S.detail?.id === id) S.detail = { id, status: 'error', data: null, filter: '' }; }
+      const data = await api.foodVendor(id, S.near ? { lat: round3(S.near.lat), lon: round3(S.near.lon) } : {}, mine.signal);
+      if (mine !== vendorRequest) return;
+      Object.assign(S.detail, { status: 'ok', data });
+    } catch { if (mine !== vendorRequest) return; S.detail.status = 'error'; }
     draw();
   }
 
@@ -286,15 +335,23 @@ export function createFoodView(ctx) {
 
   function detailView() {
     const d = S.detail;
-    const back = backLink('بازگشت به نتایج', () => { S.detail = null; draw(); });
+    const back = backLink(d.category || d.filter || d.sort !== 'menu' ? 'بازگشت به مرحلهٔ قبل' : 'بازگشت به نتایج', () => {
+      if (actions.viewToken?.() === token && token) return actions.back();
+      vendorRequest?.abort(); vendorRequest = null; S.detail = null; draw();
+    });
     if (d.status === 'loading') return h('div', { class: 'fd-detail' }, back, h('div', { class: 'cm-skel fd-skeleton__card' }));
-    if (d.status === 'error') return h('div', { class: 'fd-detail' }, back, h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'منوی این فروشگاه دریافت نشد.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => openVendor(d.id) }, 'تلاش دوباره')));
-    const v = d.data, words = d.filter.split(/\s+/).map(normalize).filter(Boolean);
+    if (d.status === 'error') return h('div', { class: 'fd-detail' }, back, h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'منوی این فروشگاه دریافت نشد.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => openVendor(d.id, true) }, 'تلاش دوباره')));
+    const v = d.data;
+    const words = d.filter.split(/[\s،,؛/]+/).map(normalize).filter(Boolean);
+    const change = patch => {
+      Object.assign(d, patch, { limit: 80 });
+      step(); draw();
+    };
     // Every typed word must appear (Arabic/Persian letters, ZWNJ and digits folded) in the item's name, variation or menu group.
     const hit = (it, cat) => { const t = normalize(`${it.name} ${it.variation ?? ''} ${cat}`); return words.every(w => t.includes(w)); };
     const price = it => (it.priceState === 'unknown' ? null : it.finalPriceToman ?? it.priceToman ?? null);
     const sorted = d.sort && d.sort !== 'menu';
-    let groups = v.menu.map(g => ({ category: g.category, items: words.length ? g.items.filter(i => hit(i, g.category)) : g.items })).filter(g => g.items.length);
+    let groups = v.menu.filter(g => !d.category || d.category === g.category).map(g => ({ category: g.category, items: words.length ? g.items.filter(i => hit(i, g.category)) : g.items })).filter(g => g.items.length);
     if (sorted) {
       // one list across the whole menu, by price; an item without a known price goes last
       const all = groups.flatMap(g => g.items.map(it => ({ ...it, category: it.category ?? g.category })));
@@ -302,7 +359,21 @@ export function createFoodView(ctx) {
       groups = all.length ? [{ category: d.sort === 'cheap' ? 'ارزان‌ترین اول' : 'گران‌ترین اول', items: all }] : [];
     }
     const filter = h('input', { class: 'fd-input', type: 'search', placeholder: 'جست وجو در منوی این فروشگاه', 'aria-label': 'جست وجو در منو', value: d.filter });
-    filter.addEventListener('input', () => { d.filter = filter.value; const caret = filter.value.length; draw(); const next = body.querySelector?.('.fd-detail .fd-input'); next?.focus?.(); next?.setSelectionRange?.(caret, caret); });
+    filter.addEventListener('input', () => {
+      const start = filter.selectionStart ?? filter.value.length;
+      const end = filter.selectionEnd ?? start;
+      const replacing = Boolean(d.filter);
+      d.filter = filter.value; d.limit = 80;
+      step(replacing); draw();
+      const next = body.querySelector?.('.fd-detail .fd-input');
+      next?.focus?.({ preventScroll: true }); next?.setSelectionRange?.(start, end);
+    });
+    const count = groups.reduce((n, g) => n + g.items.length, 0);
+    let remaining = d.limit;
+    groups = groups.map(g => {
+      const items = g.items.slice(0, remaining); remaining -= items.length;
+      return { ...g, items };
+    }).filter(g => g.items.length);
     return h('div', { class: 'fd-detail' }, back,
       h('header', { class: 'fd-detail__head' }, h('h2', { text: v.name + (v.branch ? ` · ${v.branch}` : '') }), h('p', { class: 'fd-card__sub', text: `${v.verticalLabel || v.category} · ${PROVIDERS[v.provider]}` }), v.address ? h('p', { class: 'fd-card__sub', text: v.address }) : null),
       h('p', { class: 'fd-card__meta' }, v.rating ? h('span', { text: `امتیاز ${fa(Math.round(v.rating * 10) / 10)}` }) : null, v.distanceM != null ? h('span', { text: distanceLabel(v.distanceM) }) : null,
@@ -311,29 +382,49 @@ export function createFoodView(ctx) {
       statusPanel(v),
       h('button', { type: 'button', class: 'cm-btn fd-order', onClick: () => openPlatformVendor(v.provider, v.orderUrl, ctx.sheet) }, `${v.vertical && !['restaurant','fast_food','cafe'].includes(v.vertical) ? 'مشاهدهٔ محصولات در' : 'سفارش در'} ${PROVIDERS[v.provider]}`),
       v.itemCount ? filter : null,
+      v.itemCount ? h('div', { class: 'fd-row fd-verticals', role: 'group', 'aria-label': 'دسته‌های منو' },
+        [null, ...new Set(v.menu.map(g => g.category))].map(category =>
+          chip(category ?? 'همهٔ منو', d.category === category, () => {
+            if (category !== d.category) change({ category });
+          }))) : null,
+      v.itemCount ? h('p', { class: 'fd-count', role: 'status', text: fa(count) + ' قلم از ' + fa(v.itemCount) }) : null,
       v.itemCount ? h('div', { class: 'fd-row', role: 'group', 'aria-label': 'ترتیب منو' },
-        [['menu', 'ترتیب منو'], ['cheap', 'ارزان‌ترین'], ['dear', 'گران‌ترین']].map(([k, label]) => chip(label, (d.sort ?? 'menu') === k, () => { d.sort = k; draw(); }))) : null,
+        [['menu', 'ترتیب منو'], ['cheap', 'ارزان‌ترین'], ['dear', 'گران‌ترین']].map(([k, label]) => chip(label, (d.sort ?? 'menu') === k, () => { if (k !== d.sort) change({ sort: k }); }))) : null,
       groups.length ? groups.map(g => h('section', { class: 'fd-menu' }, h('h3', { text: g.category }), h('ul', { class: 'fd-items' }, g.items.map(it => h('li', { class: ['fd-item', it.image && 'fd-item--pic'] }, thumb(it.image), h('span', { class: 'fd-item__name', text: it.name + (it.variation && it.variation !== it.name ? ` · ${it.variation}` : '') }), priceLine(it))))))
         : h('div', { class: 'empty-state' }, h('p', { text: v.itemCount ? 'موردی با این نام در منو نیست.' : 'منو در دادهٔ ثبت شده خالی است؛ منو را در پلتفرم ببینید.' })),
+      count > d.limit ? h('button', { type: 'button', class: 'cm-btn fd-more', onClick: () => { d.limit += 80; draw(); } }, 'نمایش بیشتر') : null,
       v.truncated ? h('p', { class: 'fd-note', text: `فقط ${fa(400)} قلم اول از ${fa(v.itemCount)} قلم نمایش داده شد؛ منوی کامل را در پلتفرم ببینید.` }) : null);
   }
 
   function draw() {
+    searchBar.hidden = Boolean(S.detail);
+    if (token && !timer) remember();
     if (S.detail) { body.replaceChildren(detailView()); return; }
     body.replaceChildren(controls(), results());
   }
 
+  const searchBar = h('div', { class: 'fd-search' }, input);
   el.append(
     h('header', { class: 'metro-head' },
       backButton('بازگشت', () => actions.back()),
       h('div', null, h('h1', null, 'بسفود'), h('p', null, 'کشف غذا، کافه، شیرینی، گل و فروشگاه‌های اسنپ‌فود و تپسی‌فود؛ دسته‌ها و قیمت‌ها براساس آخرین ثبت'))),
-    h('div', { class: 'fd-search' }, input), body);
+    searchBar, body);
 
   draw();
   let started = false, needsRefresh = false;
   return {
     el,
+    applyViewToken, viewToken: () => token,
     onShow(options) {
+      if (options?.restoring && steps.has(options.viewToken)) {
+        needsRefresh = false;
+        return applyViewToken(options.viewToken);
+      }
+      if (actions.viewToken?.() !== token) token = null;
+      if (S.detail && (!token || options?.q || options?.vertical || options?.budget)) {
+        vendorRequest?.abort(); vendorRequest = null; S.detail = null;
+      }
+      if (!token && started) step();
       // A home suggestion can open the search with a preset; a location preset still needs the user's tap on that card, so it asks here.
       let changed = needsRefresh; needsRefresh = false;
       if (options?.q && options.q !== S.q) { S.q = options.q; input.value = options.q; if (S.fromVerticalProfile && !options.vertical) { S.vertical = 'all'; S.fromVerticalProfile = false; } changed = true; }

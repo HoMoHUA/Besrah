@@ -1,4 +1,4 @@
-// Device-local preferences. Saved addresses include coordinates. Provider sessions are memory-only.
+// Device-local preferences. Saved addresses include coordinates. Provider credentials are persisted exclusively through the encrypted vault.
 // The storage object is injected so the module is testable and survives blocked/full storage.
 export const KEYS = Object.freeze({
   recents: 'besrah:recents', favs: 'besrah:favs', last: 'besrah:last', theme: 'besrah:theme', prefs: 'besrah:prefs', suggest: 'besrah:suggest-location', choices: 'besrah:explicit-saves:v1', mealPlan: 'besrah:meal-plan:v1', dismissed: 'besrah:dismissed-suggestions:v1', activeTrip: 'besrah:active-trip:v1', snapp: 'besrah:snapp-session:v1', tapsi: 'besrah:tapsi-session:v1', snappPay: 'besrah:snapppay-session:v1',
@@ -159,7 +159,7 @@ export function sanitizeRoutine(r, placeIds = null) {
 const ANSWERS = ['brought', 'order', 'skip'];
 const ANSWER_KEY = /^\d{4}-\d{2}-\d{2}:(breakfast|lunch|dinner)$/;
 
-export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}) {
+export function createStore(storage, { maxRecents = 6, maxFavourites = 24, vault } = {}) {
   const listeners = new Set();
   const read = key => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   const write = (key, value) => { try { storage?.setItem(key, value); } catch { /* keep working in memory */ } };
@@ -261,15 +261,33 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
     emit(key);
   };
 
-  let snapp = null, snappPay = null, tapsi = null;
-  // Retire old persisted sessions without ever deserializing their credentials.
-  for (const key of [KEYS.snapp, KEYS.snappPay, KEYS.tapsi]) {
+  function restore(name, valid) {
+    const key = KEYS[name];
+    const current = vault?.initial?.[name];
+    let legacy;
+    try { if (vault && !current) legacy = JSON.parse(read(key)); } catch { /* malformed legacy data */ }
+    const value = current ?? legacy;
+    const ok = valid(value?.session) && /^\d{4}$/.test(value.phoneHint);
+    if (ok && !current) vault.save(name, value, true);
     try { storage?.removeItem(key); } catch { /* blocked storage */ }
+    if (vault?.initial) delete vault.initial[name];
+    return ok ? value : null;
   }
+  let snapp = restore('snapp', validSnappSession);
+  let snappPay = restore('snappPay', validSnappPaySession);
+  let tapsi = restore('tapsi', validTapsiSession);
+  vault?.observe?.(name => {
+    if (name === 'snapp') snapp = null;
+    if (name === 'snappPay') snappPay = null;
+    if (name === 'tapsi') tapsi = null;
+    emit(name);
+  });
   return {
+    flushSessions: () => vault?.flush(),
     // Reload immediately after this operation to discard in-memory view state.
     // Leave cancellation handles for active reminders and opt-out flags intact.
     clearLocalProfile() {
+      for (const name of ['snapp', 'snappPay', 'tapsi']) vault?.save(name, null);
       if (!storage) return false;
       let complete = true;
       for (const key of [...Object.values(KEYS), 'besrah:services:v1']) {
@@ -284,25 +302,28 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24 } = {}
     snappPayLink: () => (snappPay ? { phoneHint: snappPay.phoneHint, since: snappPay.since } : null),
     snappPaySession: () => snappPay?.session ?? null,
     setSnappPaySession(session, phoneHint) {
-      if (session === null) { snappPay = null; try { storage?.removeItem(KEYS.snappPay); } catch { /* ignore */ } emit('snappPay'); return; }
+      if (session === null) { vault?.save('snappPay', null); snappPay = null; try { storage?.removeItem(KEYS.snappPay); } catch { /* ignore */ } emit('snappPay'); return; }
       if (!validSnappPaySession(session) || (!snappPay && phoneHint === undefined)) return;
       snappPay = { session, phoneHint: /^\d{4}$/.test(phoneHint ?? '') ? phoneHint : (snappPay?.phoneHint ?? '0000'), since: snappPay?.since ?? Date.now() };
+      vault?.save('snappPay', snappPay, phoneHint !== undefined);
       emit('snappPay');
     },
     tapsiLink: () => (tapsi ? { phoneHint: tapsi.phoneHint, since: tapsi.since } : null),
     tapsiSession: () => tapsi?.session ?? null,
     setTapsiSession(session, phoneHint) {
-      if (session === null) { tapsi = null; try { storage?.removeItem(KEYS.tapsi); } catch { /* ignore */ } emit('tapsi'); return; }
+      if (session === null) { vault?.save('tapsi', null); tapsi = null; try { storage?.removeItem(KEYS.tapsi); } catch { /* ignore */ } emit('tapsi'); return; }
       if (!validTapsiSession(session) || (!tapsi && phoneHint === undefined)) return;
       tapsi = { session: { accessToken: session.accessToken, refreshToken: session.refreshToken }, phoneHint: /^\d{4}$/.test(phoneHint ?? '') ? phoneHint : (tapsi?.phoneHint ?? '0000'), since: tapsi?.since ?? Date.now() };
+      vault?.save('tapsi', tapsi, phoneHint !== undefined);
       emit('tapsi');
     },
     snappLink: () => (snapp ? { phoneHint: snapp.phoneHint, since: snapp.since } : null),
     snappSession: () => snapp?.session ?? null,
     setSnappSession(session, phoneHint) {
-      if (session === null) { snapp = null; try { storage?.removeItem(KEYS.snapp); } catch { /* ignore */ } emit('snapp'); return; }
+      if (session === null) { vault?.save('snapp', null); snapp = null; try { storage?.removeItem(KEYS.snapp); } catch { /* ignore */ } emit('snapp'); return; }
       if (!validSnappSession(session) || (!snapp && phoneHint === undefined)) return;
       snapp = { session, phoneHint: /^\d{4}$/.test(phoneHint ?? '') ? phoneHint : (snapp?.phoneHint ?? '0000'), since: snapp?.since ?? Date.now() };
+      vault?.save('snapp', snapp, phoneHint !== undefined);
       emit('snapp');
     },
     recents: () => [...state.recents],
