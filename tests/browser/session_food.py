@@ -115,4 +115,50 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  p.locator('#panel [data-view="shop"]').wait_for()
  assert not errors,errors
  print('PASS: verification, trial and credit navigation')
+ # Verify the actual browser → Fastify → SQLite path without mocked account responses.
+ import subprocess, atexit
+ core=subprocess.Popen(['node','tests/browser/account-server.mjs'],cwd='../..',stdout=subprocess.PIPE,text=True)
+ atexit.register(core.terminate)
+ address=next(line.strip()[6:] for line in core.stdout if line.startswith('READY '))
+ ctx.close()
+ ctx=pw.chromium.launch_persistent_context(tmp,has_touch=True,headless=True,viewport={'width':390,'height':800})
+ login=ctx.request.post(address+'/app/api/account/phone/login',data={'phone':'09120000000','password':'Test-only-4937'})
+ assert login.ok,login.status
+ p=ctx.new_page()
+ p.set_default_timeout(5000)
+ p.on('pageerror',lambda error: errors.append(str(error)))
+ p.goto(address+'/app/')
+ p.locator('#boot').wait_for(state='detached')
+ p.locator('#nav > button[data-view="profile"]').tap()
+ def choose(label):
+  p.get_by_text(label,exact=True).tap()
+ choose('ویرایش نام')
+ p.get_by_label('نام',exact=True).fill('آرش')
+ choose('ذخیرهٔ نام')
+ p.get_by_text('نام شما ذخیره شد.',exact=True).wait_for()
+ choose('شارژ آزمایشی')
+ choose('۱۰۰ تومان')
+ choose('تأیید پرداخت آزمایشی')
+ p.get_by_text('موجودی آزمایشی · ۱۰۰ تومان',exact=True).wait_for()
+ choose('یک‌ماهه · ۱۰۰ تومان')
+ choose('پرداخت از کیف پول')
+ choose('تأیید پرداخت آزمایشی')
+ p.get_by_text('موجودی آزمایشی · ۰ تومان',exact=True).wait_for()
+ p.reload()
+ p.locator('#boot').wait_for(state='detached')
+ p.locator('#nav > button[data-view="profile"]').tap()
+ choose('سابقه و رسیدها')
+ choose('یک‌ماهه · موفق · ۱۰۰ تومان')
+ p.once('dialog',lambda dialog:dialog.accept())
+ choose('برگشت دورهٔ شروع‌نشده')
+ p.get_by_text('موجودی آزمایشی · ۱۰۰ تومان',exact=True).wait_for()
+ state=ctx.request.get(address+'/app/api/account/session').json()
+ assert state['person']['firstName']=='آرش'
+ assert state['billing']['rows'][0]['refundId'] and state['billing']['ends'] is None
+ assert state['trial']['status']=='trialing'
+ assert not errors,errors
+ core.terminate()
+ core.wait(timeout=10)
+ print('PASS: real Core, SQLite, reload, refund and preserved trial')
+ print('PASS: edit profile, test deposit, wallet subscription')
  ctx.close()

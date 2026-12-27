@@ -221,7 +221,103 @@ export function createProfileView(ctx) {
         note('کد به شمارهٔ همین حساب ارسال می‌شود. برای ارسال دوباره یک دقیقه صبر کنید.'),
       ] : null);
   }
+  const tehran = sec => new Date(sec * 1000).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'medium', timeStyle: 'short' });
+  const money = n => n.toLocaleString('fa-IR') + ' تومان';
+  const labels = { monthly: 'یک‌ماهه', quarterly: 'سه‌ماهه', annual: 'سالانه', deposit: 'شارژ کیف پول' };
+  const button = (text, onClick) => h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', disabled: S.busy, text, onClick });
+  const details = (text, ...content) => h('details', { class: 'spay-acct__history' }, h('summary', { text }), ...content);
+  const fields = (label, value, autocomplete) => h('input', { class: 'fd-input', 'aria-label': label, placeholder: label, value, autocomplete,
+    type: autocomplete.includes('password') ? 'password' : 'text' });
+  let sessions = null;
+  async function manage(work, message, kind = 'profile') {
+    if (S.busy || !S.session?.authenticated) return;
+    const before = S.session;
+    S.busy = true; S.message = '';
+    try {
+      const result = await work();
+      if (before !== S.session) return;
+      if (result.sessions) sessions = { account: before, rows: result.sessions };
+      else if (result.authenticated) S.session = result;
+      S.message = message;
+    } catch (e) {
+      if (before !== S.session) return;
+      const reasons = { closed: 'این سفارش دیگر قابل تغییر نیست.', pending: 'ابتدا سفارش باز را تأیید یا لغو کنید.', insufficient: 'موجودی کافی نیست. سفارش را لغو کنید و کیف پول را شارژ کنید.',
+        limit: 'مبلغ از سقف آزمایشی بیشتر است.', price_changed: 'قیمت تغییر کرده است. سفارش قبلی را لغو کنید.',
+        weak_password: 'رمز جدید ضعیف است.', invalid_credentials: 'رمز فعلی درست نیست.' };
+      S.message = reasons[e.reason] ?? (kind === 'order' ? 'نتیجه قطعی نیست. قبل از تلاش دوباره وضعیت سفارش را بررسی کنید.' : 'تغییر ثبت نشد. اطلاعات حساب و اتصال را بررسی کنید.');
+      if (kind === 'order' || e.status === 401) {
+        try {
+          const latest = await api.accountSession();
+          if (before === S.session) { S.session = latest; S.phase = latest.authenticated ? 'user' : 'guest'; }
+        } catch { /* the pending order remains recoverable on reload */ }
+      }
+    } finally { S.busy = false; draw(); }
+  }
+  function management(person) {
+    const first = fields('نام', person?.firstName ?? '', 'given-name');
+    const last = fields('نام خانوادگی', person?.lastName ?? '', 'family-name');
+    const old = fields('رمز فعلی', '', 'current-password');
+    const next = fields('رمز جدید', '', 'new-password');
+    const again = fields('تکرار رمز جدید', '', 'new-password');
+    const rows = sessions?.account === S.session ? sessions.rows : null;
+    return [
+      api.accountSetName && details('ویرایش نام', first, last,
+        button('ذخیرهٔ نام', () => manage(() => api.accountSetName(first.value.trim(), last.value.trim()), 'نام شما ذخیره شد.'))),
+      person?.hasPassword && api.accountChangePassword && details('تغییر رمز عبور', note('پس از تغییر رمز، بقیهٔ نشست‌های بسراه بسته می‌شوند.'),
+        old, next, again, button('ثبت رمز جدید', () => {
+          if (!next.value || next.value !== again.value) { again.setCustomValidity('تکرار رمز با رمز جدید یکسان نیست.'); again.reportValidity(); return; }
+          return manage(() => api.accountChangePassword(old.value, next.value), 'رمز تغییر کرد و نشست‌های دیگر بسته شدند.');
+        })),
+      api.accountSessions && button('نشست‌های فعال بسراه', () => manage(() => api.accountSessions(), '')),
+      rows && h('div', { class: 'pf-slot' }, rows.map(r => note((r.current ? 'همین نشست' : 'نشست دیگر') + ' · ورود ' + tehran(r.issued) + ' · انقضا ' + tehran(r.expires))),
+        rows.length > 1 && button('خروج از سایر نشست‌ها', () => manage(() => api.accountRevokeOthers(), 'نشست‌های دیگر بسته شدند.'))),
+    ];
+  }
+  function sandbox() {
+    const b = S.session?.billing;
+    if (b?.mode !== 'sandbox') return null;
+    const pending = b.rows.find(r => r.status === 'pending');
+    const order = payload => manage(() => api.sandboxOrder(payload), payload.action === 'confirm' ? 'تراکنش آزمایشی ثبت شد.' : payload.action === 'refund' ? 'برگشت آزمایشی ثبت شد.' : '', 'order');
+    const quote = (plan, amount, channel) => order({ action: 'quote', plan, amount, channel });
+    const status = { paid: 'موفق', expired: 'منقضی', pending: 'در انتظار تأیید', cancelled: 'لغوشده' };
+    const channelLabel = r => r.channel === 'wallet' ? 'کیف پول' : 'درگاه آزمایشی';
+    const comparison = (plan, amount) => {
+      const months = { monthly: 1, quarterly: 3, annual: 12 }[plan];
+      if (months === 1) return null;
+      const diff = months * b.prices.monthly - amount;
+      return note('میانگین ماهانه حدود ' + money(Math.round(amount / months)) +
+        (diff === 0 ? '' : ' · در مجموع ' + money(Math.abs(diff)) + (diff > 0 ? ' کمتر' : ' بیشتر') + ' از خرید ماه‌به‌ماه'));
+    };
+    return card('pf-sandbox', 'کیف پول و اشتراک آزمایشی',
+      note('این بخش آزمایشی است. پولی جابه‌جا نمی‌شود و تمدید خودکار ندارد.'),
+      h('p', { class: 'pf-state', text: 'موجودی آزمایشی · ' + money(b.balance) }),
+      b.ends && note((b.active ? 'اشتراک فعال تا ' : b.nextStart ? 'شروع اشتراک از ' + tehran(b.nextStart) + ' تا ' : 'پایان اشتراک در ') + tehran(b.ends) + ' به وقت تهران'),
+      pending ? h('div', { class: 'pf-slot' },
+        h('strong', { text: labels[pending.plan] + ' · ' + money(pending.amount) }),
+        note(channelLabel(pending) + ' · اعتبار سفارش تا ' + tehran(pending.created + 600)),
+        pending.previewStart && note('اگر الان تأیید کنید، دوره از ' + tehran(pending.previewStart) + ' تا ' + tehran(pending.previewEnd) + ' به وقت تهران خواهد بود.'),
+        pending.channel === 'wallet' && note('مانده پس از پرداخت · ' + money(b.balance - pending.amount)),
+        button('تأیید پرداخت آزمایشی', () => order({ action: 'confirm', id: pending.id, amount: pending.amount })),
+        button('لغو سفارش', () => order({ action: 'cancel', id: pending.id })))
+        : [details('شارژ آزمایشی', ...[...new Set(Object.values(b.prices))].map(n => button(money(n), () => quote('deposit', n, 'test')))),
+          note('اشتراک کامل بسراه · اعتبار باقی‌مانده حفظ می‌شود.'),
+          Object.entries(b.prices).map(([plan, amount]) => details(labels[plan] + ' · ' + money(amount),
+            comparison(plan, amount),
+            button('پرداخت مستقیم', () => quote(plan, amount, 'test')),
+            b.balance >= amount ? button('پرداخت از کیف پول', () => quote(plan, amount, 'wallet')) : note('موجودی کیف پول کافی نیست.')))],
+      details('سابقه و رسیدها', b.rows.length ? b.rows.map(r => details(labels[r.plan] + ' · ' + (r.refundId ? 'برگشت خورده' : status[r.status]) + ' · ' + money(r.amount),
+        note(channelLabel(r) + ' · ' + tehran(r.paid ?? r.created)), note('شناسهٔ سفارش'), h('code', { dir: 'ltr', text: r.id }),
+        r.ends && note(tehran(r.starts) + ' تا ' + tehran(r.ends)),
+        r.refundId && [note('رسید برگشت به روش پرداخت اولیه · ' + tehran(r.refundedAt)), h('code', { dir: 'ltr', text: r.refundId })],
+        !pending && r.refundable && button('برگشت دورهٔ شروع‌نشده', () => {
+          if (globalThis.confirm('دورهٔ آینده لغو و ' + money(r.amount) + ' به ' + channelLabel(r) + ' برگردانده شود؟')) {
+            return order({ action: 'refund', id: r.id, amount: r.amount });
+          }
+        }))) : note('تراکنشی ثبت نشده است.')),
+      button('به‌روزرسانی وضعیت', () => manage(() => api.accountSession(), '')));
+  }
   function accessCard() {
+    if (S.session?.billing?.ends && S.session.trial?.status !== "trialing") return null;
     const trial = S.session?.trial;
     const deadline = trial?.endsAt ? new Date(trial.endsAt * 1000).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'medium', timeStyle: 'short' }) : '';
     return card('pf-access', 'اشتراک بسراه',
@@ -230,6 +326,7 @@ export function createProfileView(ctx) {
         : trial?.status === 'eligible' ? 'با انتخاب شروع، دورهٔ هفت‌روزهٔ شما همان لحظه آغاز می‌شود. این فرصت فقط یک بار در اختیار شماست.'
         : trial?.status === 'unverified' ? 'برای شروع دورهٔ آزمایشی هفت‌روزه، شمارهٔ همراه حساب بسراه را تأیید کنید.'
         : 'دورهٔ آزمایشی هفت‌روزه هنوز فعال نیست. ورود به حساب دوره را شروع نمی‌کند.'),
+      trial?.status === 'eligible' && S.session.serverTime ? note('با شروع در زمان نمایش این صفحه، پایان دوره ' + tehran(S.session.serverTime + 604800) + ' به وقت تهران است. مبلغی خودکار برداشت نمی‌شود.') : null,
       trial?.status === 'eligible' ? accessButton('شروع دورهٔ آزمایشی ۷ روزه', 'trial') : null);
   }
 
@@ -242,6 +339,7 @@ export function createProfileView(ctx) {
         h('p', { class: 'pf-state', text: person?.firstName ? `وارد شده اید: ${person.firstName} ${person.lastName}` : `وارد شده اید${how ? ` (${how})` : ''}.` }),
         person?.phone ? h('p', { class: 'pf-phone__who' }, icon('person_crop_circle_fill'), h('span', { dir: 'ltr', text: showPhone(person.phone) })) : null,
         verification(person),
+        management(person),
         h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], disabled: S.busy ? 'true' : null, onClick: logout }, 'خروج')));
     }
     if (S.phase === 'unavailable') return card('pf-acc', 'حساب', h('p', { class: 'pf-state', text: 'ورود فعلاً در دسترس نیست.' }));
@@ -360,7 +458,7 @@ export function createProfileView(ctx) {
   body.append(...[top, phoneCard?.el, typeSlot, snappCard?.el, tapsiCard?.el, snappPayCard?.el, rest].filter(Boolean));
   function draw() {
     if (awaitingPhone && awaitingPhone !== S.session?.person?.phone) { awaitingPhone = null; codeField.clear(); }
-    top.replaceChildren(...[S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard(), accessCard(),
+    top.replaceChildren(...[S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard(), accessCard(), sandbox(),
       card('pf-wallet', 'اعتبار و کیف پول',
         note('اعتبار اسنپ‌پی را از حساب خودتان ببینید. شارژ و برداشت کیف پول بسراه هنوز فعال نیست.'),
         h('button', { type: 'button', class: 'cm-btn cm-btn--ghost', text: 'مشاهدهٔ اعتبار اسنپ‌پی', onClick: () => actions.go('shop', { credit: true }) }))].filter(Boolean));
@@ -371,5 +469,5 @@ export function createProfileView(ctx) {
   }
   el.append(h('header', { class: 'view__head' }, h('p', { class: 'eyebrow', text: 'PROFILE' }), h('h1', { class: 'view__title', text: 'پروفایل' }), h('p', { class: 'view__sub', text: 'ترجیحات و حساب شما؛ همه چیز اختیاری است.' })), body);
   draw();
-  return { el, applyViewToken, viewToken: () => (S.wizard ? 'wizard' : null), onShow() { S.message = ''; S.confirmDelete = false; draw(); refresh(); } };
+  return { el, applyViewToken, viewToken: () => (S.wizard ? 'wizard' : null), onHide() { sessions = null; codeField.clear(); }, onShow() { S.message = ''; S.confirmDelete = false; draw(); refresh(); } };
 }

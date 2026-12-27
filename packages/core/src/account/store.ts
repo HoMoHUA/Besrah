@@ -1,3 +1,4 @@
+import { openBilling } from './billing.js';
 // Phone accounts store the number as an identity and names in person. A password does not verify phone ownership.
 // Besrah session tokens are stored as hashes.
 // Schema 2 (2026-11-19) adds `profile` (only the derived profile code, see profile/code.ts); it is created on open, additively.
@@ -61,6 +62,9 @@ export interface StoredProfile { code: string; codeVersion: number; updatedAt: n
 export type Trial = { status: 'eligible' | 'unverified' } | { status: 'trialing' | 'expired'; startedAt: number; endsAt: number };
 
 export interface AccountStore {
+  billing: ReturnType<typeof openBilling>;
+  sessions(id: string, token: string, now: number): { issued: number; expires: number; current: boolean }[];
+  revokeOthers(id: string, token: string): void;
   reserveOtp(accountId: string, digest: string, now: number): boolean;
   cancelOtp(accountId: string, digest: string): void;
   verifyOtp(accountId: string, digest: string, now: number): boolean;
@@ -157,6 +161,14 @@ export function openAccountStore(path: string): AccountStore {
   const tx = <T>(fn: () => T): T => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
 
   const store: AccountStore = {
+    billing: openBilling(db, tx),
+    sessions(id, token, now) {
+      return db.prepare('SELECT issued_at issued, expires_at expires, token_hash = ? AS mine FROM session WHERE account_id=? AND expires_at>? ORDER BY mine DESC, issued DESC')
+        .all(hashToken(token), id, now).map(r => ({ issued: Number(r.issued), expires: Number(r.expires), current: Boolean(r.mine) }));
+    },
+    revokeOthers(id, token) {
+      db.prepare('DELETE FROM session WHERE account_id=? AND token_hash<>?').run(id, hashToken(token));
+    },
     reserveOtp: (id, digest, now) => tx(() => {
       db.prepare('DELETE FROM phone_otp WHERE window_start <= ? AND sent_at <= ?').run(now - 3600, now - 120);
       db.prepare('UPDATE phone_otp SET digest = NULL WHERE sent_at <= ? AND digest IS NOT NULL').run(now - 120);
@@ -255,7 +267,8 @@ export function openAccountStore(path: string): AccountStore {
     exportAll(accountId, nowSec) {
       const account = q.account.get(accountId) as { createdAt: number } | undefined;
       const person = store.getPerson(accountId);
-      return { schemaVersion: 2, exportedAt: nowSec, account: account ? { createdAt: account.createdAt } : null,
+      const orders = store.billing.receipts(accountId);
+      return { ...(orders.length ? { sandboxOrders: orders } : {}), schemaVersion: 2, exportedAt: nowSec, account: account ? { createdAt: account.createdAt } : null,
         person, ...(q.trial.get(accountId) ? { trial: q.trial.get(accountId) } : {}), identities: q.identities.all(accountId), consents: store.consents(accountId), preferences: store.getPreferences(accountId), profile: store.getProfile(accountId) };
     },
     findPhoneAccount(phone) { return (q.findPhone.get(phone) as { accountId: string } | undefined)?.accountId ?? null; },
