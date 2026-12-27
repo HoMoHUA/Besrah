@@ -156,6 +156,23 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  assert state['person']['firstName']=='آرش'
  assert state['billing']['rows'][0]['refundId'] and state['billing']['ends'] is None
  assert state['trial']['status']=='trialing'
+ ctx.clear_cookies()
+ p.reload()
+ p.locator('#boot').wait_for(state='detached')
+ p.locator('#nav > button[data-view="profile"]').tap()
+ p.locator('#pl-phone').fill('09120000000')
+ p.locator('#pl-phone').press('Enter')
+ choose('رمزم را فراموش کردم')
+ p.locator('#pl-code').wait_for()
+ code=next(line.split()[1] for line in core.stdout if line.startswith('TEST_CODE '))
+ p.locator('#pl-code').fill(code)
+ p.locator('#pl-reset').fill('Test-only-4938')
+ p.locator('#pl-confirm').fill('Test-only-4938')
+ choose('ثبت رمز جدید')
+ p.locator('#pl-password').fill('Test-only-4938')
+ p.locator('#pl-password').press('Enter')
+ p.get_by_text('ویرایش نام',exact=True).wait_for()
+ print('PASS: offline SMS recovery and fresh sign-in')
  assert not errors,errors
  core.terminate()
  core.wait(timeout=10)

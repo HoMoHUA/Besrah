@@ -67,6 +67,8 @@ export interface AccountStore {
   revokeOthers(id: string, token: string): void;
   reserveOtp(accountId: string, digest: string, now: number): boolean;
   cancelOtp(accountId: string, digest: string): void;
+  consumeReset(id: string, digest: string, now: number): boolean;
+  replacePassword(id: string, expected: string, next: string, now: number): boolean;
   verifyOtp(accountId: string, digest: string, now: number): boolean;
   trial(accountId: string, nowSec: number): Trial;
   startTrial(accountId: string, nowSec: number): Trial;
@@ -160,6 +162,15 @@ export function openAccountStore(path: string): AccountStore {
   };
   const tx = <T>(fn: () => T): T => { db.exec('BEGIN IMMEDIATE'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
 
+  function consume(id: string, digest: string, now: number) {
+      const match = db.prepare('UPDATE phone_otp SET digest = NULL WHERE account_id = ? AND digest = ? AND attempts < 5 AND sent_at > ?')
+        .run(id, digest, now - 120);
+      if (!match.changes) {
+        db.prepare('UPDATE phone_otp SET attempts = attempts + 1, digest = CASE WHEN attempts >= 4 OR sent_at <= ? THEN NULL ELSE digest END WHERE account_id = ? AND digest IS NOT NULL').run(now - 120, id);
+        return false;
+      }
+      return true;
+  }
   const store: AccountStore = {
     billing: openBilling(db, tx),
     sessions(id, token, now) {
@@ -183,13 +194,19 @@ export function openAccountStore(path: string): AccountStore {
     cancelOtp(id, digest) {
       db.prepare('UPDATE phone_otp SET digest = NULL WHERE account_id = ? AND digest = ?').run(id, digest);
     },
+    replacePassword: (id, expected, next, now) => tx(() => {
+      if (store.getPasswordHash(id) !== expected) return false;
+      q.setPassword.run(id, next, now);
+      db.prepare('UPDATE phone_otp SET digest = NULL WHERE account_id = ?').run(id);
+      q.delSessions.run(id);
+      return true;
+    }),
+    consumeReset: (id, digest, now) => tx(() => {
+      if (!store.getPerson(id)?.phoneVerified) return false;
+      return consume(id, digest, now);
+    }),
     verifyOtp: (id, digest, now) => tx(() => {
-      const match = db.prepare('UPDATE phone_otp SET digest = NULL WHERE account_id = ? AND digest = ? AND attempts < 5 AND sent_at > ?')
-        .run(id, digest, now - 120);
-      if (!match.changes) {
-        db.prepare('UPDATE phone_otp SET attempts = attempts + 1, digest = CASE WHEN attempts >= 4 OR sent_at <= ? THEN NULL ELSE digest END WHERE account_id = ? AND digest IS NOT NULL').run(now - 120, id);
-        return false;
-      }
+      if (store.getPerson(id)?.phoneVerified || !consume(id, digest, now)) return false;
       return Boolean(db.prepare('UPDATE person SET phone_verified = 1, updated_at = ? WHERE account_id = ? AND phone_verified = 0').run(now, id).changes);
     }),
     trial(accountId, nowSec) {

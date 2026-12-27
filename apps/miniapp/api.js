@@ -115,6 +115,15 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (typeof data?.phone !== 'string' || typeof data?.exists !== 'boolean') throw new ApiError('server');
       return data;
     },
+    async accountRecovery(phone) {
+      const data = await post('api/account/phone/recovery', { phone }, undefined, 'same-origin');
+      if (typeof data?.challenge !== 'string') throw new ApiError('server');
+      return data.challenge;
+    },
+    async accountReset(phone, challenge, code, next) {
+      const data = await post('api/account/phone/reset', { phone, challenge, code, next }, undefined, 'same-origin');
+      if (!data?.reset) throw new ApiError('server');
+    },
     async accountPhoneLogin(phone, password, signal) {
       const data = await post('api/account/phone/login', { phone, password }, signal, 'same-origin');
       if (data?.authenticated !== true) throw new ApiError('server');

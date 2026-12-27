@@ -50,7 +50,7 @@ export function messageFor(error, stage) {
  * @param {{ api: any, onSignedIn: (session: any) => (void|Promise<void>) }} o
  */
 export function createPhoneLogin({ api, onSignedIn }) {
-  const S = { stage: 'phone', phone: '', first: '', last: '', password: '', repeat: '', show: false, busy: false, error: '' };
+  const S = { stage: 'phone', code: '', challenge: '', sent: 0, recovery: false, phone: '', first: '', last: '', password: '', repeat: '', show: false, busy: false, error: '' };
   const el = h('section', { class: ['cm-card', 'about-card', 'pf-phone'], 'aria-labelledby': 'pl-title' });
   let seq = 0;
 
@@ -69,7 +69,7 @@ export function createPhoneLogin({ api, onSignedIn }) {
     return h('div', { class: 'pf-phone__field' }, h('label', { for: id, class: 'pf-label', text: label }), h('div', { class: 'pf-phone__pwrow' }, input, toggle));
   };
   const submit = (stage, run) => h('button', { type: 'submit', class: 'cm-btn pf-phone__go', disabled: S.busy ? 'true' : null }, S.busy ? 'لطفاً صبر کنید…' : run);
-  const changeNumber = () => h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], disabled: S.busy ? 'true' : null, onClick: () => { S.stage = 'phone'; S.error = ''; S.password = ''; S.repeat = ''; draw(); } }, 'تغییر شماره');
+  const changeNumber = () => h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], disabled: S.busy ? 'true' : null, onClick: () => { S.stage = 'phone'; S.challenge = S.code = ''; S.show = false; S.error = ''; S.password = ''; S.repeat = ''; draw(); } }, 'تغییر شماره');
   const errorLine = () => (S.error ? h('p', { class: 'tp-status pf-phone__err', role: 'alert', text: S.error }) : null);
   const form = (stage, ...kids) => h('form', { class: 'pf-phone__form', novalidate: '', 'aria-busy': S.busy ? 'true' : null, onSubmit: event => { event?.preventDefault?.(); run(stage); } }, ...kids);
 
@@ -81,9 +81,36 @@ export function createPhoneLogin({ api, onSignedIn }) {
       if (!phone) { S.error = 'شمارهٔ موبایل درست نیست؛ مثل ۰۹۱۲۱۲۳۴۵۶۷ بنویسید.'; draw('pl-phone'); return; }
       S.phone = phone; S.busy = true; draw();
       const mine = ++seq;
-      try { const r = await api.accountPhoneCheck(phone); if (mine !== seq) return; S.stage = r.exists ? 'login' : 'register'; S.busy = false; draw(r.exists ? 'pl-password' : 'pl-first'); }
+      try { const r = await api.accountPhoneCheck(phone); if (mine !== seq) return; S.recovery = r.recovery === true; S.stage = r.exists ? 'login' : 'register'; S.busy = false; draw(r.exists ? 'pl-password' : 'pl-first'); }
       catch (error) { S.busy = false; S.error = messageFor(error, stage); draw('pl-phone'); }
       return;
+    }
+    if (stage === 'recover' || stage === 'reset') {
+      const mine = ++seq;
+      if (stage === 'recover' && S.challenge && Date.now() - S.sent < 60000) {
+        S.error = 'برای ارسال مجدد یک دقیقه صبر کنید.'; draw(); return;
+      }
+      if (stage === 'reset' && (!/^\d{6}$/.test(latinDigits(S.code)) || !S.password || S.password !== S.repeat)) {
+        S.error = 'کد شش‌رقمی و تکرار رمز جدید را بررسی کنید.'; draw(); return;
+      }
+      S.busy = true; draw();
+      try {
+        if (stage === 'recover') {
+          const challenge = await api.accountRecovery(S.phone);
+          if (mine !== seq) return;
+          S.challenge = challenge; S.sent = Date.now(); S.stage = 'reset';
+        } else {
+          await api.accountReset(S.phone, S.challenge, latinDigits(S.code), S.password);
+          if (mine !== seq) return;
+          S.stage = 'login'; S.challenge = '';
+          S.error = 'رمز تغییر کرد و نشست‌های قبلی بسته شدند. با رمز جدید وارد شوید.';
+        }
+        S.show = false; S.code = S.password = S.repeat = '';
+      } catch (error) {
+        if (mine !== seq) return;
+        S.error = error?.reason === 'invalid_code' ? 'کد درست نیست یا زمان آن تمام شده است.' : messageFor(error, stage);
+      }
+      S.busy = false; draw(S.stage === 'reset' ? 'pl-code' : 'pl-password'); return;
     }
     if (stage === 'login') {
       if (!S.password) { S.error = 'رمز عبور را بنویسید.'; draw('pl-password'); return; }
@@ -132,7 +159,17 @@ export function createPhoneLogin({ api, onSignedIn }) {
         passwordField('pl-password', 'رمز عبور', 'password', 'current-password'),
         errorLine(),
         h('div', { class: 'fd-actions' }, submit('login', 'ورود'), changeNumber()),
-        h('p', { class: 'fd-note', text: 'اگر رمز را فراموش کرده‌اید، بازیابی با پیامک بعد از راه‌اندازی درگاه پیامک اضافه می‌شود.' }));
+        S.recovery ? h('button', { type: 'button', class: 'cm-btn cm-btn--ghost', onClick: () => run('recover') }, 'رمزم را فراموش کردم') :
+          h('p', { class: 'fd-note', text: 'بازیابی پیامکی فعلاً فعال نیست.' }));
+    } else if (S.stage === 'reset') {
+      body = form('reset',
+        h('h2', { id: 'pl-title', class: 'about-card__title', text: 'بازیابی رمز بسراه' }),
+        h('p', { class: 'fd-note', text: 'اگر شمارهٔ ' + showPhone(S.phone) + ' قبلاً تأیید شده باشد، کد پیامک می‌شود. اعتبار کد دو دقیقه است. با تغییر رمز، همهٔ نشست‌های بسراه بسته می‌شوند.' }),
+        field('pl-code', 'کد بازیابی', { dir: 'ltr', inputmode: 'numeric', maxlength: '6', autocomplete: 'one-time-code' }, 'code'),
+        passwordField('pl-reset', 'رمز جدید', 'password', 'new-password'),
+        passwordField('pl-confirm', 'تکرار رمز جدید', 'repeat', 'new-password'),
+        errorLine(), submit('reset', 'ثبت رمز جدید'),
+        h('button', { type: 'button', class: 'cm-btn cm-btn--ghost', onClick: () => run('recover') }, 'ارسال مجدد کد'), changeNumber());
     } else {
       body = form('register',
         h('h2', { class: 'about-card__title', id: 'pl-title', text: 'ساخت حساب جدید' }),
@@ -152,5 +189,5 @@ export function createPhoneLogin({ api, onSignedIn }) {
   }
 
   draw();
-  return { el, get stage() { return S.stage; }, reset() { Object.assign(S, { stage: 'phone', phone: '', first: '', last: '', password: '', repeat: '', show: false, busy: false, error: '' }); seq++; draw(); } };
+  return { el, get stage() { return S.stage; }, reset() { Object.assign(S, { stage: 'phone', code: '', challenge: '', sent: 0, recovery: false, phone: '', first: '', last: '', password: '', repeat: '', show: false, busy: false, error: '' }); seq++; draw(); } };
 }
