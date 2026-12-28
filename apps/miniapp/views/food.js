@@ -39,17 +39,17 @@ function openPlatformVendor(provider, webUrl, sheet) {
 
 export function freshMenu(iso, now = Date.now()) {
   const age = now - Date.parse(iso ?? '');
-  return age >= 0 && age <= 48 * 3600000;
+  return age >= 0 && age < 48 * 3600000;
 }
 
 // Compare only identical titles and variants, never unknown prices or two rows of one shop.
 export function compareMenus(rows, now = Date.now()) {
   const groups = new Map();
-  for (const { item, vendor } of rows) {
+  for (const { item, vendor, listing } of rows) {
     const price = item.finalPriceToman;
     if (!freshMenu(vendor.capturedAt, now) || item.priceState !== 'known' || !Number.isSafeInteger(price) || price <= 0) continue;
-    const variant = item.variation && item.variation !== item.name ? item.variation : '';
-    const key = JSON.stringify([normalize(item.name), normalize(variant)]);
+    if (!vendor.vertical || !listing?.comparisonKey || !(Date.parse(listing.validUntil) > now)) continue;
+    const key = JSON.stringify([vendor.vertical, listing.comparisonKey, normalize(item.name), normalize(item.variation ?? '')]);
     if (!groups.has(key)) groups.set(key, new Map());
     const shops = groups.get(key);
     if (!shops.has(vendor.id) || price < shops.get(vendor.id).price) shops.set(vendor.id, { item, vendor, price });
@@ -152,6 +152,11 @@ export function createFoodView(ctx) {
       const data = await api.foodSearch(query, mine.signal);
       if (mine !== controller) return;
       if (query.view === 'items') {
+        if (!reset && (S.snapshotVersion ?? null) !== (data.snapshotVersion ?? null)) {
+          S.items = []; S.offset = 0;
+          return run(true, true);
+        }
+        S.snapshotVersion = data.snapshotVersion ?? null;
         S.items = reset ? data.items : S.items.concat(data.items);
         S.vendors = []; S.decision = null;
         S.total = data.total; S.notes = data.notes ?? []; S.snapshot = data.snapshot; S.offset = offset + data.items.length; S.status = 'ok';
@@ -339,7 +344,7 @@ export function createFoodView(ctx) {
             text: vendor.name + ' · ' + PROVIDERS[vendor.provider] + ' · ' + toman(price), onClick: () => openVendor(vendor.id) })));
       }),
       ...S.items.map(itemCard),
-      S.offset > 600 && S.items.length < S.total ? h("p", { class: "fd-note", text: "برای دیدن نتایج دقیق‌تر، نام غذا یا فیلترها را تغییر دهید." }) : S.items.length < S.total ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: S.status === 'more' ? 'true' : null, onClick: () => run(false) }, S.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
+      S.offset > 400 && S.items.length < S.total ? h("p", { class: "fd-note", text: "برای دیدن نتایج دقیق‌تر، نام غذا یا فیلترها را تغییر دهید." }) : S.items.length < S.total ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: S.status === 'more' ? 'true' : null, onClick: () => run(false) }, S.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
       h('ul', { class: 'fd-notes' }, S.notes.map(t => h('li', { text: t }))));
   }
 
