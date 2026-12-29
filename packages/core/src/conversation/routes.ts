@@ -34,9 +34,13 @@ function basket(x:unknown):x is Line[] {
 }
 function natural(n:unknown) { const v=Number(n); return Number.isSafeInteger(v) && v>0 ? v : 0; }
 
-export function registerAssistant(app:FastifyInstance, accounts:Account, index:()=>FoodIndex|null, now:()=>number, opts:AssistantOptions={}) {
+export function assistantMode(opts: AssistantOptions={}): Mode {
   const setting = opts.mode ?? process.env.BESRAH_ASSISTANT;
-  const mode:Mode = setting==='members' || (setting==='preview' && process.env.NODE_ENV!=='production') ? setting : 'off';
+  return setting==='members' || (setting==='preview' && process.env.NODE_ENV!=='production') ? setting : 'off';
+}
+
+export function registerAssistant(app:FastifyInstance, accounts:Account, index:()=>FoodIndex|null, now:()=>number, opts:AssistantOptions={}) {
+  const mode = assistantMode(opts);
   const rooms = new Map<string,Session>();
   const counters = { turns:0, fallback:0, handoffs:0, feedback:0, noData:0, modelCalls:0, modelFailures:0, blockedCalls:0,
     totalMs:0, overFiveSeconds:0, food:0, clarify:0 };

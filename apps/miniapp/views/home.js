@@ -153,8 +153,8 @@ export function createHomeView({ actions, api, store }) {
       quick('اتوبوس', 'bus_fill', () => actions.go('bus')),
       quick('ایستگاه نزدیک', 'location_north_up_right_circle_fill', () => actions.heroAction({ id: 'locate' })),
       quick('بیشتر', 'square_grid_2x2', () => actions.go('services'))),
-    assistant.el,
     h('section', { class: 'hm-banners' }, track, dots),
+    assistant.el,
     sugHost);
   drawSuggestions();
   // Suggestions that come, go or move do so softly; the home blocks rise in one after the other the first time it shows.

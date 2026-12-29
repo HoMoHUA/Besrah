@@ -20,7 +20,7 @@ const num = (v: unknown): number | null | undefined => {
   return Number(v);
 };
 
-export interface FoodRoutesOptions { index?: FoodIndex | null; loader?: () => FoodIndex; now?: () => number }
+export interface FoodRoutesOptions { assistantEnabled?: boolean; index?: FoodIndex | null; loader?: () => FoodIndex; now?: () => number }
 
 export function registerFood(app: FastifyInstance, opts: FoodRoutesOptions = {}) {
   const { get, status } = catalogCache(opts.index, opts.loader ?? loadFoodIndex, opts.now ?? Date.now);
@@ -84,7 +84,7 @@ export function registerFood(app: FastifyInstance, opts: FoodRoutesOptions = {})
     if (!idx) return unavailable(reply);
     const detail = foodVendorDetail(idx, q.id, where.near);
     if (!detail) return head(reply).code(404).send({ error: 'unknown_vendor' });
-    return head(reply).send(detail);
+    return head(reply).send(opts.assistantEnabled ? { ...detail, assistantEnabled: true } : detail);
   });
   return Object.assign(status, { index: get });
 }

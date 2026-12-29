@@ -1,4 +1,4 @@
-import { registerAssistant, type AssistantOptions } from './conversation/routes.js';
+import { assistantMode, registerAssistant, type AssistantOptions } from './conversation/routes.js';
 import { sandboxPrices } from './account/billing.js';
 import { meliPayamak } from './account/melipayamak.js';
 import Fastify from 'fastify';
@@ -71,7 +71,7 @@ export function buildServer(opts: { assistant?: AssistantOptions; now?: () => nu
     return fetchTapsifoodStatus({ vendorCode: req.query.vendor, ...point }, opts.foodStatusFetch);
   });
 
-  const foodState = registerFood(app, { now, ...opts.food });
+  const foodState = registerFood(app, { now, ...opts.food, assistantEnabled: assistantMode(opts.assistant)!=='off' });
   const shopState = registerShop(app, { now, ...opts.shop });
   // Passive diagnostics: do not force a large synchronous read from monitoring.
   app.get('/health/catalogs', async (_req, reply) => {
