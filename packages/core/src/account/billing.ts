@@ -3,11 +3,18 @@ import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 
 export type Prices = Record<'monthly' | 'quarterly' | 'annual', number>;
+type Offer = Prices & { original?: Prices };
 const periods = { monthly: 1, quarterly: 3, annual: 12 };
-export function sandboxPrices(env: NodeJS.ProcessEnv): Prices | undefined {
+export function sandboxPrices(env: NodeJS.ProcessEnv): Offer | undefined {
   if (env.NODE_ENV === 'production' || env.BESRAH_BILLING_SANDBOX !== '1') return;
   const prices = { monthly: Number(env.BESRAH_MONTHLY_TOMAN), quarterly: Number(env.BESRAH_QUARTERLY_TOMAN), annual: Number(env.BESRAH_ANNUAL_TOMAN) };
-  if (Object.values(prices).every(n => Number.isSafeInteger(n) && n > 0 && n <= 100_000_000)) return prices;
+  if (Object.values(prices).every(n => Number.isSafeInteger(n) && n > 0 && n <= 100_000_000)) {
+    const pct = Number(env.BESRAH_SANDBOX_DISCOUNT_PERCENT ?? 0);
+    if (!Number.isInteger(pct) || pct < 0 || pct > 99) return;
+    if (!pct) return prices;
+    const sale = (value: number) => value - Math.floor(value * pct / 100);
+    return { monthly: sale(prices.monthly), quarterly: sale(prices.quarterly), annual: sale(prices.annual), original: prices };
+  }
 }
 
 export function addMonths(sec: number, months: number) {
@@ -27,12 +34,15 @@ export function openBilling(db: DatabaseSync, tx: <T>(fn: () => T) => T) {
     plan TEXT NOT NULL, channel TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount > 0),
     delta INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, paid INTEGER, starts INTEGER, ends INTEGER,
     status TEXT NOT NULL DEFAULT 'pending');
+    CREATE TABLE IF NOT EXISTS sandbox_list_prices (
+      order_id TEXT PRIMARY KEY REFERENCES sandbox_orders(id) ON DELETE CASCADE,
+      list_price INTEGER NOT NULL CHECK(list_price>0));
     CREATE TABLE IF NOT EXISTS sandbox_refunds (
       id TEXT PRIMARY KEY, original TEXT UNIQUE NOT NULL REFERENCES sandbox_orders(id) ON DELETE CASCADE,
       refunded_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS sandbox_history ON sandbox_orders(owner, created);
     CREATE UNIQUE INDEX IF NOT EXISTS sandbox_open ON sandbox_orders(owner) WHERE status='pending';`);
-  const columns = 'id, plan, channel, amount, delta, created, paid, starts, ends, status, ' +
+  const columns = '(SELECT list_price FROM sandbox_list_prices WHERE order_id=sandbox_orders.id) AS listPrice, id, plan, channel, amount, delta, created, paid, starts, ends, status, ' +
     '(SELECT id FROM sandbox_refunds WHERE original=sandbox_orders.id) AS refundId, ' +
     '(SELECT refunded_at FROM sandbox_refunds WHERE original=sandbox_orders.id) AS refundedAt';
   const receipts = (owner: string) => db.prepare('SELECT ' + columns + ' FROM sandbox_orders WHERE owner=? ORDER BY created DESC, rowid DESC').all(owner) as Row[];
@@ -41,7 +51,7 @@ export function openBilling(db: DatabaseSync, tx: <T>(fn: () => T) => T) {
     const next = db.prepare("SELECT min(starts) first FROM sandbox_orders WHERE owner=? AND status='paid' AND ends>? AND id NOT IN (SELECT original FROM sandbox_refunds)").get(owner, now) as { first: number | null };
     return { ...totals, active: next.first !== null && next.first <= now, nextStart: next.first };
   }
-  function read(owner: string, now: number, prices: Prices, trialEnd = 0) {
+  function read(owner: string, now: number, prices: Offer, trialEnd = 0) {
     const rows: (Row & { previewStart?: number; previewEnd?: number; refundable?: boolean })[] = db.prepare('SELECT ' + columns + ' FROM sandbox_orders WHERE owner=? ORDER BY created DESC, rowid DESC LIMIT 25').all(owner) as Row[];
     const current = summary(owner, now);
     for (const row of rows) {
@@ -52,9 +62,11 @@ export function openBilling(db: DatabaseSync, tx: <T>(fn: () => T) => T) {
       }
       row.refundable = !row.refundId && row.status === 'paid' && row.starts !== null && row.starts > now && row.ends === current.ends;
     }
-    return { mode: 'sandbox', currency: 'TOMAN', ...current, prices, rows, serverTime: now };
+    return { mode: 'sandbox', currency: 'TOMAN', ...current,
+      prices: { monthly: prices.monthly, quarterly: prices.quarterly, annual: prices.annual },
+      original: prices.original, rows, serverTime: now };
   }
-  function change(owner: string, now: number, prices: Prices, trialEnd: number, b: Record<string, unknown>) {
+  function change(owner: string, now: number, prices: Offer, trialEnd: number, b: Record<string, unknown>) {
     return tx(() => {
       db.prepare("UPDATE sandbox_orders SET status='expired' WHERE owner=? AND status='pending' AND created<=?").run(owner, now - 600);
       const current = summary(owner, now);
@@ -66,8 +78,12 @@ export function openBilling(db: DatabaseSync, tx: <T>(fn: () => T) => T) {
         const amount = b.plan === 'deposit' ? b.amount : prices[b.plan as keyof Prices];
         if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 100_000_000 || b.amount !== amount) return 'invalid';
         if (db.prepare("SELECT 1 FROM sandbox_orders WHERE owner=? AND status='pending'").get(owner)) return 'pending';
+        const key = randomUUID();
         db.prepare('INSERT INTO sandbox_orders(id,owner,plan,channel,amount,created) VALUES(?,?,?,?,?,?)')
-          .run(randomUUID(), owner, b.plan, b.channel, amount, now);
+          .run(key, owner, b.plan, b.channel, amount, now);
+        if (prices.original && b.plan !== 'deposit') {
+          db.prepare('INSERT INTO sandbox_list_prices VALUES(?,?)').run(key, prices.original[b.plan as keyof Prices]);
+        }
         return 'ok';
       }
       if (typeof b.id !== 'string' || (b.action !== 'confirm' && b.action !== 'cancel' && b.action !== 'refund')) return 'invalid';

@@ -56,7 +56,7 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
   const sheet=createSheetHost({root,appEl});
   const start={lat:36.3,lon:59.58};
   const station={...start,name:'مترو نمونه',lines:[1]};
-  const api={next:async()=>{throw Error('offline')},busEta:async()=>({arrivals:[]})};
+  const api={next:async()=>{throw Error('offline')},busEta:async()=>{if(window.busFailed) throw Error('offline');return {arrivals:[{line:'1',destination:'نمونه',state:'live',etaMin:4}]}}};
   const metro=createStationSheet({sheet,api,store:(await import("/store.js")).createStore(localStorage),getStations:()=>[station],getOrders:()=>({})});
   window.mode='metro';
   window.picker=createMapPicker({inline:true,start,zoom:17,choices:[],transit:{
@@ -79,7 +79,16 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
   p.locator('.sheet-scrim').dispatch_event('click',{'detail':1})
   p.wait_for_timeout(800)
   assert p.locator('[role=dialog]').is_visible()
+  if mode=='bus':
+   p.get_by_text('۴ دقیقه',exact=True).wait_for()
+   p.evaluate('window.busFailed=true')
   p.get_by_text('تازه سازی' if mode=='metro' else 'به‌روزرسانی',exact=True).first.click()
+  if mode=='bus':
+   p.get_by_text('زمان زنده در دسترس نیست').wait_for()
+   assert not p.get_by_text('۴ دقیقه',exact=True).count()
+   p.evaluate('window.busFailed=false')
+   p.get_by_text('به‌روزرسانی',exact=True).first.click()
+   p.get_by_text('۴ دقیقه',exact=True).wait_for()
   p.go_back()
   p.locator('[role=dialog]').wait_for(state='detached')
   tap()
@@ -132,6 +141,16 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  p.locator('#nav > button[data-view="profile"]').tap()
  def choose(label):
   p.get_by_text(label,exact=True).tap()
+ other=pw.request.new_context()
+ assert other.post(address+'/app/api/account/phone/login',data={'phone':'09120000000','password':'Test-only-4937'}).ok
+ choose('نشست‌های فعال بسراه')
+ p.once('dialog',lambda dialog:dialog.accept())
+ choose('بستن این نشست')
+ p.get_by_text('نشست انتخاب‌شده بسته شد.',exact=True).wait_for()
+ assert other.get(address+'/app/api/account/session').json()['authenticated'] is False
+ assert ctx.request.get(address+'/app/api/account/session').json()['authenticated'] is True
+ other.dispose()
+ print('PASS: revoke one device while preserving current browser')
  choose('ویرایش نام')
  p.get_by_label('نام',exact=True).fill('آرش')
  choose('ذخیرهٔ نام')
@@ -156,6 +175,23 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  assert state['person']['firstName']=='آرش'
  assert state['billing']['rows'][0]['refundId'] and state['billing']['ends'] is None
  assert state['trial']['status']=='trialing'
+ ctx.clear_cookies()
+ p.reload()
+ p.locator('#boot').wait_for(state='detached')
+ p.locator('#nav > button[data-view="profile"]').tap()
+ p.locator('#pl-phone').fill('09120000000')
+ p.locator('#pl-phone').press('Enter')
+ choose('رمزم را فراموش کردم')
+ p.locator('#pl-code').wait_for()
+ code=next(line.split()[1] for line in core.stdout if line.startswith('TEST_CODE '))
+ p.locator('#pl-code').fill(code)
+ p.locator('#pl-reset').fill('Test-only-4938')
+ p.locator('#pl-confirm').fill('Test-only-4938')
+ choose('ثبت رمز جدید')
+ p.locator('#pl-password').fill('Test-only-4938')
+ p.locator('#pl-password').press('Enter')
+ p.get_by_text('ویرایش نام',exact=True).wait_for()
+ print('PASS: offline SMS recovery and fresh sign-in')
  assert not errors,errors
  core.terminate()
  core.wait(timeout=10)

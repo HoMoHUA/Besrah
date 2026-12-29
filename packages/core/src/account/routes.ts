@@ -5,7 +5,7 @@ import { newCode, type SmsVerification } from './melipayamak.js';
 // strict body schemas, and every read/write is scoped to the account that owns the session (no id ever comes from the client).
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { clientKey, createWindowLimiter } from '../journey-beta/limits.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { CONSENT_PURPOSES, CONSENT_VERSION, validatePreferences, type AccountStore, type ConsentPurpose } from './store.js';
 import { cleanName, normalizeIranMobile } from './identity.js';
 import { dummyHash, hashPassword, passwordProblem, verifyPassword } from './password.js';
@@ -115,6 +115,16 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     return { sessions: get()!.sessions(auth.accountId, auth.token, Math.floor(now() / 1000)) };
   });
 
+  app.post('/app/api/account/sessions/revoke', { bodyLimit: 160 }, async (req, reply) => {
+    if (!guard(req, reply, true)) return;
+    const auth = sessionOf(req); if (!auth) return unauth(reply);
+    const b = req.body as { handle?: unknown };
+    if (typeof b?.handle !== 'string' || !/^[0-9a-f]{64}$/.test(b.handle) || !hasOnly(b, ['handle'])) return rejectBody(reply, 'handle');
+    const s = get()!;
+    s.revokeDevice(auth.accountId, auth.token, b.handle);
+    return { sessions: s.sessions(auth.accountId, auth.token, Math.floor(now() / 1000)) };
+  });
+
   app.post('/app/api/account/sessions/revoke-others', { bodyLimit: 64 }, async (req, reply) => {
     if (!guard(req, reply, true)) return;
     const auth = sessionOf(req); if (!auth) return unauth(reply);
@@ -200,6 +210,50 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     });
   }
 
+  // Keep the SMS transport off the response path. Never expose verification or delivery status.
+  app.post('/app/api/account/phone/recovery', { bodyLimit: 256 }, async (req, reply) => {
+    if (!guard(req, reply, true, smsByClient)) return;
+    const s = get(), sms = opts.sms;
+    if (!s || !sms) return unavailable(reply);
+    const b = req.body as Record<string, unknown> | null;
+    const phone = normalizeIranMobile(b?.phone);
+    if (!b || !phone || !hasOnly(b, ['phone'])) return rejectBody(reply, 'phone');
+    const challenge = randomUUID(), id = s.findPhoneAccount(phone);
+    if (id && s.getPerson(id)?.phoneVerified && s.getPasswordHash(id)) {
+      const code = newCode(), digest = sms.digest('recovery:' + challenge, phone, code);
+      if (s.reserveOtp(id, digest, Math.floor(now() / 1000))) {
+        const cancel = () => {
+          try { s.cancelOtp(id, digest); } catch { /* store closed during shutdown */ }
+        };
+        if (smsTotal.allow('all')) void sms.send(phone, code).catch(cancel);
+        else cancel();
+      }
+    }
+    return { challenge };
+  });
+
+  app.post('/app/api/account/phone/reset', { bodyLimit: 1536 }, async (req, reply) => {
+    if (!guard(req, reply, true, otpChecks)) return;
+    const s = get(), sms = opts.sms;
+    if (!s || !sms) return unavailable(reply);
+    const b = req.body as Record<string, unknown> | null;
+    const phone = normalizeIranMobile(b?.phone);
+    if (!phone || !b || !hasOnly(b, ['phone', 'challenge', 'code', 'next']) ||
+        typeof b.challenge !== 'string' || !/^[a-f0-9-]{36}$/.test(b.challenge) ||
+        typeof b.code !== 'string' || !/^\d{6}$/.test(b.code)) return rejectBody(reply, 'body');
+    const problem = passwordProblem(b.next, phone);
+    if (problem) return reply.code(400).send({ error: 'weak_password', reason: problem });
+    const id = s.findPhoneAccount(phone), stored = id && s.getPasswordHash(id);
+    const digest = sms.digest('recovery:' + b.challenge, phone, b.code);
+    if (!id || !stored || !s.consumeReset(id, digest, Math.floor(now() / 1000)) ||
+        !s.replacePassword(id, stored, await hashPassword(b.next as string), Math.floor(now() / 1000))) {
+      return reply.code(400).send({ error: 'invalid_code' });
+    }
+    s.throttleClear(throttleKey('phone', phone));
+    s.throttleClear(throttleKey('acct', id));
+    return { reset: true };
+  });
+
   // Does this number have an account? Decides which form the app shows next (password, or sign-up).
   app.post('/app/api/account/phone/check', { bodyLimit: 256 }, async (req, reply) => {
     if (!limited(req, reply, phoneChecks)) return reply;
@@ -208,7 +262,7 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     if (!b || typeof b !== 'object' || !hasOnly(b, ['phone'])) return rejectBody(reply, 'body');
     const phone = normalizeIranMobile(b.phone);
     if (!phone) return rejectBody(reply, 'phone');
-    return { phone, exists: s.findPhoneAccount(phone) !== null };
+    return { phone, ...(opts.sms ? { recovery: true } : {}), exists: s.findPhoneAccount(phone) !== null };
   });
 
   app.post('/app/api/account/phone/register', { bodyLimit: 1024 }, async (req, reply) => {
@@ -242,7 +296,7 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     const accountId = s.findPhoneAccount(phone), stored = accountId ? s.getPasswordHash(accountId) : null;
     // An unknown number and a wrong password take the same time and give the same answer.
     const ok = await verifyPassword(b.password, stored ?? await dummyHash());
-    if (!ok || !accountId || !stored) { s.throttleFail(key, nowSec); return reply.code(401).send({ error: 'invalid_credentials' }); }
+    if (!ok || !accountId || !stored || s.getPasswordHash(accountId) !== stored) { s.throttleFail(key, nowSec); return reply.code(401).send({ error: 'invalid_credentials' }); }
     s.throttleClear(key);
     startSession(req, reply, s, accountId, nowSec);
     return { ...view(accountId), created: false };
@@ -264,8 +318,8 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     const problem = passwordProblem(b.next, s.getPerson(session.accountId)?.phone ?? null);
     if (problem) return reply.code(400).send({ error: 'weak_password', reason: problem });
     s.throttleClear(key);
-    s.setPasswordHash(session.accountId, await hashPassword(b.next as string), nowSec);
-    s.revokeAllSessions(session.accountId);
+    const next = await hashPassword(b.next as string);
+    if (!sessionOf(req) || !s.replacePassword(session.accountId, stored, next, Math.floor(now() / 1000))) return unauth(reply);
     startSession(req, reply, s, session.accountId, nowSec);
     return view(session.accountId);
   });

@@ -23,13 +23,14 @@ const SPINE_NOTE = {
 // `getOrders` returns { 1: line-1 order, 2: line-2 order }.
 export function createStationSheet({ sheet, api, store, getStations, getOrders, onBoard = () => {}, onRecent = () => {}, canPlanFrom = () => false, onPlanFrom = () => {} }) {
   const seq = createSequencer();
-  let timer = 0, current = null, lastOk = 0, view = null, pendingPlan = null;
+  let timer = 0, current = null, lastOk = 0, failures = 0, view = null, pendingPlan = null;
 
   function stopTimer() { clearTimeout(timer); timer = 0; }
   function schedule() {
     stopTimer();
     if (!view || document.visibilityState !== 'visible') return;
-    const wait = Math.max(1000, AUTO_REFRESH_MS - (performance.now() - lastOk));
+    const wait = failures ? Math.min(AUTO_REFRESH_MS, 5000 * 2 ** (failures - 1))
+      : Math.max(1000, AUTO_REFRESH_MS - (performance.now() - lastOk));
     timer = setTimeout(() => load({ auto: true }), wait);
   }
   document.addEventListener('visibilitychange', () => {
@@ -49,6 +50,7 @@ export function createStationSheet({ sheet, api, store, getStations, getOrders, 
 
   async function load({ auto = false } = {}) {
     if (!view || !current) return;
+    stopTimer();
     const name = current;
     view.refresh.setAttribute('aria-busy', 'true');
     if (!view.hasBoard) view.board.showSkeleton();
@@ -57,6 +59,7 @@ export function createStationSheet({ sheet, api, store, getStations, getOrders, 
     view.refresh.setAttribute('aria-busy', 'false');
     if (!result.ok) {
       if (result.error?.kind === 'aborted') return;
+      failures = Math.min(5, failures + 1);
       const kind = result.error?.kind ?? 'network';
       if (!view.hasBoard) { view.board.el.replaceChildren(errorState(kind)); view.board.busy(false); view.asOf.textContent = 'زمان قطارها دریافت نشد'; }
       else {
@@ -67,7 +70,7 @@ export function createStationSheet({ sheet, api, store, getStations, getOrders, 
       return;
     }
     const data = result.value;
-    lastOk = performance.now();
+    failures = 0; lastOk = performance.now();
     view.hasBoard = true;
     view.board.render(data.passes);
     view.asOf.textContent = `به روز شده ${asOfLabel(data.as_of, { seconds: true })}`;
@@ -148,6 +151,7 @@ export function createStationSheet({ sheet, api, store, getStations, getOrders, 
   function show(name) {
     const sourceFocus = document.activeElement;
     seq.cancel(); stopTimer();
+    failures = 0; lastOk = 0;
     current = name; pendingPlan = null;
     store.addRecent(name); store.setLast(name); onRecent(name);
     const { root, titleId } = build(name);

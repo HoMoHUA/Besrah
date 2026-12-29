@@ -99,6 +99,7 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       return data;
     },
     accountSessions: signal => get('api/account/sessions', signal, 'same-origin'),
+    accountRevokeDevice: handle => post('api/account/sessions/revoke', { handle }, undefined, 'same-origin'),
     accountRevokeOthers: signal => post('api/account/sessions/revoke-others', { confirm: true }, signal, 'same-origin'),
     sandboxOrder: (body, signal) => post('api/account/sandbox/orders', body, signal, 'same-origin'),
     accountSendCode: signal => post('api/account/phone/otp/send', { send: true }, signal, 'same-origin'),
@@ -114,6 +115,15 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       const data = await post('api/account/phone/check', { phone }, signal, 'same-origin');
       if (typeof data?.phone !== 'string' || typeof data?.exists !== 'boolean') throw new ApiError('server');
       return data;
+    },
+    async accountRecovery(phone) {
+      const data = await post('api/account/phone/recovery', { phone }, undefined, 'same-origin');
+      if (typeof data?.challenge !== 'string') throw new ApiError('server');
+      return data.challenge;
+    },
+    async accountReset(phone, challenge, code, next) {
+      const data = await post('api/account/phone/reset', { phone, challenge, code, next }, undefined, 'same-origin');
+      if (!data?.reset) throw new ApiError('server');
     },
     async accountPhoneLogin(phone, password, signal) {
       const data = await post('api/account/phone/login', { phone, password }, signal, 'same-origin');

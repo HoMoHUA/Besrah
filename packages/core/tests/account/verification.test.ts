@@ -74,3 +74,40 @@ it('invalidates after five wrong attempts, cancellation or the exact expiry', ()
     expect(s.verifyOtp(id, 'third', 240)).toBe(false);
   } finally { s.close(); }
 });
+
+it('recovers verified phones only, expires challenges, revokes sessions and rejects replay', async () => {
+  const app = Fastify(), store = openAccountStore(':memory:');
+  const phone = '09120000000', next = 'Only-test-4938';
+  let sec = 1800000000, code = '', count = 0;
+  const sms = meliPayamak(env, async (_, init) => {
+    code = (init!.body as URLSearchParams).get('text')!; count++;
+    return Response.json({ RetStatus: 1, Value: '123456789012345' });
+  })!;
+  registerAccount(app, { store, now: () => sec * 1000, sms });
+  const result = store.registerPhoneAccount({ firstName: 'a', lastName: 'b', phone, passwordHash: 'old' }, sec);
+  if (!result.ok) throw Error('fixture');
+  const id = result.accountId, token = store.createSession(id, sec).token;
+  const post = (path: string, payload: Record<string, unknown>) =>
+    app.inject({ method: 'POST', url: '/app/api/account/phone/' + path, payload });
+  const request = async (value = phone) => (await post('recovery', { phone: value })).json().challenge;
+  const reset = (challenge: string) => post('reset', { phone, next, code, challenge });
+  try {
+    expect(await request('09120000001')).toHaveLength(36);
+    expect(await request()).toHaveLength(36);
+    expect(count).toBe(0);
+    store.reserveOtp(id, 'test', sec);
+    store.verifyOtp(id, 'test', sec);
+    sec += 61;
+    const expired = await request();
+    sec += 120;
+    expect((await reset(expired)).statusCode).toBe(400);
+    const valid = await request();
+    expect(count).toBe(2);
+    expect((await reset(expired)).statusCode).toBe(400);
+    expect(store.getSession(token, sec)).toBeTruthy();
+    const attempts = await Promise.all([reset(valid), reset(valid)]);
+    expect(attempts.map(r => r.statusCode).sort()).toEqual([200, 400]);
+    expect(store.getSession(token, sec)).toBeNull();
+    expect((await post('login', { phone, password: next })).statusCode).toBe(200);
+  } finally { await app.close(); }
+});

@@ -1,7 +1,7 @@
 // Besfood search view: real view, real API client, test DOM. Location stays explicit; unknown stays unknown.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFoodView } from './views/food.js';
+import { compareMenus, freshMenu, createFoodView } from './views/food.js';
 import { createApi } from './api.js';
 import { installFoodDom, flushView, byClass, button, findAll } from './test-support/food-dom.mjs';
 
@@ -368,4 +368,14 @@ test('food history restores menu, category, query and results without another re
   view.applyViewToken(ids[0]);
   assert.match(text(view), /منو و جزئیات/);
   assert.equal(requests.length, 2);
+});
+
+test('same dish comparison excludes stale shops, future clocks, duplicates and different portions', () => {
+  const now = Date.parse(CAPTURED) + 3600000;
+  const rows = itemsReply([vendor('s:one','اول'),vendor('t:two','دوم')]).items;
+  assert.equal(freshMenu(CAPTURED, now - 3600001), false);
+  assert.equal(compareMenus(rows, now + 48 * 3600000).length, 0);
+  assert.equal(compareMenus([...rows, rows[1]], now)[0].length, 2);
+  rows[1].item.variation = 'دو نفره';
+  assert.equal(compareMenus(rows, now).length, 0);
 });

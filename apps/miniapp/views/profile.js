@@ -269,13 +269,19 @@ export function createProfileView(ctx) {
           return manage(() => api.accountChangePassword(old.value, next.value), 'رمز تغییر کرد و نشست‌های دیگر بسته شدند.');
         })),
       api.accountSessions && button('نشست‌های فعال بسراه', () => manage(() => api.accountSessions(), '')),
-      rows && h('div', { class: 'pf-slot' }, rows.map(r => note((r.current ? 'همین نشست' : 'نشست دیگر') + ' · ورود ' + tehran(r.issued) + ' · انقضا ' + tehran(r.expires))),
+      rows && h('div', { class: 'pf-slot' }, rows.map(r => [note((r.current ? 'همین نشست' : 'نشست دیگر') + ' · ورود ' + tehran(r.issued) + ' · انقضا ' + tehran(r.expires)),
+          r.handle && button('بستن این نشست', () => {
+            if (globalThis.confirm('نشست آغازشده در ' + tehran(r.issued) + ' بسته شود؟')) {
+              return manage(() => api.accountRevokeDevice(r.handle), 'نشست انتخاب‌شده بسته شد.');
+            }
+          })]),
         rows.length > 1 && button('خروج از سایر نشست‌ها', () => manage(() => api.accountRevokeOthers(), 'نشست‌های دیگر بسته شدند.'))),
     ];
   }
   function sandbox() {
     const b = S.session?.billing;
     if (b?.mode !== 'sandbox') return null;
+    const discount = (list, amount) => list > amount ? note('قیمت پایه ' + money(list) + ' · تخفیف ' + money(list - amount)) : null;
     const pending = b.rows.find(r => r.status === 'pending');
     const order = payload => manage(() => api.sandboxOrder(payload), payload.action === 'confirm' ? 'تراکنش آزمایشی ثبت شد.' : payload.action === 'refund' ? 'برگشت آزمایشی ثبت شد.' : '', 'order');
     const quote = (plan, amount, channel) => order({ action: 'quote', plan, amount, channel });
@@ -294,18 +300,27 @@ export function createProfileView(ctx) {
       b.ends && note((b.active ? 'اشتراک فعال تا ' : b.nextStart ? 'شروع اشتراک از ' + tehran(b.nextStart) + ' تا ' : 'پایان اشتراک در ') + tehran(b.ends) + ' به وقت تهران'),
       pending ? h('div', { class: 'pf-slot' },
         h('strong', { text: labels[pending.plan] + ' · ' + money(pending.amount) }),
+        discount(pending.listPrice, pending.amount),
         note(channelLabel(pending) + ' · اعتبار سفارش تا ' + tehran(pending.created + 600)),
         pending.previewStart && note('اگر الان تأیید کنید، دوره از ' + tehran(pending.previewStart) + ' تا ' + tehran(pending.previewEnd) + ' به وقت تهران خواهد بود.'),
         pending.channel === 'wallet' && note('مانده پس از پرداخت · ' + money(b.balance - pending.amount)),
         button('تأیید پرداخت آزمایشی', () => order({ action: 'confirm', id: pending.id, amount: pending.amount })),
         button('لغو سفارش', () => order({ action: 'cancel', id: pending.id })))
         : [details('شارژ آزمایشی', ...[...new Set(Object.values(b.prices))].map(n => button(money(n), () => quote('deposit', n, 'test')))),
+          b.ends && b.ends > b.serverTime && note('تمدید دستی · دورهٔ بعد از ' + tehran(b.ends) + ' شروع می‌شود.'),
           note('اشتراک کامل بسراه · اعتبار باقی‌مانده حفظ می‌شود.'),
           Object.entries(b.prices).map(([plan, amount]) => details(labels[plan] + ' · ' + money(amount),
+            discount(b.original?.[plan], amount),
             comparison(plan, amount),
             button('پرداخت مستقیم', () => quote(plan, amount, 'test')),
             b.balance >= amount ? button('پرداخت از کیف پول', () => quote(plan, amount, 'wallet')) : note('موجودی کیف پول کافی نیست.')))],
+      details('گردش کیف پول', note('تغییرات کیف پول در ۲۵ سفارش اخیر، به وقت تهران'),
+        b.rows.flatMap(r => r.status === 'paid' && r.delta ? [
+          { at: r.paid, amount: r.delta, label: r.delta > 0 ? 'واریز' : 'خرید ' + labels[r.plan] },
+          ...(r.refundId ? [{ at: r.refundedAt, amount: -r.delta, label: 'برگشت خرید' }] : [])
+        ] : []).sort((a,b) => b.at - a.at).map(e => note(tehran(e.at) + ' · ' + e.label + ' · ' + (e.amount > 0 ? 'افزایش ' : 'کاهش ') + money(Math.abs(e.amount))))),
       details('سابقه و رسیدها', b.rows.length ? b.rows.map(r => details(labels[r.plan] + ' · ' + (r.refundId ? 'برگشت خورده' : status[r.status]) + ' · ' + money(r.amount),
+        discount(r.listPrice, r.amount),
         note(channelLabel(r) + ' · ' + tehran(r.paid ?? r.created)), note('شناسهٔ سفارش'), h('code', { dir: 'ltr', text: r.id }),
         r.ends && note(tehran(r.starts) + ' تا ' + tehran(r.ends)),
         r.refundId && [note('رسید برگشت به روش پرداخت اولیه · ' + tehran(r.refundedAt)), h('code', { dir: 'ltr', text: r.refundId })],
@@ -455,10 +470,24 @@ export function createProfileView(ctx) {
   // The Snapp and Snapp Pay cards are never taken out of the page: removing a card, even to put it straight back, takes the
   // focus from its code field and closes the phone keyboard. Only the parts around them are rebuilt.
   const top = h('div', { class: 'pf-slot' }), typeSlot = h('div', { class: 'pf-slot' }), rest = h('div', { class: 'pf-slot' });
-  body.append(...[top, phoneCard?.el, typeSlot, snappCard?.el, tapsiCard?.el, snappPayCard?.el, rest].filter(Boolean));
+  const financial = h('div', { class: 'pf-slot' });
+  body.append(...[top, phoneCard?.el, financial, typeSlot, snappCard?.el, tapsiCard?.el, snappPayCard?.el, rest].filter(Boolean));
+  function shortcuts() {
+    const jump = (label, id) => button(label, () => {
+      const target = el.querySelector('#' + id);
+      target?.setAttribute('tabindex', '-1');
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'center' });
+    });
+    return h('nav', { class: 'fd-actions pf-shortcuts', 'aria-label': 'دسترسی سریع پروفایل' },
+      jump('حساب و امنیت', 'pf-acc'), jump('کیف پول', S.session?.billing ? 'pf-sandbox' : 'pf-wallet'),
+      jump('اشتراک', S.session?.billing?.ends && S.session.trial?.status !== 'trialing' ? 'pf-sandbox' : 'pf-access'),
+      typeof store?.places === 'function' && jump('آدرس‌ها', 'pf-places'), jump('حریم خصوصی', 'pf-priv'));
+  }
   function draw() {
     if (awaitingPhone && awaitingPhone !== S.session?.person?.phone) { awaitingPhone = null; codeField.clear(); }
-    top.replaceChildren(...[S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard(), accessCard(), sandbox(),
+    top.replaceChildren(...[shortcuts(), S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard()].filter(Boolean));
+    financial.replaceChildren(...[accessCard(), sandbox(),
       card('pf-wallet', 'اعتبار و کیف پول',
         note('اعتبار اسنپ‌پی را از حساب خودتان ببینید. شارژ و برداشت کیف پول بسراه هنوز فعال نیست.'),
         h('button', { type: 'button', class: 'cm-btn cm-btn--ghost', text: 'مشاهدهٔ اعتبار اسنپ‌پی', onClick: () => actions.go('shop', { credit: true }) }))].filter(Boolean));
@@ -469,5 +498,5 @@ export function createProfileView(ctx) {
   }
   el.append(h('header', { class: 'view__head' }, h('p', { class: 'eyebrow', text: 'PROFILE' }), h('h1', { class: 'view__title', text: 'پروفایل' }), h('p', { class: 'view__sub', text: 'ترجیحات و حساب شما؛ همه چیز اختیاری است.' })), body);
   draw();
-  return { el, applyViewToken, viewToken: () => (S.wizard ? 'wizard' : null), onHide() { sessions = null; codeField.clear(); }, onShow() { S.message = ''; S.confirmDelete = false; draw(); refresh(); } };
+  return { el, applyViewToken, viewToken: () => (S.wizard ? 'wizard' : null), onHide() { sessions = null; if (phoneCard?.stage === 'reset') phoneCard.reset(); codeField.clear(); }, onShow() { S.message = ''; S.confirmDelete = false; draw(); refresh(); } };
 }
