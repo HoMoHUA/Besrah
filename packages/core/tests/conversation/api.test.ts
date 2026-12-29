@@ -139,3 +139,14 @@ it('carries only explicitly enabled, supported priorities into existing services
   expect(await route('هدفون تا ۲ میلیون',true)).toMatchObject({priority:'price',params:{budget:2000000}});
   expect(await route('از آزادی تا وکیل آباد',true)).toMatchObject({intent:'trip',priority:'walk'});
 });
+
+it('denies access when off, even if an account has an active period, and still allows revocation',async()=>{
+  const {send,app,store,id,cookie}=setup({mode:'off'});
+  const key=cookie();
+  store.assistant.grant(id,'test-off','annual',start);
+  store.assistant.save(id,0,{foodBudgetToman:90000},start);
+  expect((await app.inject({url:'/app/api/v2/assistant/status',headers:{cookie:key}})).json()).toEqual({mode:'off'});
+  expect((await send({message:'پیتزا'},key)).statusCode).toBe(403);
+  expect((await send({consent:'revoke',expectedRevision:1},key,'memory')).json().values).toEqual({});
+  expect((await send({consent:'grant',values:{foodBudgetToman:90000},expectedRevision:2},key,'memory')).statusCode).toBe(403);
+});

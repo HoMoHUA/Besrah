@@ -88,3 +88,19 @@ class OpsTest(unittest.TestCase):
             res.status = 302
             self.assertIsNone(ops.intelligence())
             self.assertEqual(conn.return_value.close.call_count, 3)
+
+    def test_assistant_edge_is_scoped_and_excludes_health(self):
+        conf = (Path(__file__).resolve().parents[2] / "deploy/nginx-besrah-intelligence.conf").read_text()
+        self.assertIn('location ^~ /api/v2/', conf)
+        self.assertIn('if ($args != "") { return 400; }', conf)
+        self.assertIn('proxy_pass http://127.0.0.1:3080/app/api/v2/;', conf)
+        self.assertIn('access_log off;', conf)
+        self.assertIn('proxy_cache off;', conf)
+        self.assertNotIn('/health', ''.join(line for line in conf.splitlines() if not line.startswith('#')))
+        import re
+        rule = re.search(r'if \(\$uri !~ "([^"]+)"', conf)[1]
+        for path in ('assistant/status','assistant/refine','assistant/turn','assistant/feedback','assistant/forget',
+                     'food/recommend','food/compare','food/basket/estimate','memory'):
+            self.assertRegex("/api/v2/" + path, rule)
+        for path in ('health/intelligence','memory/other','assistant/admin','account','food/basket/checkout'):
+            self.assertNotRegex("/api/v2/" + path, rule)
