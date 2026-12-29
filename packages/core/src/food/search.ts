@@ -162,6 +162,8 @@ function collectHits(index: FoodIndex, query: FoodQuery) {
       if (!ok) continue;
       // A vendor name or a menu section alone is insufficient evidence of the dish.
       if (pizza && !isPizzaDish(v.iName[k])) continue;
+      // Preserve phrase order for explicit ingredients: «پنیر پیتزا» differs from «پیتزا چهار پنیر».
+      if (product && pizzaProduct(v.iName[k]) !== product) continue;
       const it = v.raw.i[k], p = finalPrice(it);
       if (priced) {
         // only count what the user asked for by name: an item that matched through the vendor name alone is not "unknown price of the dish"

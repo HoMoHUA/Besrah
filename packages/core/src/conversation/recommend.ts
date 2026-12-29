@@ -31,7 +31,8 @@ export function recommend(index: FoodIndex, state: FoodState, now: number, prefs
   const omit = state.omit.map(normalizeFa);
   const lines = state.lines.length ? state.lines : [{q:'',quantity:1}];
   const wanted = lines.map(l=>normalizeFa(l.q));
-  const includeSides = wanted.map(q => !!pizzaProduct(q) || /نوشابه|دوغ|سس|سیب زمینی|ترشی|ماست|زیتون|نان|اضافه/.test(q));
+  const products = wanted.map(pizzaProduct);
+  const includeSides = wanted.map((q,j) => !!products[j] || /نوشابه|دوغ|سس|سیب زمینی|ترشی|ماست|زیتون|نان|اضافه/.test(q));
   const candidates:Offer[] = [];
   const selected = opts.vendorId ? index.byId.get(opts.vendorId) : undefined;
   const pool = opts.vendorId ? (selected ? [selected] : []) : index.vendors;
@@ -54,6 +55,7 @@ export function recommend(index: FoodIndex, state: FoodState, now: number, prefs
         if (used.has(k) || !name || omit.some(x=>name.includes(x))) continue;
         if (term && !name.includes(term) && !name.replaceAll(' ','').includes(condensed)) continue;
         if (term === 'پیتزا' && !isPizzaDish(name)) continue;
+        if (products[j] && pizzaProduct(name) !== products[j]) continue;
         if (isMealVertical(vertical) && v.iSide[k] && !includeSides[j]) continue;
         const [, ,base,sale] = r.i[k];
         if (!money(base) || (sale != null && (!money(sale) || sale > base))) continue;
