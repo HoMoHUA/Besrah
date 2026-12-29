@@ -1,3 +1,4 @@
+import { registerAssistant, type AssistantOptions } from './conversation/routes.js';
 import { sandboxPrices } from './account/billing.js';
 import { meliPayamak } from './account/melipayamak.js';
 import Fastify from 'fastify';
@@ -26,7 +27,7 @@ import { registerJourneyBeta, type JourneyBetaConfig } from './journey-beta/inde
 import type { TimetableSource } from './transit-journey/contracts.js';
 import { createTimetableModel, type TimetableModel } from './timetable-overlay.js';
 
-export function buildServer(opts: { now?: () => number; foodStatusFetch?: typeof fetch; journeyBeta?: Partial<JourneyBetaConfig>; journeySource?: TimetableSource; limiterClock?: () => number; food?: FoodRoutesOptions; trip?: TripRoutesOptions; account?: AccountRoutesOptions; shop?: ShopRoutesOptions; shopV2?: ShopV2RoutesOptions; timetable?: TimetableModel; busEta?: BusEta; busStops?: () => readonly OfficialStop[] | null; busPoints?: () => ReadonlyMap<number, readonly StopPoint[]> | null; ask?: (q: string) => Promise<AskResult>; snapp?: { config?: import('./providers/snapp.js').SnappConfig | null; client?: SnappClient | null; service?: ReturnType<typeof createServiceSession>; roads?: () => import('./geo/pickup.js').RoadIndex | null }; snappPay?: { client?: SnappPayClient | null }; tapsi?: { client?: TapsiClient | null; service?: TapsiSessionStore }; tapsiRide?: { client?: TapsiRideClient | null; live?: import("./providers/tapsi-live.js").TapsiLiveFeed | null; now?: () => number } } = {}) {
+export function buildServer(opts: { assistant?: AssistantOptions; now?: () => number; foodStatusFetch?: typeof fetch; journeyBeta?: Partial<JourneyBetaConfig>; journeySource?: TimetableSource; limiterClock?: () => number; food?: FoodRoutesOptions; trip?: TripRoutesOptions; account?: AccountRoutesOptions; shop?: ShopRoutesOptions; shopV2?: ShopV2RoutesOptions; timetable?: TimetableModel; busEta?: BusEta; busStops?: () => readonly OfficialStop[] | null; busPoints?: () => ReadonlyMap<number, readonly StopPoint[]> | null; ask?: (q: string) => Promise<AskResult>; snapp?: { config?: import('./providers/snapp.js').SnappConfig | null; client?: SnappClient | null; service?: ReturnType<typeof createServiceSession>; roads?: () => import('./geo/pickup.js').RoadIndex | null }; snappPay?: { client?: SnappPayClient | null }; tapsi?: { client?: TapsiClient | null; service?: TapsiSessionStore }; tapsiRide?: { client?: TapsiRideClient | null; live?: import("./providers/tapsi-live.js").TapsiLiveFeed | null; now?: () => number } } = {}) {
   // Product wiring: the validated overlay (or, on any problem, the baseline generator) serves board, tracker and journey alike.
   const timetable = opts.timetable ?? createTimetableModel();
   const svc = createService(undefined, undefined, timetable);
@@ -89,9 +90,10 @@ export function buildServer(opts: { now?: () => number; foodStatusFetch?: typeof
   });
   // Guest-first accounts: enabled only when BESRAH_ACCOUNT_DB points at a writable file; otherwise the app stays guest-only.
   const accountDb = process.env.BESRAH_ACCOUNT_DB?.trim();
-  registerAccount(app, { now, sandbox: sandboxPrices(process.env), sms: meliPayamak(process.env), trialsEnabled: process.env.BESRAH_TRIAL_PREVIEW === '1', limiterClock: opts.limiterClock, ...(accountDb ? { open: () => openAccountStore(accountDb) } : {}),
+  const accounts = registerAccount(app, { now, sandbox: sandboxPrices(process.env), sms: meliPayamak(process.env), trialsEnabled: process.env.BESRAH_TRIAL_PREVIEW === '1', limiterClock: opts.limiterClock, ...(accountDb ? { open: () => openAccountStore(accountDb) } : {}),
     ...(process.env.BESRAH_TELEGRAM_BOT_ID ? { botId: process.env.BESRAH_TELEGRAM_BOT_ID } : {}),
     allowedOrigins: (process.env.BESRAH_ALLOWED_ORIGINS ?? '').split(',').map(x => x.trim()).filter(Boolean), ...opts.account });
+  registerAssistant(app, accounts, foodState.index, now, opts.assistant);
   registerHomeRecommendations(app, { now, limiterClock: opts.limiterClock });
   // «از بسراه بپرس»: rules first, the local model bridge only for unclear questions (src/ask).
   registerAsk(app, { ...(opts.ask ? { ask: opts.ask } : {}), ...(opts.limiterClock ? { limiterClock: opts.limiterClock } : {}) });
