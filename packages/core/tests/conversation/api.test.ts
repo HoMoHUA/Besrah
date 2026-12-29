@@ -1,0 +1,97 @@
+import Fastify from 'fastify';
+import { it, expect, afterEach } from 'vitest';
+import { gzipSync } from 'node:zlib';
+import { openAccountStore } from '../../src/account/store.js';
+import { registerAccount } from '../../src/account/routes.js';
+import { parseFoodIndex } from '../../src/food/search.js';
+import { registerAssistant, type AssistantOptions } from '../../src/conversation/routes.js';
+
+const start=1800000000;
+const make = (id:string, price:number, cap=start, drink=true) => ({id,s:id[0],n:'نمونه',t:'فست فود',m:100000,cap,la:36.3,lo:59.6,
+  i:[['پیتزا','',price,null,'غذا'],...(drink?[['نوشابه','',30000,null,'نوشیدنی']]:[])]});
+const index = parseFoodIndex(gzipSync(JSON.stringify({v:1,vendors:[
+  make('s:a',110000),make('t:b',120000),make('s:c',5000,start-48*3600),make('s:d',5000,start+1),make('t:e',12000,start,false)
+]})));
+const closers:(()=>Promise<void>)[]=[];
+afterEach(async()=>{for(const close of closers.splice(0)) await close();});
+
+function setup(opts:AssistantOptions={},missing=false) {
+  let sec=start;
+  const app=Fastify(), store=openAccountStore(':memory:');
+  const now=()=>sec*1000;
+  const account=registerAccount(app,{now,store,secureCookie:false,trialsEnabled:true});
+  registerAssistant(app,account,()=>missing?null:index,now,{mode:'preview',model:null,...opts});
+  closers.push(async()=>{await app.close();});
+  const id=store.loginTelegram('user',sec).accountId;
+  const cookie=()=> 'bsr_session='+store.createSession(id,sec).token;
+  const send=(b:Record<string,unknown>,key='',path='assistant/turn',origin='http://localhost:80')=>app.inject({
+    method:'POST',url:'/app/api/v2/'+path,headers:{cookie:key,origin,host:'localhost:80'},payload:path==='memory'?b:{schemaVersion:2,...b}
+  });
+  return {app,store,id,cookie,send,advance:(n:number)=>{sec+=n;}};
+}
+
+it('keeps prices server-side and separates listings from final prices, stock and delivery',async()=>{
+  const {send}=setup();
+  const a=await send({message:'دو تا پیتزا و یه نوشابه تا ۲۵۰ هزار تومان'});
+  expect(a.statusCode).toBe(200);
+  expect(a.json().options).toHaveLength(1);
+  expect(a.json().options[0]).toMatchObject({vendorId:'s:a',subtotalToman:250000,totalCostToman:null,stock:'unknown',delivery:'unknown',withinFinalBudget:null});
+  const lines=[{q:'پیتزا',quantity:2},{q:'نوشابه',quantity:1}];
+  const estimate=(await send({lines},'','food/basket/estimate')).json();
+  expect(estimate.options).toHaveLength(2);
+  expect(estimate.options[0].comparison.spreadToman).toBe(20000);
+  expect((await send({lines:[{...lines[0],price:1}]})).statusCode).toBe(400);
+  expect((await send({message:'پیتزا',vendorId:'t:b'})).json().options[0].vendorId).toBe('t:b');
+  expect((await send({message:'پیتزا بدون قارچ'})).json().options).toEqual([]);
+  expect((await send({message:'پیتزا',location:{lat:33,lon:51}})).statusCode).toBe(400);
+});
+
+it('isolates guests, rejects out-of-order replies and expires state at the boundary',async()=>{
+  const {send,advance}=setup();
+  const first=await send({message:'پیتزا زیر ۳۰۰ تومن'});
+  const guest=String(first.headers['set-cookie']).split(';')[0];
+  const b={message:'بله',conversationId:first.json().conversationId,expectedRevision:1};
+  expect((await send(b)).statusCode).toBe(404);
+  const second=await send(b,guest);
+  expect(second.json().interpretation.budget).toBe(300000);
+  expect((await send(b,guest)).statusCode).toBe(409);
+  const feedback={conversationId:b.conversationId,expectedRevision:2,feedback:'dismiss',candidateId:second.json().options[0].vendorId};
+  const result=await send(feedback,guest,'assistant/feedback');
+  expect(result.json().options.map((x:{vendorId:string})=>x.vendorId)).not.toContain(feedback.candidateId);
+  advance(1800);
+  expect((await send({...b,expectedRevision:3},guest)).statusCode).toBe(404);
+});
+
+it('enforces access server-side, including after expiry and on a second device',async()=>{
+  const {send,cookie,store,id,advance}=setup({mode:'members'});
+  const a=cookie(),b=cookie(), q={message:'پیتزا',useMemory:true};
+  expect((await send(q,a)).statusCode).toBe(403);
+  store.assistant.grant(id,'verified-test-only','monthly',start);
+  const save={consent:'grant',values:{foodBudgetToman:105000},expectedRevision:0};
+  expect((await send(save,a,'memory','https://invalid.example')).statusCode).toBe(403);
+  expect((await send(save,a,'memory')).statusCode).toBe(200);
+  const response=(await send(q,b)).json();
+  expect(response.budget.ceiling).toBe(105000);
+  const follow={...q,conversationId:response.conversationId,expectedRevision:1};
+  expect((await send(follow,a)).statusCode).toBe(404);
+  await send({consent:'revoke',expectedRevision:1},a,'memory');
+  expect((await send(follow,b)).json().budget).toBeNull();
+  expect((await send(save,a,'memory')).statusCode).toBe(409);
+  store.assistant.revoke(id,'verified-test-only',start);
+  advance(1);
+  expect((await send(q,b)).statusCode).toBe(403);
+});
+
+it('degrades without a catalog, still routes to other engines, and limits optional model calls',async()=>{
+  let calls=0;
+  const {app,send}=setup({model:async()=>{calls++;throw Error('offline');},dailyCalls:2,dailyToman:12,perCallToman:10},true);
+  expect((await send({message:'پیتزا'})).json().status).toBe('unavailable');
+  expect((await send({message:'هدفون تا ۲ میلیون'})).json().route.intent).toBe('shop');
+  expect((await send({message:'مترو'})).json().route.intent).toBe('metro_board');
+  for(const allowModel of [false,true,true]) await send({message:'سلام دوست من',allowModel});
+  expect(calls).toBe(1);
+  const health=(await app.inject({url:'/health/intelligence'})).json();
+  expect(health.model.reservedToman).toBe(10);
+  expect(JSON.stringify(health)).not.toContain('سلام');
+  expect((await app.inject({url:'/health/intelligence',headers:{'x-forwarded-for':'10.0.0.1'}})).statusCode).toBe(404);
+});
