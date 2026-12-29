@@ -438,4 +438,5 @@ export function registerAccount(app: FastifyInstance, opts: AccountRoutesOptions
     reply.header('Set-Cookie', cookie('', 0));
     return { deleted: true };
   });
+  return { get, sessionOf, guard, secure, trialsEnabled: !!opts.trialsEnabled };
 }

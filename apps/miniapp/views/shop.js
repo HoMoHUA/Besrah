@@ -391,10 +391,15 @@ export function createShopView(ctx) {
     // An explicit Ask cap takes precedence over Profile even when the amounts match.
     const hasQuery = typeof options?.q === 'string' && options.q !== S.q;
     const hasBudget = Number.isSafeInteger(options?.budget) && options.budget >= 1000;
-    if (hasQuery || hasBudget) cancelSearch();
+    const byPrice = options?.assistantPriority === 'price' && ['catalog','online'].includes(mode());
+    if (hasQuery || hasBudget || byPrice) cancelSearch();
     if (hasQuery) { S.q = options.q; input.value = options.q; }
     if (hasBudget) { S.budget = options.budget; S.fromProfile = false; }
-    if (hasQuery || hasBudget) S.detail = null;
+    if (byPrice) {
+      if (mode()==='online') S.pf = { ...S.pf, sort: 'cheapest' };
+      else S.sort = 'price';
+    }
+    if (hasQuery || hasBudget || byPrice) S.detail = null;
     if (!started) {
       started = true;
       if (linked()) loadAccount();
@@ -405,7 +410,7 @@ export function createShopView(ctx) {
       return;
     }
     if (linked() && (options?.credit || S.acct.status === 'loading')) loadAccount();
-    if (resume || hasQuery || hasBudget) { resume = false; runCurrent(true); }
+    if (resume || hasQuery || hasBudget || byPrice) { resume = false; runCurrent(true); }
     else draw();
   }, refineAsk(refinement) {
     // Do not switch providers/modes or manufacture a distance ordering for products.

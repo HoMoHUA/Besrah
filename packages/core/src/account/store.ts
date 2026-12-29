@@ -1,3 +1,4 @@
+import { assistantAccount } from './assistant.js';
 import { openBilling } from './billing.js';
 // Phone accounts store the number as an identity and names in person. A password does not verify phone ownership.
 // Besrah session tokens are stored as hashes.
@@ -62,6 +63,7 @@ export interface StoredProfile { code: string; codeVersion: number; updatedAt: n
 export type Trial = { status: 'eligible' | 'unverified' } | { status: 'trialing' | 'expired'; startedAt: number; endsAt: number };
 
 export interface AccountStore {
+  assistant: ReturnType<typeof assistantAccount>;
   billing: ReturnType<typeof openBilling>;
   sessions(id: string, token: string, now: number): { issued: number; expires: number; current: boolean; handle?: string }[];
   revokeDevice(id: string, token: string, handle: string): void;
@@ -174,6 +176,7 @@ export function openAccountStore(path: string): AccountStore {
   }
   const store: AccountStore = {
     billing: openBilling(db, tx),
+    assistant: assistantAccount(db, tx),
     sessions(id, token, now) {
       return db.prepare('SELECT issued_at issued, expires_at expires, token_hash, token_hash = ? AS mine FROM session WHERE account_id=? AND expires_at>? ORDER BY mine DESC, issued DESC')
         .all(hashToken(token), id, now).map(r => ({ issued: Number(r.issued), expires: Number(r.expires), current: Boolean(r.mine),
@@ -294,7 +297,8 @@ export function openAccountStore(path: string): AccountStore {
       const account = q.account.get(accountId) as { createdAt: number } | undefined;
       const person = store.getPerson(accountId);
       const orders = store.billing.receipts(accountId);
-      return { ...(orders.length ? { sandboxOrders: orders } : {}), schemaVersion: 2, exportedAt: nowSec, account: account ? { createdAt: account.createdAt } : null,
+      const memory = store.assistant.read(accountId), membership = store.assistant.periods(accountId);
+      return { ...(memory.revision ? { assistantMemory: memory } : {}), ...(membership.length ? { membership } : {}), ...(orders.length ? { sandboxOrders: orders } : {}), schemaVersion: 2, exportedAt: nowSec, account: account ? { createdAt: account.createdAt } : null,
         person, ...(q.trial.get(accountId) ? { trial: q.trial.get(accountId) } : {}), identities: q.identities.all(accountId), consents: store.consents(accountId), preferences: store.getPreferences(accountId), profile: store.getProfile(accountId) };
     },
     findPhoneAccount(phone) { return (q.findPhone.get(phone) as { accountId: string } | undefined)?.accountId ?? null; },

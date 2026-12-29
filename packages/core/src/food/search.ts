@@ -1,5 +1,6 @@
 // Food search over the committed vendor/menu snapshot (data/food/food-index-v1.json.gz).
 // Everything here is read-only and pure: no network, no provider call, no price invented. Unknown stays unknown.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
@@ -31,6 +32,7 @@ export function normalizeFa(input: string): string {
 export interface FoodVendorRef { id: string }
 interface IndexedVendor { raw: RawVendor; vText: string; iText: string[]; iName: string[]; iSide: boolean[]; assessment: VerticalAssessment }
 export interface FoodIndex {
+  readonly version?: string;
   readonly vendors: ReadonlyArray<IndexedVendor>;
   readonly byId: ReadonlyMap<string, IndexedVendor>;
   readonly capturedFrom: number | null; readonly capturedTo: number | null;
@@ -51,7 +53,7 @@ export function parseFoodIndex(bytes: Buffer): FoodIndex {
     iName: v.i.map(it => normalizeFa(`${it[0]} ${it[1]}`)),
     iSide: v.i.map(it => SIDE_WORDS.test(normalizeFa(it[4])) || SIDE_START.test(normalizeFa(it[0])) || SIDE_ANY.test(normalizeFa(it[0]))),
     assessment: assessVertical(v.t, v.n, v.i.map(it => it[4])) }));
-  return { vendors, byId: new Map(vendors.map(v => [v.raw.id, v])), capturedFrom: raw.capturedFrom, capturedTo: raw.capturedTo, itemCount: vendors.reduce((t, v) => t + v.raw.i.length, 0) };
+  return { version: createHash('sha256').update(bytes).digest('hex').slice(0, 20), vendors, byId: new Map(vendors.map(v => [v.raw.id, v])), capturedFrom: raw.capturedFrom, capturedTo: raw.capturedTo, itemCount: vendors.reduce((t, v) => t + v.raw.i.length, 0) };
 }
 export function loadFoodIndex(path: URL | string = FOOD_INDEX_URL): FoodIndex {
   return parseFoodIndex(readFileSync(typeof path === 'string' ? path : fileURLToPath(path)));

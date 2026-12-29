@@ -39,17 +39,17 @@ function openPlatformVendor(provider, webUrl, sheet) {
 
 export function freshMenu(iso, now = Date.now()) {
   const age = now - Date.parse(iso ?? '');
-  return age >= 0 && age <= 48 * 3600000;
+  return age >= 0 && age < 48 * 3600000;
 }
 
 // Compare only identical titles and variants, never unknown prices or two rows of one shop.
 export function compareMenus(rows, now = Date.now()) {
   const groups = new Map();
-  for (const { item, vendor } of rows) {
+  for (const { item, vendor, listing } of rows) {
     const price = item.finalPriceToman;
     if (!freshMenu(vendor.capturedAt, now) || item.priceState !== 'known' || !Number.isSafeInteger(price) || price <= 0) continue;
-    const variant = item.variation && item.variation !== item.name ? item.variation : '';
-    const key = JSON.stringify([normalize(item.name), normalize(variant)]);
+    if (!vendor.vertical || !listing?.comparisonKey || !(Date.parse(listing.validUntil) > now)) continue;
+    const key = JSON.stringify([vendor.vertical, listing.comparisonKey, normalize(item.name), normalize(item.variation ?? '')]);
     if (!groups.has(key)) groups.set(key, new Map());
     const shops = groups.get(key);
     if (!shops.has(vendor.id) || price < shops.get(vendor.id).price) shops.set(vendor.id, { item, vendor, price });
@@ -64,6 +64,7 @@ function priceLine(item) {
     h('b', { text: toman(item.finalPriceToman) }));
 }
 
+import { createAssistant } from '../ui/assistant.js';
 export function createFoodView(ctx) {
   const { actions, api, store } = ctx;
   const S = { view: 'items', items: [], fromProfile: false, fromVerticalProfile: false, vertical: 'all', decision: null, q: '', source: 'all', budget: null, sort: 'relevance', near: null, nearState: 'idle', status: 'idle', vendors: [], total: 0, notes: [], snapshot: null, offset: 0, detail: null, planOpen: false, planDay: 0, planSlot: 'lunch', planVertical: 'restaurant' };
@@ -152,6 +153,11 @@ export function createFoodView(ctx) {
       const data = await api.foodSearch(query, mine.signal);
       if (mine !== controller) return;
       if (query.view === 'items') {
+        if (!reset && (S.snapshotVersion ?? null) !== (data.snapshotVersion ?? null)) {
+          S.items = []; S.offset = 0;
+          return run(true, true);
+        }
+        S.snapshotVersion = data.snapshotVersion ?? null;
         S.items = reset ? data.items : S.items.concat(data.items);
         S.vendors = []; S.decision = null;
         S.total = data.total; S.notes = data.notes ?? []; S.snapshot = data.snapshot; S.offset = offset + data.items.length; S.status = 'ok';
@@ -339,8 +345,23 @@ export function createFoodView(ctx) {
             text: vendor.name + ' · ' + PROVIDERS[vendor.provider] + ' · ' + toman(price), onClick: () => openVendor(vendor.id) })));
       }),
       ...S.items.map(itemCard),
-      S.offset > 600 && S.items.length < S.total ? h("p", { class: "fd-note", text: "برای دیدن نتایج دقیق‌تر، نام غذا یا فیلترها را تغییر دهید." }) : S.items.length < S.total ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: S.status === 'more' ? 'true' : null, onClick: () => run(false) }, S.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
+      S.offset > 400 && S.items.length < S.total ? h("p", { class: "fd-note", text: "برای دیدن نتایج دقیق‌تر، نام غذا یا فیلترها را تغییر دهید." }) : S.items.length < S.total ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: S.status === 'more' ? 'true' : null, onClick: () => run(false) }, S.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
       h('ul', { class: 'fd-notes' }, S.notes.map(t => h('li', { text: t }))));
+  }
+
+  let advisor, advisorId;
+  function closeAdvisor() {
+    advisor?.hide();
+    advisor = advisorId = null;
+  }
+  function menuAdvisor(v) {
+    if (v.id !== advisorId) {
+      closeAdvisor();
+      advisor = createAssistant({ api, store, actions, vendorId: v.id });
+      advisorId = v.id;
+      advisor.show();
+    }
+    return advisor.el;
   }
 
   function statusPanel(v) {
@@ -409,6 +430,7 @@ export function createFoodView(ctx) {
       h('p', { class: 'fd-card__meta' }, v.rating ? h('span', { text: `امتیاز ${fa(Math.round(v.rating * 10) / 10)}` }) : null, v.distanceM != null ? h('span', { text: distanceLabel(v.distanceM) }) : null,
         h('span', { text: v.minOrderState === 'known' ? `حداقل سفارش ${toman(v.minOrderToman)}` : 'حداقل سفارش نامشخص' })),
       h('p', { class: 'fd-snapshot', text: `منو و قیمت ها آخرین ثبت: ${dayLabel(v.capturedAt)}. هزینهٔ ارسال، تخفیف روز و محدودهٔ ارسال را در پلتفرم ببینید.` }),
+      v.assistantEnabled === true ? menuAdvisor(v) : null,
       statusPanel(v),
       h('button', { type: 'button', class: 'cm-btn fd-order', onClick: () => openPlatformVendor(v.provider, v.orderUrl, ctx.sheet) }, `${v.vertical && !['restaurant','fast_food','cafe'].includes(v.vertical) ? 'مشاهدهٔ محصولات در' : 'سفارش در'} ${PROVIDERS[v.provider]}`),
       v.itemCount ? filter : null,
@@ -427,6 +449,7 @@ export function createFoodView(ctx) {
   }
 
   function draw() {
+    if (advisor && S.detail?.id !== advisorId) closeAdvisor();
     searchBar.hidden = Boolean(S.detail);
     if (token && !timer) remember();
     if (S.detail) { body.replaceChildren(detailView()); return; }
@@ -453,6 +476,12 @@ export function createFoodView(ctx) {
       if (actions.viewToken?.() !== token) token = null;
       if (S.detail && (!token || options?.q || options?.vertical || options?.budget)) {
         vendorRequest?.abort(); vendorRequest = null; S.detail = null;
+      }
+      if (/^[st]:[a-zA-Z0-9]{1,32}$/.test(options?.vendorId ?? '')) {
+        needsRefresh = false;
+        started = true;
+        openVendor(options.vendorId);
+        return;
       }
       if (!token && started) step();
       // A home suggestion can open the search with a preset; a location preset still needs the user's tap on that card, so it asks here.
@@ -494,6 +523,6 @@ export function createFoodView(ctx) {
       else run(true);
       return true;
     },
-    onHide() { needsRefresh ||= S.nearState === 'locating'; locationGeneration++; if (S.nearState === 'locating') S.nearState = 'idle'; needsRefresh ||= Boolean(timer) || S.status === 'loading' || S.status === 'more' || S.status === 'idle'; controller?.abort(); controller = null; clearTimeout(timer); timer = 0; },
+    onHide() { closeAdvisor(); vendorRequest?.abort(); vendorRequest = null; needsRefresh ||= S.nearState === 'locating'; locationGeneration++; if (S.nearState === 'locating') S.nearState = 'idle'; needsRefresh ||= Boolean(timer) || S.status === 'loading' || S.status === 'more' || S.status === 'idle'; controller?.abort(); controller = null; clearTimeout(timer); timer = 0; },
   };
 }

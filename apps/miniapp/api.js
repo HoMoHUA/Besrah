@@ -45,7 +45,7 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       throw new ApiError('network');
     } finally { guard.dispose(); }
   }
-  // `credentials: 'omit'` also ignores Set-Cookie, so the account session could never stick. Only the account endpoints
+  // `credentials: 'omit'` also ignores Set-Cookie, so the account session could never stick. Only the account and V2 assistant endpoints
   // (same origin, HttpOnly cookie) use 'same-origin'; everything else stays cookie-free.
   async function get(path, signal, credentials = 'omit') {
     const guard = linkedTimeout(signal, timeoutMs, timers);
@@ -93,6 +93,17 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
   return {
     // Door-to-door planning and place search are POST so coordinates and text never appear in a URL or an access log.
     // Accounts are optional: every call can fail and the app keeps working as a guest.
+    assistantStatus: signal => get('api/v2/assistant/status', signal, 'same-origin'),
+    assistantMemory: (change, signal) => change
+      ? post('api/v2/memory', change, signal, 'same-origin')
+      : get('api/v2/memory', signal, 'same-origin'),
+    async assistantPost(action, body, signal) {
+      if (!['turn', 'refine', 'feedback', 'forget'].includes(action)) throw new ApiError('server');
+      const data = await post('api/v2/assistant/' + action, body, signal, 'same-origin');
+      if (action !== 'forget' && (data?.schemaVersion !== 2 || typeof data.conversationId !== 'string'
+          || !Number.isInteger(data.revision) || !Array.isArray(data.options) || typeof data.reply !== 'string')) throw new ApiError('server');
+      return data;
+    },
     async accountSession(signal) {
       const data = await get('api/account/session', signal, 'same-origin');
       if (typeof data?.authenticated !== 'boolean') throw new ApiError('server');

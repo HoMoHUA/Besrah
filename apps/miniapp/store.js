@@ -290,7 +290,7 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24, vault
       for (const name of ['snapp', 'snappPay', 'tapsi']) vault?.save(name, null);
       if (!storage) return false;
       let complete = true;
-      for (const key of [...Object.values(KEYS), 'besrah:services:v1']) {
+      for (const key of [...Object.values(KEYS), 'besrah:services:v1', 'besrah:assistant-prompts:v2']) {
         try {
           storage.removeItem(key);
           if (storage.getItem(key) !== null) complete = false;
@@ -434,6 +434,8 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24, vault
     activePlace: () => state.activePlace,
     setActivePlace(id) { const v = id === 'gps' || state.places.some(p => p.id === id) ? id : null; if (v !== state.activePlace) { state.activePlace = v; save('activePlace'); } },
     // ── weekly routine ──
+    assistantPrompts: () => read('besrah:assistant-prompts:v2') === 'yes',
+    setAssistantPrompts(enabled) { write('besrah:assistant-prompts:v2', enabled === true ? 'yes' : 'no'); },
     routine: () => JSON.parse(JSON.stringify(state.routine)),
     setRoutine(r) { state.routine = sanitizeRoutine(r, new Set(state.places.map(p => p.id))); save('routine'); return JSON.parse(JSON.stringify(state.routine)); },
     routineAnswer: key => state.routineAnswers[key] ?? null,

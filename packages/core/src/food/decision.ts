@@ -2,7 +2,8 @@
 // A menu-item price is NOT total delivered order cost. Do not compare different items as if
 // they were identical: the group key includes normalized title, variation and marketplace vertical.
 import { evaluateDecision, type Candidate, type NumericMetric } from '../intelligence/index.js';
-import { normalizeFa, type FoodVendorDto } from './search.js';
+import { listingKey, fresh, MENU_TTL } from './evidence.js';
+import { type FoodVendorDto } from './search.js';
 
 export interface FoodDecision {
   schemaVersion: 1;
@@ -11,7 +12,7 @@ export interface FoodDecision {
   byVendor: Record<string, { label: string | null; reason: string }>;
   notes: string[];
 }
-const TTL_MS = 48 * 3600_000;
+
 const iso = (ms: number) => new Date(ms).toISOString();
 function selected(v: FoodVendorDto) {
   const priced = v.matched.filter(i => i.priceState === 'known' && Number.isSafeInteger(i.finalPriceToman) && (i.finalPriceToman ?? 0) > 0);
@@ -33,14 +34,16 @@ export function decideFoodResults(vendors: readonly FoodVendorDto[], nowMs: numb
       empty.byVendor[v.id] = { label: null, reason: 'price_or_capture_unknown' }; continue;
     }
     const captured = Date.parse(v.capturedAt);
-    if (captured > nowMs || nowMs - captured > TTL_MS) {
+    if (!fresh(captured, nowMs)) {
       empty.byVendor[v.id] = { label: null, reason: 'snapshot_stale' }; continue;
     }
-    const key = [v.vertical, normalizeFa(item.name), normalizeFa(item.variation ?? '')].join('|');
+    const key = listingKey(v.vertical, item);
+    if (!key || key.length > 512) continue;
     const ev = [{ id: v.id + ':item', sourceId: v.provider + '_menu_snapshot', kind: 'provider' as const,
       dataVersion: 'menu_index_v1', live: false, observedAt: iso(captured), retrievedAt: iso(captured),
-      validUntil: iso(captured + TTL_MS) }];
+      validUntil: iso(captured + MENU_TTL) }];
     const metric: NumericMetric = { state: 'known', unit: 'toman', value: item.finalPriceToman!, evidence: ev };
+    // V1 compares availability of the observed *listing* only. Stock and fulfillment are unknown.
     candidates.push({ schemaVersion: 1, id: v.id, providerId: v.provider, domain: 'food', taskId,
       equivalenceKey: key, title: item.name, availability: 'available', metrics: { listedItemPriceToman: metric } });
     groupCounts.set(key, (groupCounts.get(key) ?? 0) + 1);

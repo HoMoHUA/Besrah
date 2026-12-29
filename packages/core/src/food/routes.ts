@@ -1,3 +1,4 @@
+import { listingEvidence } from './evidence.js';
 import { catalogCache } from '../catalog-cache.js';
 // GET /app/api/food/search and /app/api/food/vendor. The index loads on first use and only then: a missing or corrupt
 // file answers 503 for food and never touches transit or startup.
@@ -19,7 +20,7 @@ const num = (v: unknown): number | null | undefined => {
   return Number(v);
 };
 
-export interface FoodRoutesOptions { index?: FoodIndex | null; loader?: () => FoodIndex; now?: () => number }
+export interface FoodRoutesOptions { assistantEnabled?: boolean; index?: FoodIndex | null; loader?: () => FoodIndex; now?: () => number }
 
 export function registerFood(app: FastifyInstance, opts: FoodRoutesOptions = {}) {
   const { get, status } = catalogCache(opts.index, opts.loader ?? loadFoodIndex, opts.now ?? Date.now);
@@ -64,7 +65,9 @@ export function registerFood(app: FastifyInstance, opts: FoodRoutesOptions = {})
       const items = searchFoodItems(idx, { q: text, source, maxPrice: maxPrice ?? null, minPrice: minPrice ?? null, near: where.near, radiusM: radiusKm != null ? radiusKm * 1000 : null,
         sort: sort as FoodQuery['sort'], limit: limit ?? undefined, offset: offset ?? undefined, vertical: vertical as FoodVerticalFilter | undefined }, opts.now?.() ?? Date.now());
       if (where.note) items.notes.push(where.note);
-      return head(reply).send(items);
+      const at = opts.now?.() ?? Date.now();
+      return head(reply).send({ ...items, snapshotVersion: idx.version ?? null,
+        items: items.items.map(row => ({ ...row, listing: listingEvidence(row, at) })) });
     }
     const result = searchFood(idx, { q: text, source, maxPrice: maxPrice ?? null, minPrice: minPrice ?? null, near: where.near, radiusM: radiusKm != null ? radiusKm * 1000 : null,
       sort: sort as FoodQuery['sort'], limit: limit ?? undefined, offset: offset ?? undefined, vertical: vertical as FoodVerticalFilter | undefined }, opts.now?.() ?? Date.now());
@@ -81,7 +84,7 @@ export function registerFood(app: FastifyInstance, opts: FoodRoutesOptions = {})
     if (!idx) return unavailable(reply);
     const detail = foodVendorDetail(idx, q.id, where.near);
     if (!detail) return head(reply).code(404).send({ error: 'unknown_vendor' });
-    return head(reply).send(detail);
+    return head(reply).send(opts.assistantEnabled ? { ...detail, assistantEnabled: true } : detail);
   });
-  return status;
+  return Object.assign(status, { index: get });
 }

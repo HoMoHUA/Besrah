@@ -203,6 +203,7 @@ function navMark(arrow, extra = '') {
 }
 
 export function createTripView(ctx) {
+  let assistantPriority;
   const setting = k => ctx?.store?.setting?.(k);
   const { actions, api, store, sheet, snappInsights } = ctx;
   const S = { step: 'from', gps: true, from: null, to: null, result: null, status: 'idle', locating: 'idle', pick: { from: { q: '', status: 'idle', places: [] }, to: { q: '', status: 'idle', places: [] } } };
@@ -612,7 +613,8 @@ export function createTripView(ctx) {
     if (!keepNav) { S.status = 'loading'; S.result = null; drawOut(); drawSubmit(); }
     S.plannedKey = tripKey();
     try {
-      const payload = { from: { lat: S.from.lat, lon: S.from.lon }, to: { lat: S.to.lat, lon: S.to.lon }, ...(store?.prefs?.().transitMaxWalkMin ? { maxWalkMin: store.prefs().transitMaxWalkMin } : {}), ...(store?.prefs?.().transitPriority ? { priority: store.prefs().transitPriority } : {}) };
+      const priority = assistantPriority ?? store?.prefs?.().transitPriority;
+      const payload = { from: { lat: S.from.lat, lon: S.from.lon }, to: { lat: S.to.lat, lon: S.to.lon }, ...(store?.prefs?.().transitMaxWalkMin ? { maxWalkMin: store.prefs().transitMaxWalkMin } : {}), ...(priority ? { priority } : {}) };
       const result = await api.trip(payload, mine.signal);
       if (mine !== tripController) return;
       if (keepNav) { S.result = result; S.status = 'ok'; S.sel = 0; return; }
@@ -680,7 +682,7 @@ export function createTripView(ctx) {
     if (!q?.answers?.length || !store?.setPrefs) return null;
     return h('section', { class: 'tp-question', 'aria-label': 'یک پرسش کوتاه' },
       h('b', { text: q.prompt }),
-      h('div', { class: 'fd-row' }, q.answers.map(a => h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', onClick: () => { store.setPrefs({ ...store.prefs(), transitPriority: a.priority }); plan(); } }, a.label))),
+      h('div', { class: 'fd-row' }, q.answers.map(a => h('button', { type: 'button', class: 'cm-btn cm-btn--ghost cm-btn--sm', onClick: () => { assistantPriority = undefined; store.setPrefs({ ...store.prefs(), transitPriority: a.priority }); plan(); } }, a.label))),
       h('p', { class: 'fd-note', text: 'پاسخ شما فقط روی همین دستگاه ذخیره می شود و در پروفایل قابل تغییر است.' }));
   }
   // More whole trips (other bus lines, bus + metro, one change between buses), folded under the two cards. Choosing one
@@ -1339,6 +1341,7 @@ export function createTripView(ctx) {
   return { applyViewToken, viewToken: stepToken, el, onShow(options) { fillSelect('from'); fillSelect('to'); drawPlaces(); map.setBusStops?.(setting('mapTransit') !== false); map.start(); stopCars(); startCars();
     // Coming back through Back/Forward: the entry says which step it was.
     if (options?.restoring) { applyViewToken(options.viewToken ?? null); return; }
+    assistantPriority = ['time','walk','cost','balanced'].includes(options?.assistantPriority) ? options.assistantPriority : undefined;
     syncView({ replace: true });   // a fresh entry for a page that kept its step: the entry takes the step it shows
     if (S.liveRide?.request.live) return;   // a ride is running: the map stays on it
     if (acceptDestination(options?.to)) return;
@@ -1349,5 +1352,5 @@ export function createTripView(ctx) {
     // Snapp's order holds on every entry: the origin first. An origin typed in «از بسراه بپرس» moves on to the destination,
     // and so does the home card once the person's position is found (centerOnMe above).
     if (from) setStep('to');
-    if (to && from) inputs.to?.focus?.(); }, onHide() { stopCars(); stopFollow(); map.stop(); if (scanStarted) { scanStarted = false; scanMap.stop(); } tripController?.abort(); for (const k of ['from', 'to']) { controllers[k]?.abort(); clearTimeout(timers[k]); } } };
+    if (to && from) inputs.to?.focus?.(); }, onHide() { assistantPriority = undefined; stopCars(); stopFollow(); map.stop(); if (scanStarted) { scanStarted = false; scanMap.stop(); } tripController?.abort(); for (const k of ['from', 'to']) { controllers[k]?.abort(); clearTimeout(timers[k]); } } };
 }

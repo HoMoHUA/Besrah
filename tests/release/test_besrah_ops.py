@@ -64,3 +64,43 @@ class OpsTest(unittest.TestCase):
                 src.write_text(base + bad)
                 with self.assertRaises(ValueError):
                     ops.financial_summary(src, 1800000000)
+
+    def test_intelligence_reads_only_local_aggregates(self):
+        import json
+        counts = dict.fromkeys("clarify handoffs feedback noData overFiveSeconds modelFailures blockedCalls".split(), 0)
+        counts.update(turns=3, totalMs=300, ignored="secret")
+        payload = dict(mode="members", counters=counts, model=dict(calls=2, maxCalls=3, reservedToman=200),
+                       providers=[dict(source="snappfood", vendors=1, items=5, priced=3, recent=2,
+                                       missingDates=0, futureDates=0, emptyMenus=0, id="secret")])
+        with patch.object(ops.http.client, 'HTTPConnection') as conn:
+            res = conn.return_value.getresponse.return_value
+            res.status = 200
+            res.read.return_value = json.dumps(payload).encode()
+            report = ops.intelligence()
+            conn.assert_called_once_with('127.0.0.1', 3080, timeout=3)
+            conn.return_value.request.assert_called_once_with('GET', '/health/intelligence')
+            self.assertNotIn("secret", str(report))
+            self.assertEqual(report["values"]["میانگین زمان · میلی‌ثانیه"], 100)
+            self.assertEqual(report["providers"]["اسنپ‌فود"]["درصد اقلام با قیمت تازه"], 40)
+            counts["turns"] = "secret"
+            res.read.return_value = json.dumps(payload).encode()
+            self.assertIsNone(ops.intelligence())
+            res.status = 302
+            self.assertIsNone(ops.intelligence())
+            self.assertEqual(conn.return_value.close.call_count, 3)
+
+    def test_assistant_edge_is_scoped_and_excludes_health(self):
+        conf = (Path(__file__).resolve().parents[2] / "deploy/nginx-besrah-intelligence.conf").read_text()
+        self.assertIn('location ^~ /api/v2/', conf)
+        self.assertIn('if ($args != "") { return 400; }', conf)
+        self.assertIn('proxy_pass http://127.0.0.1:3080/app/api/v2/;', conf)
+        self.assertIn('access_log off;', conf)
+        self.assertIn('proxy_cache off;', conf)
+        self.assertNotIn('/health', ''.join(line for line in conf.splitlines() if not line.startswith('#')))
+        import re
+        rule = re.search(r'if \(\$uri !~ "([^"]+)"', conf)[1]
+        for path in ('assistant/status','assistant/refine','assistant/turn','assistant/feedback','assistant/forget',
+                     'food/recommend','food/compare','food/basket/estimate','memory'):
+            self.assertRegex("/api/v2/" + path, rule)
+        for path in ('health/intelligence','memory/other','assistant/admin','account','food/basket/checkout'):
+            self.assertNotRegex("/api/v2/" + path, rule)

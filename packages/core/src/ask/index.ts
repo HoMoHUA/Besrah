@@ -48,7 +48,7 @@ export function createBridgeModel(opts: { url?: string; model?: string; fetch?: 
   };
 }
 
-export function createAsk(opts: { model?: AskModel | null; stations?: readonly string[]; busLines?: ReadonlySet<string>; timeoutMs?: number; maxInFlight?: number; now?: () => number } = {}) {
+export function createAsk(opts: { model?: AskModel | null; cacheResults?: boolean; stations?: readonly string[]; busLines?: ReadonlySet<string>; timeoutMs?: number; maxInFlight?: number; now?: () => number } = {}) {
   const stations = opts.stations ?? [], busLines = opts.busLines ?? new Set<string>();
   const timeoutMs = opts.timeoutMs ?? 9000, maxInFlight = opts.maxInFlight ?? 2, now = opts.now ?? Date.now;
   const cache = new Map<string, { at: number; result: AskResult }>();
@@ -67,7 +67,7 @@ export function createAsk(opts: { model?: AskModel | null; stations?: readonly s
       const answer = validateModelAnswer(raw, question, { stations, ruled: ruled.params });
       if (!answer) return done(ruled, 'rules_fallback');
       const result = done(answer, 'model');
-      cache.set(key, { at: now(), result });
+      if (opts.cacheResults !== false) cache.set(key, { at: now(), result });
       if (cache.size > 300) cache.delete(cache.keys().next().value!);
       return result;
     } catch { return done(ruled, 'rules_fallback'); }

@@ -5,6 +5,7 @@ import re
 from datetime import date
 from datetime import datetime
 import html
+import http.client
 import json
 import os
 from pathlib import Path
@@ -99,6 +100,56 @@ def service_states():
     return states
 
 
+def intelligence_summary(data):
+    """Project only fixed labels and bounded non-negative counters. Never copy a response into the report."""
+    def number(row, field):
+        value = row[field]
+        if type(value) is not int or not 0 <= value <= 2**53-1:
+            raise ValueError(field)
+        return value
+
+    mode = {"off": "خاموش", "preview": "پیش‌نمایش", "members": "اعضا"}[data["mode"]]
+    counters, model = data["counters"], data["model"]
+    turns = number(counters, "turns")
+    values = {"نوبت‌های پاسخ": turns, "نیازمند توضیح": number(counters, "clarify"),
+              "ارجاع به سرویس دیگر": number(counters, "handoffs"), "بازخوردها": number(counters, "feedback"),
+              "غذا بدون نتیجه": number(counters, "noData"), "بیش از ۵ ثانیه": number(counters, "overFiveSeconds"),
+              "درخواست مدل امروز": number(model, "calls"), "حداکثر درخواست روزانه": number(model, "maxCalls"),
+              "رزرو امروز · تومان": number(model, "reservedToman"), "خطای مدل": number(counters, "modelFailures"),
+              "رد به دلیل سقف هزینه": number(counters, "blockedCalls")}
+    if turns:
+        values["میانگین زمان · میلی‌ثانیه"] = round(number(counters, "totalMs") / turns)
+    providers = {}
+    for item in data["providers"] or []:
+        label = {"snappfood": "اسنپ‌فود", "tapsifood": "تپسی‌فود"}[item["source"]]
+        total, priced, recent = (number(item, k) for k in ("items", "priced", "recent"))
+        if not recent <= priced <= total:
+            raise ValueError("coverage")
+        providers[label] = {"فروشگاه": number(item, "vendors"), "قلم": total, "دارای قیمت": priced,
+                            "قیمت زیر ۴۸ ساعت": recent, "منوی خالی": number(item, "emptyMenus"),
+                            "تاریخ نامعتبر یا غایب": number(item, "missingDates") + number(item, "futureDates")}
+        if total:
+            providers[label]["درصد اقلام با قیمت تازه"] = round(100 * recent / total, 1)
+    return {"mode": mode, "values": values, "providers": providers}
+
+
+def intelligence():
+    conn = http.client.HTTPConnection("127.0.0.1", 3080, timeout=3)
+    try:
+        conn.request("GET", "/health/intelligence")
+        response = conn.getresponse()
+        if response.status != 200:
+            return None
+        raw = response.read(32769)
+        if len(raw) > 32768:
+            return None
+        return intelligence_summary(json.loads(raw))
+    except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError, RecursionError):
+        return None
+    finally:
+        conn.close()
+
+
 def render(data):
     def fa(n):
         return f"{n:,}".translate(str.maketrans("0123456789,", "۰۱۲۳۴۵۶۷۸۹٬"))
@@ -112,6 +163,20 @@ def render(data):
         end = stamp(data["at"]-(6-i)*DAY)
         rows += f'<tr><td dir="ltr">{end}</td><td>{fa(new)} <meter min="0" max="{peak}" value="{new}"></meter></td><td>{fa(trials)}</td><td>{fa(sessions)}</td></tr>'
     services = "".join(f"<li>{html.escape(unit)} · {html.escape(state)}</li>" for unit,state in data.get("services",{}).items())
+    assistant = ""
+    if "intelligence" in data:
+        summary = data["intelligence"]
+        assistant = "<h2>دستیار بسراه</h2>"
+        if summary is None:
+            assistant += "<p>گزارش هسته در دسترس نیست.</p>"
+        else:
+            assistant += "<p>وضعیت دسترسی · " + html.escape(summary["mode"]) + "</p>"
+            assistant += cards(summary["values"])
+            assistant += "<p>آمار پاسخ‌ها از شروع همین پردازش است. تعداد درخواست و رزرو روزانهٔ مدل در پایگاه ثبت می‌شود و در نیمه‌شب UTC بازنشانی می‌شود. رزرو سقف هزینه، صورت‌حساب واقعی نیست.</p>"
+            if not summary["providers"]:
+                assistant += "<p>نسخهٔ قابل بررسی از فهرست در دسترس نیست.</p>"
+            for label, group in summary["providers"].items():
+                assistant += "<h3>" + html.escape(label) + "</h3>" + cards(group)
     finance = data.get("finance")
     money = "گزارش مالی وارد نشده است."
     if finance:
@@ -127,6 +192,7 @@ table{{width:100%;text-align:right}}td{{border-top:1px solid #e3eaec}}meter{{max
 {cards(data['accounts'])}<h2>روند هفت روز اخیر</h2>
 <p>هر سطر یک بازهٔ ۲۴ ساعته است. نشست‌ها فقط شامل موارد حذف‌نشده‌اند. نشست معتبر نشان‌دهندهٔ استفادهٔ روزانه نیست.</p>
 <table><tr><th>پایان بازه</th><th>حساب جدید</th><th>شروع تریال</th><th>نشست صادرشده</th></tr>{rows}</table>
+{assistant}
 <h2>گزارش مالی واردشده · تومان</h2>{money}
 <h2>تراکنش‌های آزمایشی · تومان</h2>{cards(data['sandbox']) if data['sandbox'] else 'داده در دسترس نیست'}
 <p>مبالغ آزمایشی مربوط به کل سوابق موجودند. درآمد واقعی و هزینه‌های عملیاتی در این پایگاه ثبت نمی‌شوند.</p>
@@ -136,13 +202,14 @@ table{{width:100%;text-align:right}}td{{border-top:1px solid #e3eaec}}meter{{max
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--db")
+    parser.add_argument("--intelligence", action="store_true", help="Include local Core aggregate counters")
     parser.add_argument("--html", type=Path)
     parser.add_argument("--finance", type=Path)
     parser.add_argument("--restart", choices=(SERVICES[0], SERVICES[2]))
     parser.add_argument("--confirm-unit")
     args = parser.parse_args()
     if args.restart:
-        if args.confirm_unit != args.restart or args.html or args.db or args.finance:
+        if args.confirm_unit != args.restart or args.html or args.db or args.finance or args.intelligence:
             parser.error("Use --restart UNIT --confirm-unit UNIT separately from reporting")
         subprocess.run(["/usr/bin/systemctl", "restart", args.restart], check=True, timeout=90)
         subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", args.restart], check=True, timeout=5)
@@ -151,6 +218,8 @@ def main():
     if not args.db or args.confirm_unit:
         parser.error("Provide --db or BESRAH_ACCOUNT_DB for reporting")
     data = snapshot(args.db, int(time.time()))
+    if args.intelligence:
+        data["intelligence"] = intelligence()
     if args.finance:
         data["finance"] = financial_summary(args.finance, data["at"])
     data["services"] = service_states()
