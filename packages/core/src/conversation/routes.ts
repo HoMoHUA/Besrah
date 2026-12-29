@@ -5,7 +5,7 @@ import { validatePreferences } from '../account/store.js';
 import { TARIFF, type AssistantPrefs } from '../account/assistant.js';
 import { createAsk, createBridgeModel, loadAskVocabulary, type AskModel } from '../ask/index.js';
 import { parseRules, normalize } from '../ask/parse.js';
-import { replyFor } from '../ask/intent.js';
+import { normalizeFa } from '../food/search.js';
 import { clientKey, createWindowLimiter } from '../journey-beta/limits.js';
 import type { FoodIndex } from '../food/search.js';
 import { coverage } from '../food/evidence.js';
@@ -27,10 +27,15 @@ function point(x:unknown):x is Point {
   return record(x,['lat','lon']) && typeof x.lat==='number' && typeof x.lon==='number'
     && x.lat>=35.9 && x.lat<=36.7 && x.lon>=59 && x.lon<=60.2;
 }
+function sensitive(text:string) {
+  const clean=normalize(text);
+  return /@|https?:|رمز|آدرس|کد ورود|کد تایید|گذرواژه|توکن|شماره کارت|شماره تلفن|پسورد|password|otp/i.test(text)
+    || /(?:\d[ .-]*){10,}|\d{2}\.\d{3,} +\d{2}\.\d{3,}/.test(clean);
+}
 function basket(x:unknown):x is Line[] {
   return Array.isArray(x) && x.length>0 && x.length<=6 && x.every(l=>record(l,['q','quantity']) &&
-    typeof l.q==='string' && /[\p{L}\p{N}]/u.test(l.q) && l.q.length<=60 &&
-    typeof l.quantity==='number' && Number.isInteger(l.quantity) && l.quantity>=1 && l.quantity<=12);
+    typeof l.q==='string' && /\p{L}/u.test(l.q) && l.q.length<=60 && !sensitive(l.q) &&
+    typeof l.quantity==='number' && Number.isInteger(l.quantity) && l.quantity>=1 && l.quantity<=12) && new Set(x.map(line=>normalizeFa(line.q))).size===x.length;
 }
 function natural(n:unknown) { const v=Number(n); return Number.isSafeInteger(v) && v>0 ? v : 0; }
 
@@ -48,21 +53,18 @@ export function registerAssistant(app:FastifyInstance, accounts:Account, index:(
   const spendLimit = natural(opts.dailyToman ?? process.env.BESRAH_MODEL_DAY_TOMAN);
   const configured = natural(opts.dailyCalls ?? process.env.BESRAH_MODEL_DAY_CALLS);
   const maxCalls = perCall ? Math.min(configured,Math.floor(spendLimit/perCall)) : 0;
-  let day = -1, calls = 0;
-  function resetDay() {
-    const next = Math.floor(now()/86400000);
-    if (day < next) { day = next; calls = 0; }
-  }
+  const day = () => Math.floor(now()/86400000);
   const model = opts.model !== undefined ? opts.model : process.env.BESRAH_ASSISTANT_MODEL==='1' && process.env.BESRAH_ASK_MODEL!=='off'
     ? createBridgeModel({url:process.env.BESRAH_ASK_MODEL_URL,model:process.env.BESRAH_ASK_MODEL_NAME}) : null;
   const guarded:AskModel = async (q,stations,signal) => {
-    resetDay();
-    if (!model || calls>=maxCalls) { counters.blockedCalls++; throw Error('budget'); }
-    calls++; counters.modelCalls++;
+    if (!model || !accounts.get()?.assistant.reserveModel(day(),maxCalls,perCall,spendLimit)) {
+      counters.blockedCalls++; throw Error('budget');
+    }
+    counters.modelCalls++;
     try { return await model(q,stations,signal); }
     catch (error) { counters.modelFailures++; throw error; }
   };
-  const canAskModel = !!model && maxCalls>0;
+  const canAskModel = mode!=='off' && !!model && maxCalls>0;
   let vocab:ReturnType<typeof loadAskVocabulary>|undefined;
   let ask:ReturnType<typeof createAsk>|undefined;
   const perUser = createWindowLimiter(20,60000,now);
@@ -88,20 +90,21 @@ export function registerAssistant(app:FastifyInstance, accounts:Account, index:(
     reply.header('Cache-Control','no-store');
     if (!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') ||
         req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.headers.forwarded) return reply.code(404).send();
-    resetDay(); expire();
+    expire();
+    const usage = canAskModel ? accounts.get()?.assistant.modelBudget(day()) : undefined;
     const data = mode!=='off' ? index() : null;
     if (data && (!report || report.index!==data || now()-report.at>=60000))
       report = {at:now(),index:data,coverage:coverage(data,now())};
     return {mode,asOf:now(),counters,rooms:rooms.size,snapshotVersion:data?.version??null,
       providers:data ? report?.coverage : null, measuredAt:data ? report?.at : null,
-      model:{enabled:canAskModel,dayUTC:day,calls,maxCalls,reservedToman:calls*perCall,actualToman:null}};
+      model:{enabled:!!usage,dayUTC:usage?.dayUTC??day(),calls:usage?.calls??0,maxCalls,reservedToman:usage?.reservedToman??0,actualToman:null}};
   });
   app.get(root+'assistant/status',async(req,reply)=>{
     reply.header('Cache-Control','no-store');
     if (mode==='off') return {mode};
     const a=access(req);
     return {mode,allowed:a.allowed,authenticated:!!a.auth,member:a.member,trial:a.trial,
-      tariffToman:TARIFF,checkoutEnabled:false,modelAvailable:canAskModel};
+      tariffToman:TARIFF,checkoutEnabled:false,modelAvailable:canAskModel && !!accounts.get()};
   });
   app.get(root+'memory',async(req,reply)=>{
     if (!accounts.guard(req,reply,false)) return reply;
@@ -159,7 +162,7 @@ export function registerAssistant(app:FastifyInstance, accounts:Account, index:(
       if (feedback && (!old || typeof b.candidateId!=='string' || !old.offered.includes(b.candidateId) ||
           !['dismiss','like'].includes(String(b.feedback)) || typeof b.feedback!=='string')) return bad();
       const message=feedback ? '' : b.message ?? '';
-      if (typeof message!=='string' || message.length>200 || (!feedback && !message.trim() && !b.lines)) return bad();
+      if (typeof message!=='string' || message.length>200 || sensitive(message) || (!feedback && !message.trim() && !b.lines)) return bad();
       if (old && b.vendorId!==undefined && b.vendorId!==old.vendorId) return bad();
       const room:Session=old ?? {owner,revision:0,expires:start+1800000,state:emptyState(),hidden:[],offered:[],vendorId:b.vendorId as string|undefined,busy:false};
       room.busy=true;
@@ -183,7 +186,7 @@ export function registerAssistant(app:FastifyInstance, accounts:Account, index:(
         const follow = !!old && isFollowUp(message);
         let parsed = {intent:rule.intent,params:rule.params};
         let source:string='rules';
-        if (!rule.confident && !follow && !feedback && !b.lines && !room.vendorId && b.allowModel===true && canAskModel
+        if (!rule.confident && !normalize(message).startsWith('جستجو ') && !follow && !feedback && !b.lines && !room.vendorId && b.allowModel===true && canAskModel
             && !/[0-9۰-۹٠-٩]{6}|@|https?:|رمز|آدرس|کد ورود/i.test(message) && costPerClient.allow(clientKey(req))) {
           ask??=createAsk({...vocab,model:guarded,timeoutMs:4000,maxInFlight:2,now,cacheResults:false});
           const answer=await ask(message);
@@ -203,13 +206,19 @@ export function registerAssistant(app:FastifyInstance, accounts:Account, index:(
           const params={...parsed.params};
           if (parsed.intent==='shop' && !params.budget && prefs.shopBudgetToman) params.budget=prefs.shopBudgetToman;
           const route = {intent:parsed.intent,params};
-          return finish({status:handoff?'handoff':'clarify',source,reply:handoff ? replyFor(route) : 'نام یک غذا، کالا یا مسیر را بگویید.',
+          room.offered=[];
+          const destination={shop:'مقایسهٔ کالا',trip:'مسیر‌یابی',metro_board:'تابلوی مترو',bus_eta:'راهنمای اتوبوس',unknown:''}[parsed.intent];
+          return finish({status:handoff?'handoff':'clarify',source,reply:handoff ? 'برای ادامه، '+destination+' را باز کنید.' : 'نام یک غذا، کالا یا مسیر را بگویید.',
             route:handoff ? route : null});
         }
         const params = parsed.intent==='food' ? parsed.params : {};
         if (/غذای ایرانی/.test(t)) params.vertical='restaurant';
         const explicit = b.lines as Line[]|undefined;
-        const lines=explicit ?? (room.vendorId && !old && !params.q && !params.vertical && !isFollowUp(message) ? [{q:t.slice(0,60),quantity:1}] : undefined);
+        // Scope unrecognised dish names to this exact branch, including subsequent menu questions.
+        const literal = !feedback && !explicit && (room.vendorId || path.startsWith('food/')) && !params.q && !params.vertical
+          && !t.startsWith('جستجو ') && !isFollowUp(message);
+        if (literal && (t.length>60 || !/\p{L}/u.test(t))) return bad();
+        const lines=explicit ?? (literal ? [{q:t,quantity:1}] : undefined);
         const {state,ask:question}=advance(room.state,message,params,lines);
         room.state=state;
         room.offered=[];
@@ -219,6 +228,8 @@ export function registerAssistant(app:FastifyInstance, accounts:Account, index:(
         };
         if (question) return clarify(question,state.pending?'confirm_amount':'budget');
         if (state.restriction) return clarify('ترکیبات کامل در منو ثبت نشده. برای محدودیت غذایی، مستقیماً از فروشگاه بپرسید.','ingredients_unknown');
+        if (state.people>1 && state.lines.length===1 && !state.explicitQuantity)
+          return clarify('چند عدد از این غذا را حساب کنم؟','quantity');
         if (state.order==='distance' && !b.location) return clarify('برای مقایسهٔ فاصله، موقعیت تقریبی را فقط برای این درخواست بفرستید یا «ارزان‌تر» را انتخاب کنید.','location');
         const idx=index();
         if (!idx) {counters.noData++; return finish({...context,status:'unavailable',reply:'فهرست غذا در دسترس نیست. کمی بعد دوباره امتحان کنید.'});}

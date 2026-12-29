@@ -112,6 +112,7 @@ export function createAssistant({api,store,actions,vendorId}) {
     }
     if(data.reason==='confirm_amount') nodes.push(btn('بله، همین مبلغ',()=>submit('بله'),true));
     if(data.reason==='budget' && s?.people>1) nodes.push(row(btn('برای همه',()=>submit('برای همه')),btn('برای هر نفر',()=>submit('برای هر نفر'))));
+    if(data.reason==='quantity') nodes.push(row(btn('نفری یکی',()=>submit('نفری یکی')),btn('یک عدد برای همه',()=>submit('یک عدد برای همه'))));
     if(data.reason==='location') nodes.push(btn('استفادهٔ یک‌باره از موقعیت تقریبی',locate));
     if(data.options.length) {
       nodes.push(...data.options.map(offer),row(btn('ارزان‌تر',()=>submit('ارزان‌تر')),btn('نزدیک‌تر',locate)));
@@ -145,7 +146,7 @@ export function createAssistant({api,store,actions,vendorId}) {
     } catch(e) {
       if(mine!==seq) return;
       if([404,409].includes(e.status)) {reset(true);feed.replaceChildren(note('گفت‌وگو منقضی یا تغییر کرده است. دوباره بپرسید.'));return;}
-      feed.replaceChildren(note(e.status===429?'کمی بعد دوباره بپرسید.':e.status===403?'دسترسی دستیار را در حساب بررسی کنید.':'پاسخ دریافت نشد. جست‌وجوی معمولی همچنان در دسترس است.'));
+      feed.replaceChildren(note(e.status===400?'پرسش کوتاهی بدون شماره، آدرس و اطلاعات خصوصی بنویسید.':e.status===429?'کمی بعد دوباره بپرسید.':e.status===403?'دسترسی دستیار را در حساب بررسی کنید.':'پاسخ دریافت نشد. جست‌وجوی معمولی همچنان در دسترس است.'));
     } finally { if(mine===seq) wait(false); }
   }
   function planner(tick=false) {

@@ -42,3 +42,22 @@ it('bounds freshness on the server and separates verticals, variations and unkno
   expect(coverage(index,t)[0]).toMatchObject({recent:1,items:2,knownPriceRatio:0.5,lastSuccessfulRefresh:null});
   expect(coverage(index,t)[1]).toMatchObject({status:'unavailable',freshPriceRatio:null});
 });
+
+it('reserves the actual configured ceiling across workers, price changes, restarts and clock rollback',async()=>{
+  const {mkdtempSync,rmSync} = await import('node:fs');
+  const {tmpdir} = await import('node:os');
+  const {join} = await import('node:path');
+  const dir=mkdtempSync(join(tmpdir(),'besrah-budget-')), file=join(dir,'test.db');
+  let s=openAccountStore(file);
+  try {
+    expect(s.assistant.reserveModel(3,3,7,10)).toBe(true);
+    s.close();
+    s=openAccountStore(file);
+    expect(s.assistant.reserveModel(3,3,4,10)).toBe(false);
+    expect(s.assistant.reserveModel(3,3,3,10)).toBe(true);
+    expect(s.assistant.modelBudget(3)).toEqual({dayUTC:3,calls:2,reservedToman:10});
+    expect(s.assistant.reserveModel(2,3,1,100)).toBe(false);
+    expect(s.assistant.reserveModel(4,1,10,10)).toBe(true);
+    expect(s.assistant.reserveModel(4,1,1,100)).toBe(false);
+  } finally { s.close();rmSync(dir,{recursive:true,force:true}); }
+});

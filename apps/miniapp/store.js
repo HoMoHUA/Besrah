@@ -290,7 +290,7 @@ export function createStore(storage, { maxRecents = 6, maxFavourites = 24, vault
       for (const name of ['snapp', 'snappPay', 'tapsi']) vault?.save(name, null);
       if (!storage) return false;
       let complete = true;
-      for (const key of [...Object.values(KEYS), 'besrah:services:v1']) {
+      for (const key of [...Object.values(KEYS), 'besrah:services:v1', 'besrah:assistant-prompts:v2']) {
         try {
           storage.removeItem(key);
           if (storage.getItem(key) !== null) complete = false;

@@ -95,3 +95,33 @@ it('degrades without a catalog, still routes to other engines, and limits option
   expect(JSON.stringify(health)).not.toContain('سلام');
   expect((await app.inject({url:'/health/intelligence',headers:{'x-forwarded-for':'10.0.0.1'}})).statusCode).toBe(404);
 });
+
+it('separates headcount, portions and per-person limits across a Persian dialogue', async()=>{
+  const {send,cookie}=setup();
+  const key=cookie();
+  const first=(await send({message:'پیتزا برای دو نفر تا ۱۲۰ هزار تومان'},key)).json();
+  expect(first.reason).toBe('budget');
+  const next=async(message:string,expectedRevision:number)=>(await send({message,conversationId:first.conversationId,expectedRevision},key,'assistant/refine')).json();
+  expect((await next('برای هر نفر',1)).reason).toBe('quantity');
+  const each=await next('نفری یکی',2);
+  expect(each.budget.ceiling).toBe(240000);
+  expect(each.options[0].items[0].quantity).toBe(2);
+  const shared=await next('یک عدد برای همه',3);
+  expect(shared.budget.ceiling).toBe(240000);
+  expect(shared.options[0].items[0].quantity).toBe(1);
+});
+
+it('never silently broadens specific requests and rejects duplicate lines and private identifiers',async()=>{
+  const {send}=setup();
+  expect((await send({message:'پیتزا پپرونی'})).json().options).toEqual([]);
+  expect((await send({message:'پیتزا ۰۹۱۲ ۰۰۰ ۰۰۰۰'})).statusCode).toBe(400);
+  const lines=[{q:'كباب',quantity:1},{q:'کباب',quantity:2}];
+  expect((await send({lines},'','food/basket/estimate')).statusCode).toBe(400);
+  const first=await send({message:'پیتزا',vendorId:'s:a'});
+  const guest=String(first.headers['set-cookie']).split(';')[0];
+  const turn={message:'نوشابه',conversationId:first.json().conversationId,expectedRevision:1};
+  const drink=(await send(turn,guest)).json();
+  expect(drink.options[0].subtotalToman).toBe(30000);
+  expect((await send({conversationId:turn.conversationId},guest,'assistant/forget')).json().forgotten).toBe(true);
+  expect((await send({...turn,expectedRevision:2},guest)).statusCode).toBe(404);
+});

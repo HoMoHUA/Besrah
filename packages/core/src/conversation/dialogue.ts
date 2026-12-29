@@ -17,6 +17,8 @@ export interface FoodState {
   restriction?: boolean;
   provider?: 's' | 't';
   strictLess?: boolean;
+  disregardProfileBudget?: boolean;
+  explicitQuantity?: boolean;
 }
 export function emptyState(): FoodState {
   return { lines: [], people: 1, scope: 'unresolved', order: 'balanced', omit: [] };
@@ -30,7 +32,7 @@ const prices = /(?:زیر|تا |کمتر از|حداکثر|نفری|بودجه|z
 const unit = /(?:^| )(?:هزار|میلیون|تومن|تومان|toman|hezar|k)(?: |$)/;
 export function isFollowUp(text: string) {
   const t = normalize(text);
-  return persons.test(t) || prices.test(t) || /جفت|هردو|هر دو|برای همه|نزدیک|ارزون|ارزان|بدون|نداشته|نمی خوام|جمعا|همون|^بله$|^نه$|قبلی|حذف سقف|تپسی فود|اسنپ فود/.test(t);
+  return persons.test(t) || prices.test(t) || /نفری یکی|هر نفر یکی|یک عدد برای همه|برای هر نفر|همه پلتفرم|جفت|هردو|هر دو|برای همه|نزدیک|ارزون|ارزان|بدون|نداشته|نمی خوام|جمعا|همون|^بله$|^نه$|قبلی|حذف سقف|تپسی فود|اسنپ فود/.test(t);
 }
 
 export function advance(prior: FoodState, message: string, params: AskParams, lines?: Line[]) {
@@ -43,8 +45,8 @@ export function advance(prior: FoodState, message: string, params: AskParams, li
     if (people < 1 || people > 12) return {state: prior, ask: 'تعداد نفرات را از ۱ تا ۱۲ وارد کنید.'};
     state.people = people;
   }
-  if (/نفری|هر نفر|برای هر نفر/.test(t)) state.scope = 'per_person';
-  else if (/جفت|هر دو|هردو|جمعا|مجموع|برای همه|کل سبد|روی هم/.test(t)) state.scope = 'basket';
+  if (!/(?:نفری|هر نفر) یکی/.test(t) && /نفری|هر نفر|برای هر نفر/.test(t)) state.scope = 'per_person';
+  else if (!t.includes('یک عدد برای همه') && /جفت|هر دو|هردو|جمعا|مجموع|برای همه|کل سبد|روی هم/.test(t)) state.scope = 'basket';
   if (/نزدیک|nazdik/.test(t) || params.near) state.order = 'distance';
   if (/ارزون|ارزان|اقتصادی/.test(t)) state.order = 'price';
   if (/تپسی ?فود/.test(t)) state.provider = 't';
@@ -58,6 +60,7 @@ export function advance(prior: FoodState, message: string, params: AskParams, li
   if (/حساسیت|الرژی|آلرژی|بدون |نداشته|ممنوع|گلوتن|وگان|گیاه ?خوار/.test(t)) state.restriction = true;
   if (lines) {
     state.lines = lines;
+    state.explicitQuantity = true;
     state.vertical = 'all';
   } else if (!exclusion && (params.q || params.vertical || /^جستجو /.test(t))) {
     const dishes = t.split(/ +و +/).map(x => x.trim());
@@ -65,23 +68,36 @@ export function advance(prior: FoodState, message: string, params: AskParams, li
     for (const part of dishes) {
       const match = part.match(quantity) ?? (dishes.length > 1 ? part.match(new RegExp('^' + number + ' +')) : null);
       if (!match && dishes.length === 1) continue;
+      if (!match && /^(?:برای |نفری |تا |ارزان|نزدیک|بودجه|زیر )/.test(part)) continue;
       if (/(?:هزار|میلیون|تومان|تومن) *$/.test(part) && !part.includes(' زیر ') && !part.includes(' تا ')) continue;
       const title = normalizeFa(part.slice(match?.[0].length ?? 0).split(/ (?:با بودجه|زیر|تا |برای |می خوام|میخوام|حداکثر)/)[0]);
       if (title && !/^(?:نفر|هزار|میلیون|برای|زیر|تا)( |$)/.test(title)) parsed.push({q:title,quantity:match ? count(match[1]) : 1});
     }
     const ingredient = t.match(/(?:خمیر|پنیر|سس|نان|پودر) پیتزا/)?.[0];
-    const term = ingredient ?? (t.startsWith('جستجو ') ? t.slice(6).trim().split(/ (?:زیر|تا |برای )/)[0] : params.q);
+    const direct = t.startsWith('جستجو ') ? t.slice(6).trim().split(/ (?:زیر|تا |برای )/)[0] : undefined;
+    // Keep an explicit menu qualifier. A generic pizza should not satisfy «پیتزا پپرونی».
+    const suffix = params.q && t.startsWith(params.q+' ') ? t.slice(params.q.length+1)
+      .split(/(?:^| )(?:زیر|تا|برای|نفری|با بودجه|می خوام|میخوام|حداکثر|نزدیک|اسنپ|تپسی|ارزون|ارزان|پیدا|خوب|با کیفیت|کمتر از|از|\d+)(?: |$)/)[0].trim() : '';
+    const term = ingredient ?? direct ?? (suffix ? params.q+' '+suffix : params.q);
+    if (term && term.length>60) return {state:prior, ask:'نام کوتاه‌تری برای غذا بنویسید.'};
     if (parsed.length > 6 || parsed.some(l => l.quantity < 1 || l.quantity > 12 || l.q.length > 60)) {
       return {state:prior, ask:'حداکثر شش قلم و ۱۲ عدد از هر قلم قابل بررسی است.'};
     }
     if (parsed.length || term) {
+      if (new Set(parsed.map(l=>l.q)).size!==parsed.length) return {state:prior,ask:'تعداد هر قلم را یکجا بنویسید.'};
+      state.explicitQuantity=parsed.length>0;
       state.lines = parsed.length ? parsed : [{q:term!, quantity:1}];
       state.vertical = 'all';
     } else if (!state.lines.length || params.vertical !== 'meals') {
       state.lines = []; state.vertical = params.vertical;
     }
   }
+  if (state.lines.length===1 && /(?:نفری|هر نفر) یکی|یک عدد برای همه/.test(t)) {
+    state.lines[0].quantity=t.includes('یک عدد برای همه') ? 1 : state.people;
+    state.explicitQuantity=true;
+  }
   if (/حذف سقف/.test(t)) {
+    state.disregardProfileBudget=true;
     delete state.budget; delete state.pending;
   } else if (state.pending && /^(بله|اره|آره|درسته|تایید)$/.test(t)) {
     state.budget = state.pending; delete state.pending;
@@ -105,7 +121,7 @@ export function advance(prior: FoodState, message: string, params: AskParams, li
 
 // Never copy a preference into session state. Revocation affects the next decision.
 export function budgetOf(state: FoodState, prefs: AssistantPrefs) {
-  const amount = state.budget ?? prefs.foodBudgetToman;
+  const amount = state.budget ?? (state.disregardProfileBudget ? undefined : prefs.foodBudgetToman);
   if (!amount) return null;
   const per = !!state.budget && state.scope === 'per_person';
   const multiplier = per ? state.people : 1;

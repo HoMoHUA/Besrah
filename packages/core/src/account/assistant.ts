@@ -9,6 +9,9 @@ export interface Memory { revision: number; enabled: boolean; updatedAt: number 
 type Grant = { starts: number; ends: number; term: Term; revoked: number | null };
 export function assistantAccount(db: DatabaseSync, tx: <T>(fn: () => T) => T) {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS assistant_model_budget (
+      slot INTEGER PRIMARY KEY CHECK(slot=1), utc_day INTEGER NOT NULL,
+      calls INTEGER NOT NULL CHECK(calls>=0), reserved INTEGER NOT NULL CHECK(reserved>=0));
     CREATE TABLE IF NOT EXISTS assistant_memory (
       owner TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE,
       revision INTEGER NOT NULL, enabled INTEGER NOT NULL, updated INTEGER NOT NULL, prefs TEXT NOT NULL);
@@ -51,7 +54,25 @@ export function assistantAccount(db: DatabaseSync, tx: <T>(fn: () => T) => T) {
       return { starts, ends, replay: false };
     });
   }
-  return { read, save, grant, periods,
+  // The aggregate survives restarts and is shared by processes using this database.
+  // Reserve before I/O, including attempts that fail. Do not reopen an earlier UTC day after clock rollback.
+  function modelBudget(day: number) {
+    const row = db.prepare('SELECT utc_day,calls,reserved FROM assistant_model_budget WHERE slot=1').get();
+    return row && Number(row.utc_day) >= day
+      ? {dayUTC:Number(row.utc_day),calls:Number(row.calls),reservedToman:Number(row.reserved)}
+      : {dayUTC:day,calls:0,reservedToman:0};
+  }
+  function reserveModel(day: number, maxCalls: number, cost: number, limit: number) {
+    if (![day,maxCalls,cost,limit].every(Number.isSafeInteger) || day<0 || cost<=0) return false;
+    return tx(() => {
+      const current = modelBudget(day);
+      if (current.dayUTC!==day || current.calls>=maxCalls || current.reservedToman>limit-cost) return false;
+      db.prepare('INSERT OR REPLACE INTO assistant_model_budget VALUES (1,?,?,?)')
+        .run(day,current.calls+1,current.reservedToman+cost);
+      return true;
+    });
+  }
+  return { read, save, grant, periods, modelBudget, reserveModel,
     active: (id: string, now: number) => !!db.prepare('SELECT 1 FROM membership_period WHERE owner=? AND starts<=? AND ends>? AND revoked IS NULL').get(id,now,now),
     revoke: (id: string, reference: string, now: number) => db.prepare('UPDATE membership_period SET revoked=? WHERE owner=? AND reference=? AND revoked IS NULL').run(now,id,reference).changes,
   };

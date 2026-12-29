@@ -172,7 +172,7 @@ def render(data):
         else:
             assistant += "<p>وضعیت دسترسی · " + html.escape(summary["mode"]) + "</p>"
             assistant += cards(summary["values"])
-            assistant += "<p>شمارنده‌ها از شروع همین پردازش هستند. سقف مدل در نیمه‌شب UTC بازنشانی می‌شود. رزرو سقف هزینه، صورت‌حساب واقعی نیست.</p>"
+            assistant += "<p>آمار پاسخ‌ها از شروع همین پردازش است. تعداد درخواست و رزرو روزانهٔ مدل در پایگاه ثبت می‌شود و در نیمه‌شب UTC بازنشانی می‌شود. رزرو سقف هزینه، صورت‌حساب واقعی نیست.</p>"
             if not summary["providers"]:
                 assistant += "<p>نسخهٔ قابل بررسی از فهرست در دسترس نیست.</p>"
             for label, group in summary["providers"].items():

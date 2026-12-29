@@ -36,3 +36,13 @@ it('checks 1,440 generated Persian digit, serving and budget combinations indepe
   }
   expect(checked).toBe(1440);
 });
+
+it('lets the person remove the default ceiling without overwriting their saved preference',()=>{
+  const profile={foodBudgetToman:90000};
+  const first=turn('پیتزا');
+  expect(budgetOf(first.state,profile)?.ceiling).toBe(90000);
+  const second=turn('حذف سقف',first.state);
+  expect(budgetOf(second.state,profile)).toBeNull();
+  expect(budgetOf(turn('تا ۱۲۰ هزار تومان',second.state).state,profile)?.ceiling).toBe(120000);
+  expect(profile.foodBudgetToman).toBe(90000);
+});
