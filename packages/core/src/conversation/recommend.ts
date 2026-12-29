@@ -1,4 +1,5 @@
 import { evaluateDecision, type Candidate } from '../intelligence/index.js';
+import { isPizzaDish, pizzaProduct } from '../food/pizza.js';
 import { distanceM, normalizeFa, type FoodIndex } from '../food/search.js';
 import { fresh, listingKey, MENU_TTL } from '../food/evidence.js';
 import { isMealVertical, verticalMatches } from '../food/verticals.js';
@@ -17,7 +18,6 @@ interface Offer {
   rank:number; key:string; comparable:boolean;
 }
 
-const alternative = /(^| )(خمیر پیتزا|پنیر پیتزا|سس پیتزا|پودر پیتزا|نان پیتزا|پیتزایی)( |$)/;
 const money = (x: number | null): x is number => x !== null && Number.isSafeInteger(x) && x > 0 && x <= 1e9;
 const provider = {s:'snappfood',t:'tapsifood'};
 
@@ -31,6 +31,7 @@ export function recommend(index: FoodIndex, state: FoodState, now: number, prefs
   const omit = state.omit.map(normalizeFa);
   const lines = state.lines.length ? state.lines : [{q:'',quantity:1}];
   const wanted = lines.map(l=>normalizeFa(l.q));
+  const includeSides = wanted.map(q => !!pizzaProduct(q) || /نوشابه|دوغ|سس|سیب زمینی|ترشی|ماست|زیتون|نان|اضافه/.test(q));
   const candidates:Offer[] = [];
   const selected = opts.vendorId ? index.byId.get(opts.vendorId) : undefined;
   const pool = opts.vendorId ? (selected ? [selected] : []) : index.vendors;
@@ -52,8 +53,8 @@ export function recommend(index: FoodIndex, state: FoodState, now: number, prefs
         const name = v.iName[k];
         if (used.has(k) || !name || omit.some(x=>name.includes(x))) continue;
         if (term && !name.includes(term) && !name.replaceAll(' ','').includes(condensed)) continue;
-        if (term === 'پیتزا' && alternative.test(name)) continue;
-        if (isMealVertical(vertical) && v.iSide[k] && !/نوشابه|دوغ|سس|سیب زمینی|ترشی|ماست|زیتون|نان|اضافه/.test(term)) continue;
+        if (term === 'پیتزا' && !isPizzaDish(name)) continue;
+        if (isMealVertical(vertical) && v.iSide[k] && !includeSides[j]) continue;
         const [, ,base,sale] = r.i[k];
         if (!money(base) || (sale != null && (!money(sale) || sale > base))) continue;
         const value = sale ?? base;

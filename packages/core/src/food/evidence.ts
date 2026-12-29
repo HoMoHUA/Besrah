@@ -1,10 +1,7 @@
-import { normalizeFa, type FoodIndex, type FoodItemDto, type FoodItemHit } from './search.js';
+import { fresh, MENU_TTL, normalizeFa, type FoodIndex, type FoodItemDto, type FoodItemHit } from './search.js';
 import { createHash } from 'node:crypto';
 
-export const MENU_TTL = 48 * 3600000;
-export function fresh(at: number, now: number) {
-  return Number.isFinite(at) && at > 0 && at <= now && now - at < MENU_TTL;
-}
+export { fresh, MENU_TTL };
 
 export function listingKey(vertical: string, item: Pick<FoodItemDto, 'name' | 'variation'>) {
   const name = normalizeFa(item.name), variation = normalizeFa(item.variation ?? '');

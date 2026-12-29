@@ -241,3 +241,39 @@ it('includes items beyond the first 400 in vendor menu search', () => {
   }))));
   expect(foodVendorDetail(index, 's:aaa')!.menu[0]!.items).toHaveLength(405);
 });
+
+describe('plain pizza uses dish evidence in both views', () => {
+  const dishes = ['پیتزا اسلایس رم', 'پیتزا رولی سوخاری', 'پیتزای مخصوص', 'مینی پیتزا', 'پیتزا چهار پنیر', 'پیتزا با خمیر نازک'];
+  const products = ['پنیرپیتزااضافه', 'پنیرپیتزا', 'پنير‌پيتزا', 'آرد پیتزا و پیراشکی مخصوص', 'آردپیتزا',
+    'ادویه پاستا و پیتزا .لازانیا75گرم', 'ادويه‌پيتزا', 'سمبوسه پیتزا', 'اشترودل با طعم پیتزا',
+    'نودالیت قارچ وپنیر پیتزا', 'پیراشکی سیب زمینی و سبزیجات', 'خمیرپیتزا', 'پودر پیتزا', 'سس‌پیتزا'];
+  // Each negative control has its own shop, so a good item cannot accidentally hide a category-only hit.
+  const all = [...products,...dishes];
+  const index = parseFoodIndex(gzipSync(JSON.stringify({v:1,capturedFrom:CAP,capturedTo:CAP,
+    vendors:all.map((title,i)=> vendor((i%2?'s:':'t:')+i,'پیتزا نمونه',{
+      t:i%3?'فست فود':'سوپرمارکت', i:[[title,'',10000+i,null,'پیتزا']]}))})));
+  it('excludes blends, joined extras, pizza flavour and matches through shop/category alone before pagination',()=>{
+    for(const q of ['پیتزا','پيتزا','پیتزا؟']) {
+      const result=searchFoodItems(index,{q,limit:30},NOW);
+      expect(result.items.map(r=>r.item.name)).toEqual(dishes);
+      expect(searchFood(index,{q,sort:'price'},NOW).vendors.map(v=>v.matched[0].name)).toEqual(dishes);
+      expect(searchFoodItems(index,{q,limit:1,offset:1},NOW).items[0].item.name).toBe(dishes[1]);
+      expect(searchFoodItems(index,{q,maxPrice:10000+products.length-1},NOW).total).toBe(0);
+    }
+  });
+  it('keeps products in the full menu and finds them on explicit requests',()=>{
+    for (const q of ['پنیر پیتزا','پنیرپیتزا','پنیر‌پیتزا'])
+      expect(searchFoodItems(index,{q},NOW).items.map(x=>x.item.name)).toEqual(products.slice(0,3));
+    expect(searchFoodItems(index,{q:'آرد پیتزا'},NOW).total).toBe(2);
+    expect(foodVendorDetail(index,'t:0')!.menu[0].items[0].name).toBe(products[0]);
+  });
+  it('expires exactly at 48 hours and treats an invalid or future timestamp as unknown',()=>{
+    const expiry = (CAP+48*3600)*1000;
+    for (const search of [searchFood, searchFoodItems]) {
+      expect(search(index,{},expiry-1).snapshot).toMatchObject({stale:false,ageHours:47});
+      expect(search(index,{},expiry).snapshot).toMatchObject({stale:true,ageHours:48});
+      expect(search(index,{},CAP*1000-1).snapshot).toMatchObject({stale:true,ageHours:null});
+      expect(search({...index,capturedTo:NaN},{},NOW).snapshot).toMatchObject({stale:true,capturedTo:null,ageHours:null});
+    }
+  });
+});

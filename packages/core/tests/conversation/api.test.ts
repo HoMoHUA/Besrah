@@ -15,12 +15,12 @@ const index = parseFoodIndex(gzipSync(JSON.stringify({v:1,vendors:[
 const closers:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of closers.splice(0)) await close();});
 
-function setup(opts:AssistantOptions={},missing=false) {
+function setup(opts:AssistantOptions={},missing=false,catalog=index) {
   let sec=start;
   const app=Fastify(), store=openAccountStore(':memory:');
   const now=()=>sec*1000;
   const account=registerAccount(app,{now,store,secureCookie:false,trialsEnabled:true});
-  registerAssistant(app,account,()=>missing?null:index,now,{mode:'preview',model:null,...opts});
+  registerAssistant(app,account,()=>missing?null:catalog,now,{mode:'preview',model:null,...opts});
   closers.push(async()=>{await app.close();});
   const id=store.loginTelegram('user',sec).accountId;
   const cookie=()=> 'bsr_session='+store.createSession(id,sec).token;
@@ -149,4 +149,25 @@ it('denies access when off, even if an account has an active period, and still a
   expect((await send({message:'پیتزا'},key)).statusCode).toBe(403);
   expect((await send({consent:'revoke',expectedRevision:1},key,'memory')).json().values).toEqual({});
   expect((await send({consent:'grant',values:{foodBudgetToman:90000},expectedRevision:2},key,'memory')).statusCode).toBe(403);
+});
+
+it('uses the same dish guard for suggestions, scoped menus and baskets, while allowing explicit ingredients',async()=>{
+  const base=make('s:one',150000);
+  const catalog=parseFoodIndex(gzipSync(JSON.stringify({v:1,capturedFrom:start,capturedTo:start,vendors:[
+    {...base,i:[['پنیرپیتزااضافه','',20000,null,'افزودنی'],['آرد پیتزا','',39000,null,'پیتزا'],
+      ['سمبوسه پیتزا','',60000,null,'پیتزا'],['ادویه پیتزا','',30000,null,'پیتزا'],...base.i]}
+  ]})));
+  const {send}=setup({},false,catalog);
+  for (const vendorId of [undefined,base.id]) {
+    const r=(await send({message:'پیتزا',vendorId})).json();
+    expect(r.options[0].subtotalToman).toBe(150000);
+    for(const [message,price] of [['آرد پیتزا',39000],['پنیرپیتزا',20000],['ادویه پیتزا',30000],['سمبوسه پیتزا',60000]]) {
+      const explicit=(await send({message,vendorId})).json();
+      expect(explicit.options[0].subtotalToman).toBe(price);
+    }
+  }
+  const lines=[{q:'پیتزا',quantity:2},{q:'نوشابه',quantity:1}];
+  const basket=(await send({lines},'','food/basket/estimate')).json();
+  expect(basket.options[0].subtotalToman).toBe(330000);
+  expect((await send({lines,message:'تا ۳۰۰ هزار تومان'},'','food/basket/estimate')).json().options).toEqual([]);
 });

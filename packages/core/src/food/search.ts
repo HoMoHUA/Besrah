@@ -1,3 +1,4 @@
+import { isPizzaDish, pizzaProduct } from './pizza.js';
 // Food search over the committed vendor/menu snapshot (data/food/food-index-v1.json.gz).
 // Everything here is read-only and pure: no network, no provider call, no price invented. Unknown stays unknown.
 import { createHash } from 'node:crypto';
@@ -98,8 +99,15 @@ export interface FoodSearchResult {
   notes: string[];
 }
 
-const iso = (s: number | null) => (s === null ? null : new Date(s * 1000).toISOString());
-const STALE_HOURS = 48;
+const iso = (s: number | null) => {
+  if (!Number.isFinite(s) || s === null || s <= 0) return null;
+  const date = new Date(s * 1000);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+};
+export const MENU_TTL = 48 * 3600000;
+export function fresh(at: number, now: number) {
+  return Number.isFinite(at) && at > 0 && at <= now && now - at < MENU_TTL;
+}
 const faDigits = (n: number): string => String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]!);
 /** Snapshot age for people: hours up to three days, then whole days. An unknown capture time is said to be unknown. */
 export function ageNote(ageHours: number | null): string {
@@ -125,10 +133,12 @@ function vendorDto(v: RawVendor, matched: RawItem[], total: number, near: FoodQu
 type Hit = { v: IndexedVendor; items: RawItem[]; score: number; dist: number | null; cheapest: number | null; full: boolean };
 /** Every vendor that matches the query, with the items that match in it (shared by the vendor and the item views). */
 function collectHits(index: FoodIndex, query: FoodQuery) {
-  const tokens = normalizeFa(query.q ?? '').split(' ').filter(Boolean).slice(0, 6);
+  const phrase = normalizeFa(query.q ?? '');
+  const product = pizzaProduct(phrase);
+  const tokens = (product && product.replace(' ', '') === phrase ? product : phrase).split(' ').filter(Boolean).slice(0, 6);
   // Plain pizza searches compare prepared dishes. Keep specific searches for ingredients intact.
   const pizza = tokens.length === 1 && tokens[0] === 'پیتزا';
-  const askedForSide = tokens.some(t => SIDE_WORDS.test(t) || SIDE_START.test(t) || SIDE_ANY.test(t)) || SIDE_ANY.test(tokens.join(' '));
+  const askedForSide = !!product || tokens.some(t => SIDE_WORDS.test(t) || SIDE_START.test(t) || SIDE_ANY.test(t)) || SIDE_ANY.test(tokens.join(' '));
   const near = query.near ?? null;
   const radius = near && query.radiusM ? query.radiusM : null;
   const priced = query.maxPrice != null || query.minPrice != null;
@@ -150,7 +160,8 @@ function collectHits(index: FoodIndex, query: FoodQuery) {
       let inItem = 0, ok = true;
       for (const t of tokens) { if (text.includes(t)) inItem++; else if (!vendorHits.includes(t)) { ok = false; break; } }
       if (!ok) continue;
-      if (pizza && /(^| )(خمیر پیتزا|پنیر پیتزا|سس پیتزا|پودر پیتزا|نان پیتزا|پیتزایی|پیتزایى)( |$)/.test(v.iName[k]!)) continue;
+      // A vendor name or a menu section alone is insufficient evidence of the dish.
+      if (pizza && !isPizzaDish(v.iName[k])) continue;
       const it = v.raw.i[k], p = finalPrice(it);
       if (priced) {
         // only count what the user asked for by name: an item that matched through the vendor name alone is not "unknown price of the dish"
@@ -176,8 +187,10 @@ function collectHits(index: FoodIndex, query: FoodQuery) {
 }
 
 function snapshotOf(index: FoodIndex, nowMs: number) {
-  const ageHours = index.capturedTo === null ? null : Math.max(0, Math.round((nowMs / 1000 - index.capturedTo) / 3600));
-  return { capturedFrom: iso(index.capturedFrom), capturedTo: iso(index.capturedTo), ageHours, stale: ageHours === null || ageHours > STALE_HOURS };
+  const capturedTo = iso(index.capturedTo);
+  const at = capturedTo ? Date.parse(capturedTo) : NaN;
+  const ageHours = Number.isFinite(at) && at <= nowMs ? Math.floor((nowMs - at) / 3600000) : null;
+  return { capturedFrom: iso(index.capturedFrom), capturedTo, ageHours, stale: !fresh(at, nowMs) };
 }
 const PRICE_NOTES = [
   'قیمت ها و منو آخرین مشاهدهٔ ثبت شده از فروشگاه ها هستند، نه قیمت لحظه ای؛ پیش از سفارش در پلتفرم اصلی تأیید کنید.',
