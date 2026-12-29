@@ -123,7 +123,8 @@ export function registerAssistant(app:FastifyInstance, accounts:Account, index:(
     if (b.consent==='grant') {
       if (!a.allowed) return reply.code(403).send({error:'membership_required'});
       const valid=validatePreferences(b.values);
-      if (!valid.ok || !record(b.values,fields)) return reply.code(400).send({error:'invalid_preference'});
+      if (!valid.ok || !record(b.values,fields) || !Object.keys(b.values).length ||
+          (valid.value.shopPriority!==undefined && valid.value.shopPriority!=='price')) return reply.code(400).send({error:'invalid_preference'});
       values=valid.value;
     }
     const result=a.db.assistant.save(a.auth.accountId,b.expectedRevision as number,values,Math.floor(now()/1000));
@@ -205,7 +206,8 @@ export function registerAssistant(app:FastifyInstance, accounts:Account, index:(
           if (handoff) counters.handoffs++; else counters.clarify++;
           const params={...parsed.params};
           if (parsed.intent==='shop' && !params.budget && prefs.shopBudgetToman) params.budget=prefs.shopBudgetToman;
-          const route = {intent:parsed.intent,params};
+          const priority = parsed.intent==='trip' ? prefs.transitPriority : parsed.intent==='shop' ? prefs.shopPriority : undefined;
+          const route = {intent:parsed.intent,params,...(priority ? {priority} : {})};
           room.offered=[];
           const destination={shop:'مقایسهٔ کالا',trip:'مسیر‌یابی',metro_board:'تابلوی مترو',bus_eta:'راهنمای اتوبوس',unknown:''}[parsed.intent];
           return finish({status:handoff?'handoff':'clarify',source,reply:handoff ? 'برای ادامه، '+destination+' را باز کنید.' : 'نام یک غذا، کالا یا مسیر را بگویید.',

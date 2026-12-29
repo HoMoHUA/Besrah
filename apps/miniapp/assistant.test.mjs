@@ -20,13 +20,17 @@ test('Tehran day boundary, rotating weekly plan, quiet hours and no place data',
   assert.equal(late[0].due,false);
 });
 test('opt-in is explicit, reversible and separate from account memory',()=>{
-  const m=new Map(),storage={getItem:k=>m.get(k),setItem:(k,v)=>m.set(k,v)};
+  const m=new Map(),storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};
   const s=createStore(storage);
   assert.equal(s.assistantPrompts(),false);
   s.setAssistantPrompts(true);
   assert.equal(createStore(storage).assistantPrompts(),true);
   s.setAssistantPrompts(false);
   assert.equal(s.assistantPrompts(),false);
+  s.setAssistantPrompts(true);
+  s.clearLocalProfile();
+  assert.equal(s.assistantPrompts(),false);
+  assert.deepEqual(deviceMemory({shopPriority:'quality',transitPriority:'walk'}),{transitPriority:'walk'});
   assert.deepEqual(deviceMemory({address:'private',token:'secret',foodBudgetToman:90000}),{foodBudgetToman:90000});
 });
 test('assistant calls are same-origin, no-store, text in POST only, response checked',async()=>{

@@ -125,3 +125,17 @@ it('never silently broadens specific requests and rejects duplicate lines and pr
   expect((await send({conversationId:turn.conversationId},guest,'assistant/forget')).json().forgotten).toBe(true);
   expect((await send({...turn,expectedRevision:2},guest)).statusCode).toBe(404);
 });
+
+it('carries only explicitly enabled, supported priorities into existing services',async()=>{
+  const {send,cookie}=setup();
+  const key=cookie();
+  const prefs={shopBudgetToman:3000000,shopPriority:'price',transitPriority:'walk'};
+  const grant={consent:'grant',expectedRevision:0,values:prefs};
+  expect((await send({...grant,values:{}},key,'memory')).statusCode).toBe(400);
+  expect((await send({...grant,values:{address:'private'}},key,'memory')).statusCode).toBe(400);
+  expect((await send(grant,key,'memory')).statusCode).toBe(200);
+  const route=async(message:string,useMemory:boolean)=>(await send({message,useMemory},key)).json().route;
+  expect((await route('هدفون',false)).priority).toBeUndefined();
+  expect(await route('هدفون تا ۲ میلیون',true)).toMatchObject({priority:'price',params:{budget:2000000}});
+  expect(await route('از آزادی تا وکیل آباد',true)).toMatchObject({intent:'trip',priority:'walk'});
+});

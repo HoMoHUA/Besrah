@@ -208,6 +208,25 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  p.locator('.view--home:visible .bi-panel > summary').wait_for()
  assert p.locator('.bi-sum:visible').count()==0
  print('PASS: conversational basket, selected menu, history and cleanup')
+ p.set_viewport_size({'width':320,'height':720})
+ p.evaluate("localStorage.setItem('besrah:prefs',JSON.stringify({foodBudgetToman:105000,shopBudgetToman:600000,transitPriority:'walk'}))")
+ p.reload()
+ p.locator('#boot').wait_for(state='detached')
+ p.locator('#nav > button[data-view="home"]').tap()
+ p.locator('.bi-panel > summary:visible').tap()
+ choose('حافظهٔ من')
+ p.locator('.bi-privacy label').filter(has_text='سقف غذا').locator('input').check()
+ choose('با ذخیرهٔ موارد انتخابی در حساب موافقم')
+ p.get_by_text('لغو رضایت و پاک کردن حافظه',exact=True).wait_for()
+ state=ctx.request.get(address+'/app/api/v2/memory').json()
+ assert state['values']=={'foodBudgetToman':105000}
+ assert not p.get_by_label('استفاده از حافظهٔ حساب در این گفت‌وگو').is_checked()
+ assert p.locator('.bi-panel:visible').evaluate('(e)=>e.scrollWidth<=e.clientWidth+1')
+ choose('لغو رضایت و پاک کردن حافظه')
+ p.get_by_text('حافظهٔ حساب خاموش است.',exact=True).wait_for()
+ state=ctx.request.get(address+'/app/api/v2/memory').json()
+ assert not state['enabled'] and state['values']=={}
+ print('PASS: selective consent and revocation at 320px')
  assert not errors,errors
  core.terminate()
  core.wait(timeout=10)

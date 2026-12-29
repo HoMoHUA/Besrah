@@ -11,16 +11,22 @@ const note = text => h('p', {class:'fd-note',text});
 const btn = (label,fn,primary=false) => h('button',{type:'button',class:['cm-btn','cm-btn--sm',!primary && 'cm-btn--ghost'],onClick:fn},label);
 const row = (...kids) => h('div',{class:'fd-actions bi-actions'},...kids);
 const labels = {restaurant:'رستوران',fast_food:'فست‌فود',cafe:'کافه',bakery:'نانوایی',sweets:'شیرینی',flowers:'گل',produce:'میوه',grocery:'سوپرمارکت',nuts:'آجیل',protein:'پروتئین',other:'سایر'};
+const priorities = {price:'قیمت کمتر',time:'زمان کمتر',walk:'پیاده‌روی کمتر',cost:'هزینهٔ کمتر',balanced:'متعادل'};
 const meals = {breakfast:'صبحانه',lunch:'ناهار',dinner:'شام'};
 const time = iso => new Date(iso).toLocaleString('fa-IR',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tehran'});
 
 export function deviceMemory(prefs={}) {
   const values={};
-  for (const k of ['foodBudgetToman','foodPreferredVerticals','shopBudgetToman']) if (prefs[k]!=null) values[k]=prefs[k];
+  for (const k of ['foodBudgetToman','foodPreferredVerticals','shopBudgetToman','transitPriority']) {
+    if (prefs[k]!=null && (!Array.isArray(prefs[k]) || prefs[k].length)) values[k]=prefs[k];
+  }
+  if (prefs.shopPriority==='price') values.shopPriority='price';
   return values;
 }
 function describe(prefs) {
   return [prefs.foodBudgetToman && 'سقف غذا '+money(prefs.foodBudgetToman),prefs.shopBudgetToman && 'سقف خرید '+money(prefs.shopBudgetToman),
+    prefs.transitPriority && 'مسیر · '+priorities[prefs.transitPriority],
+    prefs.shopPriority==='price' && 'خرید · قیمت کمتر',
     prefs.foodPreferredVerticals?.map(x=>labels[x]).join('، ')].filter(Boolean).join(' · ') || 'چیزی انتخاب نشده';
 }
 
@@ -73,16 +79,25 @@ export function createAssistant({api,store,actions,vendorId}) {
       if (mine!==seq) return;
       const local=deviceMemory(store?.prefs?.());
       if (!current.enabled) use.checked=false;
+      const save=btn('با ذخیرهٔ موارد انتخابی در حساب موافقم',()=>{
+        const values=Object.fromEntries(fields.filter(x=>x.input.checked).map(x=>[x.key,local[x.key]]));
+        if (Object.keys(values).length) memory({consent:'grant',expectedRevision:current.revision,values});
+      });
+      save.disabled=true;
+      const fields=Object.keys(local).map(key=>{
+        const input=h('input',{type:'checkbox',onChange:()=>{save.disabled=!fields.some(x=>x.input.checked);}});
+        return {key,input,label:h('label',{},input,describe({[key]:local[key]}))};
+      });
       privacy.replaceChildren(...[
         note(current.enabled?'در این حساب · '+describe(current.values):'حافظهٔ حساب خاموش است.'),
         current.updatedAt ? note('آخرین تغییر '+time(current.updatedAt*1000)):null,
         current.enabled ? btn('لغو رضایت و پاک کردن حافظه',()=>memory({consent:'revoke',expectedRevision:current.revision})):null,
-        status.allowed ? note('روی این دستگاه · '+describe(local)):null,
-        status.allowed && Object.keys(local).length ? btn('با ذخیرهٔ این موارد در حساب موافقم',()=>memory({consent:'grant',expectedRevision:current.revision,values:local})):null,
+        status.allowed ? note(fields.length?'انتخاب از ترجیحات این دستگاه':'روی این دستگاه ترجیح قابل انتقالی انتخاب نشده است.'):null,
+        ...(status.allowed && fields.length ? [...fields.map(x=>x.label),save] : []),
         note('ذخیرهٔ دوباره، مقادیر قبلی را جایگزین می‌کند. آدرس و برنامهٔ هفتگی در حساب ذخیره نمی‌شوند.'),
         btn('ویرایش ترجیحات دستگاه',()=>actions.go('profile'))
       ].filter(Boolean));
-      if(change) { reset(true); if (current.enabled) use.checked=true; }
+      if(change) reset(true);
     } catch(e) {
       if(mine===seq) privacy.replaceChildren(note(e.status===409?'حافظه روی دستگاه دیگری تغییر کرده است.':'دریافت حافظه ممکن نشد.'),btn('خواندن دوباره',()=>memory()));
     }
@@ -107,6 +122,11 @@ export function createAssistant({api,store,actions,vendorId}) {
     if(s?.people>1) nodes.push(note(num(s.people)+' نفر · تعداد وعدهٔ کافی از روی نام غذا مشخص نمی‌شود.'));
     if(data.route) {
       const action=askRoute(data.route);
+      if(action.kind==='view' && data.route.priority && Object.hasOwn(priorities,data.route.priority)) {
+        action.options.assistantPriority=data.route.priority;
+        nodes.push(note('اولویت از حافظه · '+priorities[data.route.priority]));
+      }
+      if(action.view==='shop' && action.options?.budget) nodes.push(note('سقف خرید · '+money(action.options.budget)));
       if(action.kind==='view') nodes.push(btn('باز کردن '+({shop:'بسپی',trip:'مسیر',metro:'مترو',bus:'اتوبوس'}[action.view]??'نتایج'),()=>actions.go(action.view,action.options),true));
       if(action.kind==='station') nodes.push(btn('دیدن ایستگاه',()=>actions.openStation(action.name),true));
     }
