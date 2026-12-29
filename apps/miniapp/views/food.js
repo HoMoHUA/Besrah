@@ -64,6 +64,7 @@ function priceLine(item) {
     h('b', { text: toman(item.finalPriceToman) }));
 }
 
+import { createAssistant } from '../ui/assistant.js';
 export function createFoodView(ctx) {
   const { actions, api, store } = ctx;
   const S = { view: 'items', items: [], fromProfile: false, fromVerticalProfile: false, vertical: 'all', decision: null, q: '', source: 'all', budget: null, sort: 'relevance', near: null, nearState: 'idle', status: 'idle', vendors: [], total: 0, notes: [], snapshot: null, offset: 0, detail: null, planOpen: false, planDay: 0, planSlot: 'lunch', planVertical: 'restaurant' };
@@ -348,6 +349,21 @@ export function createFoodView(ctx) {
       h('ul', { class: 'fd-notes' }, S.notes.map(t => h('li', { text: t }))));
   }
 
+  let advisor, advisorId;
+  function closeAdvisor() {
+    advisor?.hide();
+    advisor = advisorId = null;
+  }
+  function menuAdvisor(v) {
+    if (v.id !== advisorId) {
+      closeAdvisor();
+      advisor = createAssistant({ api, store, actions, vendorId: v.id });
+      advisorId = v.id;
+      advisor.show();
+    }
+    return advisor.el;
+  }
+
   function statusPanel(v) {
     if (v.provider !== 'tapsifood') return h('p', { class: 'fd-note', text: 'بررسی زندهٔ وضعیت برای اسنپ فود در دسترس نیست؛ وضعیت را در برنامهٔ سفارش ببینید.' });
     const panel = h('div', { class: 'food-card__status', 'aria-live': 'polite' });
@@ -414,6 +430,7 @@ export function createFoodView(ctx) {
       h('p', { class: 'fd-card__meta' }, v.rating ? h('span', { text: `امتیاز ${fa(Math.round(v.rating * 10) / 10)}` }) : null, v.distanceM != null ? h('span', { text: distanceLabel(v.distanceM) }) : null,
         h('span', { text: v.minOrderState === 'known' ? `حداقل سفارش ${toman(v.minOrderToman)}` : 'حداقل سفارش نامشخص' })),
       h('p', { class: 'fd-snapshot', text: `منو و قیمت ها آخرین ثبت: ${dayLabel(v.capturedAt)}. هزینهٔ ارسال، تخفیف روز و محدودهٔ ارسال را در پلتفرم ببینید.` }),
+      menuAdvisor(v),
       statusPanel(v),
       h('button', { type: 'button', class: 'cm-btn fd-order', onClick: () => openPlatformVendor(v.provider, v.orderUrl, ctx.sheet) }, `${v.vertical && !['restaurant','fast_food','cafe'].includes(v.vertical) ? 'مشاهدهٔ محصولات در' : 'سفارش در'} ${PROVIDERS[v.provider]}`),
       v.itemCount ? filter : null,
@@ -432,6 +449,7 @@ export function createFoodView(ctx) {
   }
 
   function draw() {
+    if (advisor && S.detail?.id !== advisorId) closeAdvisor();
     searchBar.hidden = Boolean(S.detail);
     if (token && !timer) remember();
     if (S.detail) { body.replaceChildren(detailView()); return; }
@@ -458,6 +476,12 @@ export function createFoodView(ctx) {
       if (actions.viewToken?.() !== token) token = null;
       if (S.detail && (!token || options?.q || options?.vertical || options?.budget)) {
         vendorRequest?.abort(); vendorRequest = null; S.detail = null;
+      }
+      if (/^[st]:[a-zA-Z0-9]{1,32}$/.test(options?.vendorId ?? '')) {
+        needsRefresh = false;
+        started = true;
+        openVendor(options.vendorId);
+        return;
       }
       if (!token && started) step();
       // A home suggestion can open the search with a preset; a location preset still needs the user's tap on that card, so it asks here.
@@ -499,6 +523,6 @@ export function createFoodView(ctx) {
       else run(true);
       return true;
     },
-    onHide() { needsRefresh ||= S.nearState === 'locating'; locationGeneration++; if (S.nearState === 'locating') S.nearState = 'idle'; needsRefresh ||= Boolean(timer) || S.status === 'loading' || S.status === 'more' || S.status === 'idle'; controller?.abort(); controller = null; clearTimeout(timer); timer = 0; },
+    onHide() { closeAdvisor(); vendorRequest?.abort(); vendorRequest = null; needsRefresh ||= S.nearState === 'locating'; locationGeneration++; if (S.nearState === 'locating') S.nearState = 'idle'; needsRefresh ||= Boolean(timer) || S.status === 'loading' || S.status === 'more' || S.status === 'idle'; controller?.abort(); controller = null; clearTimeout(timer); timer = 0; },
   };
 }

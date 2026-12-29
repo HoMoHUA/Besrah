@@ -2144,3 +2144,26 @@ html[data-motion="reduce"] .pw *, html[data-motion="reduce"] .pf-type * { animat
 .view--profile .spay-acct__history[open] > summary::after { content: '−'; }
 .view--profile .spay-acct__history code { overflow-wrap: anywhere; user-select: all; }
 .view--profile [aria-labelledby="pf-sandbox"] .pf-state { padding: 18px; border-radius: 16px; background: var(--hm7-cobalt); color: var(--besrah-citron); font-size: clamp(16px, 4vw, 22px); }
+
+/* Interactive assistant · home and a single vendor. Keep the form usable at 320px. */
+.bi-host[hidden] { display: none !important; }
+.bi-host, .bi-panel, .bi-plan, .bi-offer { min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+.bi-panel { display: block; padding: 0 14px; border-radius: 20px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.bi-panel summary { cursor: pointer; min-height: 46px; padding: 10px 0; box-sizing: border-box; font-weight: 750; }
+.bi-panel > summary { background: #08403f; color: #fff; padding: 14px 18px; border-radius: 19px; margin-inline: -14px; }
+.bi-panel > summary::marker { color: #d7ff63; }
+.bi-panel[open] > summary { margin-bottom: 12px; border-radius: 19px 19px 5px 5px; }
+.bi-panel :focus-visible { outline: 3px solid var(--hm7-cobalt, #4375ec); outline-offset: 2px; }
+.bi-panel label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; }
+.bi-panel input[type=checkbox] { width: 20px; height: 20px; flex-shrink: 0; }
+.bi-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.bi-form .fd-input { min-width: 0; font-size: 16px; }
+.bi-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 10px; }
+.bi-host .cm-btn { max-width: 100%; min-height: 44px; white-space: normal; height: auto; line-height: 1.65; }
+.bi-feed, .bi-privacy { display: grid; gap: 8px; grid-template-columns: minmax(0,1fr); }
+.bi-panel p { margin: 3px 0; line-height: 1.85; }
+.bi-message { font-weight: 700; justify-self: start; padding: 5px 12px; background: var(--bg); border-radius: 12px 12px 2px 12px; }
+.bi-offer, .bi-prompt:not(:empty) { border-radius: 16px; background: var(--bg); border: 1px solid var(--line); padding: 12px; margin-bottom: 8px; }
+.bi-offer ul { padding-inline-start: 18px; font-size: 14px; }
+.bi-sum { display: block; padding: 6px 10px; border-radius: 10px; color: #08403f; background: #d7ff63; }
+.bi-plan .cm-btn { display: block; width: 100%; text-align: start; margin-bottom: 6px; }

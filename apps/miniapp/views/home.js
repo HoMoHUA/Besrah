@@ -32,6 +32,7 @@ const INTENTS = [
   ['essentials', 'خرید روزمره', 'cart'],
 ];
 
+import { createAssistant } from '../ui/assistant.js';
 export function createHomeView({ actions, api, store }) {
   const root = h('div', { class: 'view view--home' });
   const { primary } = homeLayout();
@@ -143,6 +144,7 @@ export function createHomeView({ actions, api, store }) {
     [...dots.children].forEach((d, i) => { d.dataset.on = String(i === k); });
   }, { passive: true });
 
+  const assistant = createAssistant({ api, store, actions });
   root.append(
     liveHost,
     h('section', { class: 'sv-panel', 'aria-label': 'سرویس های بِسراه' }, h('div', { class: 'sv-grid' }, primary.map(tile))),
@@ -151,6 +153,7 @@ export function createHomeView({ actions, api, store }) {
       quick('اتوبوس', 'bus_fill', () => actions.go('bus')),
       quick('ایستگاه نزدیک', 'location_north_up_right_circle_fill', () => actions.heroAction({ id: 'locate' })),
       quick('بیشتر', 'square_grid_2x2', () => actions.go('services'))),
+    assistant.el,
     h('section', { class: 'hm-banners' }, track, dots),
     sugHost);
   drawSuggestions();
@@ -173,6 +176,7 @@ export function createHomeView({ actions, api, store }) {
     // Position is requested at load only if the user turned that on in Profile; otherwise the clock-only suggestion appears
     // and the position is asked for solely by tapping the button.
     onShow() {
+      assistant.show();
       if (!entered) { entered = true; enter([...root.querySelectorAll?.('.sv-tile, .hm-quick, .hm-banners') ?? []]); }
       drawLive(); clearInterval(liveTimer); liveTimer = null;
       // Refresh only while a trip is running; never keep a timer alive for nothing (and never hold a test process open).
@@ -180,6 +184,6 @@ export function createHomeView({ actions, api, store }) {
       if (suggestions.status === 'loading' || (Date.now() - lastAt < REFRESH_MS && suggestions.status === 'ok')) return;
       if (store?.suggestLocation?.()) withPosition(); else load(null);
     },
-    onHide() { controller?.abort(); clearInterval(liveTimer); liveTimer = null; },
+    onHide() { assistant.hide(); controller?.abort(); clearInterval(liveTimer); liveTimer = null; },
   };
 }

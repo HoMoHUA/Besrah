@@ -64,6 +64,7 @@ export const MINIAPP_ASSETS: ReadonlyArray<readonly [route: string, file: string
   ['/app/logic.js', 'logic.js'],
   ['/app/search.js', 'search.js'],
   ['/app/ask.js', 'ask.js'],
+  ['/app/ui/assistant.js', 'ui/assistant.js'],
   ['/app/ui/map-picker.js', 'ui/map-picker.js'],
   ['/app/ui/snapp-link.js', 'ui/snapp-link.js'],
   ['/app/ui/tapsi-link.js', 'ui/tapsi-link.js'],

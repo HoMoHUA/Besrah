@@ -42,6 +42,7 @@ export function duePrompt(routine, places, answer, now = new Date()) {
 
 /** The question as a small dialog over the page. Returns { el, close } or null when there is nothing to ask. */
 export function showRoutinePrompt({ store, actions, now = new Date(), host = globalThis.document?.body }) {
+  if (store.assistantPrompts?.() && globalThis.document?.querySelector?.('.bi-host[data-meals="active"]:not([hidden])')) return null;
   const p = duePrompt(store.routine(), store.places(), k => store.routineAnswer(k), now);
   if (!p || !host) return null;
   const opener = globalThis.document?.activeElement ?? null;
