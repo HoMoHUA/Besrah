@@ -163,8 +163,8 @@ export function createPhoneLogin({ api, onSignedIn }) {
           h('p', { class: 'fd-note', text: 'بازیابی پیامکی فعلاً فعال نیست.' }));
     } else if (S.stage === 'reset') {
       body = form('reset',
-        h('h2', { id: 'pl-title', class: 'about-card__title', text: 'بازیابی رمز بسراه' }),
-        h('p', { class: 'fd-note', text: 'اگر شمارهٔ ' + showPhone(S.phone) + ' قبلاً تأیید شده باشد، کد پیامک می‌شود. اعتبار کد دو دقیقه است. با تغییر رمز، همهٔ نشست‌های بسراه بسته می‌شوند.' }),
+        h('h2', { id: 'pl-title', class: 'about-card__title', text: 'بازیابی رمز جورین' }),
+        h('p', { class: 'fd-note', text: 'اگر شمارهٔ ' + showPhone(S.phone) + ' قبلاً تأیید شده باشد، کد پیامک می‌شود. اعتبار کد دو دقیقه است. با تغییر رمز، همهٔ نشست‌های جورین بسته می‌شوند.' }),
         field('pl-code', 'کد بازیابی', { dir: 'ltr', inputmode: 'numeric', maxlength: '6', autocomplete: 'one-time-code' }, 'code'),
         passwordField('pl-reset', 'رمز جدید', 'password', 'new-password'),
         passwordField('pl-confirm', 'تکرار رمز جدید', 'repeat', 'new-password'),

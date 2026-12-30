@@ -1,8 +1,8 @@
-// Opening something outside Besrah: another app, a website or the phone's map apps.
+// Opening something outside Jorin: another app, a website or the phone's map apps.
 //
-// The Besrah Android app is a WebView: window.open() does nothing there and an `intent:` address is not understood by
+// The Jorin Android app is a WebView: window.open() does nothing there and an `intent:` address is not understood by
 // its link handler, so inside the app every hand-off goes through the native bridge (bridge 10: openUrl, openInApp,
-// openWeb, openNavigation). An older app (bridge 9 or less) hands any address that is not Besrah's to Android when the
+// openWeb, openNavigation). An older app (bridge 9 or less) hands any address that is not Jorin's to Android when the
 // page navigates to it, so there the page navigates. Telegram opens https addresses with its own openLink; a browser
 // opens a new tab (https) or follows the address (geo:, intent:).
 
@@ -17,7 +17,7 @@ export function nativeBridge(win = globalThis.window) {
 
 export const platformOf = ua => (/Android/i.test(ua ?? '') ? 'android' : /iPhone|iPad|iPod/i.test(ua ?? '') ? 'ios' : 'desktop');
 
-/** Opens an address outside Besrah; true when something was started (or handed to the system). */
+/** Opens an address outside Jorin; true when something was started (or handed to the system). */
 export function openOutside(url, win = globalThis.window) {
   if (typeof url !== 'string' || !/^(https:|geo:|intent:)/.test(url)) return false;
   const app = nativeBridge(win);
@@ -31,7 +31,7 @@ export function openOutside(url, win = globalThis.window) {
   const tg = win?.Telegram?.WebApp;
   if (url.startsWith('https:') && typeof tg?.openLink === 'function') { tg.openLink(url, { try_instant_view: false }); return true; }
   if (tg?.initData && !url.startsWith('https:')) return false;   // Telegram itself opens only https
-  // A browser: a website in a new tab (Besrah stays open in its own); an app address (geo:, intent:) is followed.
+  // A browser: a website in a new tab (Jorin stays open in its own); an app address (geo:, intent:) is followed.
   if (url.startsWith('https:') && typeof win?.open === 'function') { win.open(url, '_blank', 'noopener,noreferrer'); return true; }
   win.location.href = url;
   return true;
@@ -48,7 +48,7 @@ export const appleMapsUrl = ({ lat, lon, name }) => `https://maps.apple.com/?dad
 
 /**
  * Opens the point in the phone's navigation apps. Android: the system's «open with» list of every map app (Neshan, Balad,
- * Google Maps, Waze…); inside Telegram through Besrah's small open page in the real browser, since Telegram only opens
+ * Google Maps, Waze…); inside Telegram through Jorin's small open page in the real browser, since Telegram only opens
  * https. iPhone: Apple Maps. Desktop: Google Maps in a new tab.
  */
 export function openInMapApps(point, win = globalThis.window, origin = win?.location?.href) {
@@ -61,7 +61,7 @@ export function openInMapApps(point, win = globalThis.window, origin = win?.loca
   const tg = win?.Telegram?.WebApp;
   if (tg?.initData && typeof tg.openLink === 'function') {
     if (platform === 'ios') return openOutside(appleMapsUrl(point), win);
-    const page = new URL(`./open/?g=${r6(point.lat)},${r6(point.lon)}&n=${encodeURIComponent(cleanName(point.name))}`, origin || 'https://besrah.arklyn.ir/app/');
+    const page = new URL(`./open/?g=${r6(point.lat)},${r6(point.lon)}&n=${encodeURIComponent(cleanName(point.name))}`, origin || 'https://jorin.arklyn.ir/');
     tg.openLink(page.href, { try_instant_view: false });
     return true;
   }

@@ -25,9 +25,11 @@ test('Android intent names the app package and falls back to the website', () =>
   assert.match(androidIntent('tapsifood', TF), /^intent:\/\/tapsi\.food\/vendor\/2174r2#Intent;scheme=https;package=com\.tapsi\.tapsifood;/);
 });
 
-test('inside Telegram on Android the link goes through Besrah\'s open page in the real browser', () => {
+test('inside Telegram on Android the link goes through Jorin\'s open page in the real browser', () => {
   const p = openPlan('tapsifood', TF, { ua: ANDROID, inTelegram: true, origin: 'https://besrah.arklyn.ir/app/' });
   assert.equal(p.how, 'telegram');
+  assert.equal(openPlan('tapsifood', TF, { ua: ANDROID, inTelegram: true }).url,
+    `https://jorin.arklyn.ir/open/?p=tapsifood&u=${encodeURIComponent(TF)}`);
   assert.equal(p.url, `https://besrah.arklyn.ir/app/open/?p=tapsifood&u=${encodeURIComponent(TF)}`);
   assert.equal(bouncePage('tapsifood', TF), `./open/?p=tapsifood&u=${encodeURIComponent(TF)}`);
 });

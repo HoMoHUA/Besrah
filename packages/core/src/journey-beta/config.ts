@@ -33,7 +33,7 @@ const int = (value: string | undefined, fallback: number, min: number, max: numb
 
 export const DEFAULT_JOURNEY_BETA_CONFIG: JourneyBetaConfig = Object.freeze({
   enabled: false, switchFile: null, rolloutPercent: 0, calendarMode: 'weekday_baseline', feedbackDir: null,
-  allowedOrigins: Object.freeze(['https://besrah.arklyn.ir']),
+  allowedOrigins: Object.freeze(['https://jorin.arklyn.ir', 'https://besrah.arklyn.ir']),
   maxConcurrent: 2, journeyGlobalPerMinute: 60, journeyClientPerMinute: 10,
   feedbackGlobalPerMinute: 30, feedbackClientPerHour: 10, feedbackMaxPerDay: 2000, feedbackMaxFileBytes: 8 * 1024 * 1024,
   horizonDays: 7, searchMinutes: 120, maxOptions: 5, requestTimeoutMs: 5000,

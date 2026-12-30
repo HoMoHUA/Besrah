@@ -215,9 +215,9 @@ test('profile waits for explicit SMS and trial actions and opens provider credit
   const view = createProfileView({ api, store: createStore(), actions: { go: name => calls.push(name) } });
   view.onShow(); await flushView();
   assert.deepEqual(calls, []);
-  await click(button(view.el, 'ارسال کد تأیید بسراه'));
+  await click(button(view.el, 'ارسال کد تأیید جورین'));
   await byClass(view.el, 'otp-input').dispatch('input', '۱۲۳۴۵۶');
-  await click(button(view.el, 'تأیید کد بسراه'));
+  await click(button(view.el, 'تأیید کد جورین'));
   assert.deepEqual(calls, ['send', '123456']);
   await click(button(view.el, 'شروع دورهٔ آزمایشی ۷ روزه'));
   assert.match(view.el.textContent, /به وقت تهران/);

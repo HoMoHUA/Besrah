@@ -1,4 +1,6 @@
-# BESRAH — factual feature matrix (source versus Production)
+# JORIN — factual feature matrix (source versus Production)
+
+> **ابلاغ ۳۰ دسامبر ۲۰۲۶** · نام عمومی محصول «جورین / Jorin» و نشانی اصلی `jorin.arklyn.ir` است. [سند نام‌گذاری و سازگاری](../../brand/JORIN.md) در موضوع نام برند و خدمات بر ارجاعات قدیمی اولویت دارد.
 
 **Updated:** 2026-11-05. The **main GitHub branch is not the VPS live commit**. All claims below are about source unless explicitly labelled as a historical deployment report. Do not assume any PR is live before its own release evidence.
 
@@ -29,7 +31,7 @@
 | Explicit weekly food-category planning | Merged in PR #2 (907b0c3), not deployed | Device-local, manually selected only; searches provider listings |
 | Monthly subscription + authorized automatic ordering | Not complete | Needs seller/provider authorization and checkout flow |
 | Optional Web Push metro reminder | Code built | VAPID, HTTPS, real WebView and device confirmation required |
-| Internal wallet/Bespay | Not built | Separate regulated/payment-provider integration |
+| Internal wallet/Jorin Pay | Not built | Separate regulated/payment-provider integration |
 | CI Core/MiniApp/Node/Python | GitHub Actions running after PR #1 | Private archives and VPS integrations explicitly not reproducible in public CI |
 
 ## Acceptance rule

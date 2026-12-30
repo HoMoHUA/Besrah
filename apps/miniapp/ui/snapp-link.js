@@ -1,4 +1,4 @@
-// «حساب اسنپ» in Profile: the person logs in to their own Snapp inside Besrah (number -> optional captcha -> SMS code).
+// «حساب اسنپ» in Profile: the person logs in to their own Snapp inside Jorin (number -> optional captcha -> SMS code).
 // In the Android app the number and the code go straight from the phone to Snapp (snapp-device.js); in a browser or
 // Telegram they pass through this app's server to Snapp and are not stored or logged there. The session comes back and
 // stays on this device (store.setSnappSession) and is used only to ask Snapp for ride prices. «قطع اتصال» removes it.
@@ -16,7 +16,7 @@ const ERRORS = {
   bad_code: 'کد پیامک را کامل بنویسید.',
   wrong_code: 'کد درست نبود؛ دوباره بنویسید یا کد تازه بگیرید.',
   rate_limited: 'درخواست‌ها زیاد شد؛ چند دقیقه بعد دوباره امتحان کنید.',
-  not_configured: 'اتصال اسنپ هنوز روی سرور بسراه فعال نشده است.',
+  not_configured: 'اتصال اسنپ هنوز روی سرور جورین فعال نشده است.',
   unavailable: 'اسنپ الان پاسخ نداد؛ کمی بعد دوباره امتحان کنید.',
 };
 const faDigits = s => String(s).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
@@ -81,11 +81,11 @@ export function createSnappLinkCard({ api, store, insights = null, onLinked = ()
     if (link) {
       if (insights && !acct) loadAcct();
       kids.push(h('p', { class: 'pf-state', text: `وصل است (شمارهٔ …${faDigits(link.phoneHint)}).` }), insights ? acctBox : null,
-        h('p', { class: 'fd-note', text: 'قیمت سفر با حساب خود شما از اسنپ پرسیده می‌شود. بسراه سفر ثبت نمی‌کند و پرداختی انجام نمی‌دهد.' }),
+        h('p', { class: 'fd-note', text: 'قیمت سفر با حساب خود شما از اسنپ پرسیده می‌شود. جورین سفر ثبت نمی‌کند و پرداختی انجام نمی‌دهد.' }),
         h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { store.setSnappSession(null); acct = null; S.message = 'اتصال اسنپ از این دستگاه برداشته شد.'; draw(); } }, 'قطع اتصال')));
     } else {
       kids.push(h('p', { class: 'fd-note', text: 'با ورود به اسنپ خودتان، قیمت لحظه‌ای سفر با تخفیف‌های حساب شما زیر گزینه‌های سفر نمایش داده می‌شود و می‌توانید کمترین قیمت ممکن را برای همان مبدأ و مقصد پیدا کنید. برای ارسال درخواست سفر باید آن را جداگانه تأیید کنید. وضعیت سفر و پرداخت در اسنپ است. نشست اسنپ فقط روی همین دستگاه می‌ماند و برای ورود بعدی به‌صورت رمزگذاری‌شده نگهداری می‌شود. در دستگاه مشترک، پیش از ترک برنامه اتصال را قطع کنید.' }));
-      if (api.deviceSnapp) kids.push(h('p', { class: 'fd-note', text: 'در برنامهٔ بِسراه، شماره و کد مستقیم از گوشی شما به اسنپ می‌رود و از سرور بسراه نمی‌گذرد.' }));
+      if (api.deviceSnapp) kids.push(h('p', { class: 'fd-note', text: 'در برنامهٔ جورین، شماره و کد مستقیم از گوشی شما به اسنپ می‌رود و از سرور جورین نمی‌گذرد.' }));
       if (S.step === 'phone') {
         const phone = phoneInput;
         if (phone.value !== S.phone) phone.value = S.phone;
@@ -320,7 +320,7 @@ export function rideTracker({ api, store, pickup = null, pollMs = RIDE_POLL_MS, 
     catch { title.textContent = 'لغو سفر تأیید نشد؛ وضعیت را در اسنپ بررسی کنید.'; cancel.removeAttribute('disabled'); }
     finally { asking = false; }
   });
-  // The driver's live position (on Besrah's map, through onDriverLocation) and Snapp's arrival time, while a driver has the ride.
+  // The driver's live position (on Jorin's map, through onDriverLocation) and Snapp's arrival time, while a driver has the ride.
   async function followDriver(session, r) {
     if (typeof api.snappDriverLocation !== 'function') return;
     try {
@@ -397,7 +397,7 @@ export function createSnappRequest({ api, store, service, from, to, fromName, to
   async function quote() {
     confirm.disabled = true;
     if (api.snappRequestAvailable === false) {
-      message.textContent = 'برای ثبت سفر با این نسخهٔ بسراه، در اسنپ ادامه دهید.';
+      message.textContent = 'برای ثبت سفر با این نسخهٔ جورین، در اسنپ ادامه دهید.';
       return;
     }
     const session = store?.snappSession?.();
@@ -476,7 +476,7 @@ export function snappUsualBlock(usual, nowToman = null) {
     (cmp || range) && h('p', { class: 'snapp-usual__sub', text: [cmp, range].filter(Boolean).join(' ') }));
 }
 
-// ── One search across Snapp's services (Snappfood, SnappMarket, SnappShop, Snapp Pay), in بسخرید ──
+// ── One search across Snapp's services (Snappfood, SnappMarket, SnappShop, Snapp Pay), in خرید با جورین ──
 const VENTURE_ORDER = ['FOOD', 'EXPRESS', 'SHOP', 'PAY'];
 /** Results grouped by service, cheapest first in each; ads are marked, never hidden. */
 export function snappSuperResults(data, { onOpen, query = '' } = {}) {

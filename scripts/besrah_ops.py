@@ -166,7 +166,7 @@ def render(data):
     assistant = ""
     if "intelligence" in data:
         summary = data["intelligence"]
-        assistant = "<h2>دستیار بسراه</h2>"
+        assistant = "<h2>دستیار جورین</h2>"
         if summary is None:
             assistant += "<p>گزارش هسته در دسترس نیست.</p>"
         else:
@@ -183,12 +183,12 @@ def render(data):
         money = f"<p>از {finance['start']} تا {finance['end']} · فقط روزهای دارای داده</p>" + cards(finance["values"])
     return f"""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>گزارش داخلی بسراه</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>گزارش داخلی جورین</title>
 <style>body{{margin:3vw auto;padding:1rem;max-width:920px;background:#f3f6f7;color:#12333d;font:16px/1.9 Tahoma,sans-serif}}
 section{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}}
 article,table{{background:white;border-radius:15px;padding:1rem}}b{{display:block;font-size:1.55rem;color:#086650}}
 table{{width:100%;text-align:right}}td{{border-top:1px solid #e3eaec}}meter{{max-width:12vw}}li{{overflow-wrap:anywhere}}</style>
-<h1>بسراه · گزارش داخلی</h1><p>زمان گزارش به وقت تهران <bdi>{stamp(data['at'])}</bdi></p>
+<h1>جورین · گزارش داخلی</h1><p>زمان گزارش به وقت تهران <bdi>{stamp(data['at'])}</bdi></p>
 {cards(data['accounts'])}<h2>روند هفت روز اخیر</h2>
 <p>هر سطر یک بازهٔ ۲۴ ساعته است. نشست‌ها فقط شامل موارد حذف‌نشده‌اند. نشست معتبر نشان‌دهندهٔ استفادهٔ روزانه نیست.</p>
 <table><tr><th>پایان بازه</th><th>حساب جدید</th><th>شروع تریال</th><th>نشست صادرشده</th></tr>{rows}</table>

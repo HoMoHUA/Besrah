@@ -1,4 +1,4 @@
-// Besrah toasts (ui/toast.js): pill first, then the card opens; update() swaps the title in place; life ends it.
+// Jorin toasts (ui/toast.js): pill first, then the card opens; update() swaps the title in place; life ends it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installFoodDom, findAll, button } from './test-support/food-dom.mjs';
@@ -33,9 +33,9 @@ test('the pill opens into a card, update() swaps the title in place, an action r
   assert.equal(el.dataset.ready, 'true');
   assert.equal(el.dataset.expanded, 'false', 'nothing to say yet: it stays a pill');
 
-  handle.update({ title: 'از بسراه بپرس', text: 'مسیر مترو را باز کردم.', icon: 'info_circle_fill', life: 0 });
+  handle.update({ title: 'از جورین بپرس', text: 'مسیر مترو را باز کردم.', icon: 'info_circle_fill', life: 0 });
   assert.equal(el.dataset.tone, 'info');
-  assert.deepEqual(titles(el).map(n => n.textContent), ['در حال فهم پرسش…', 'از بسراه بپرس'], 'the old title leaves while the new one comes');
+  assert.deepEqual(titles(el).map(n => n.textContent), ['در حال فهم پرسش…', 'از جورین بپرس'], 'the old title leaves while the new one comes');
   await wait(200);
   assert.equal(el.dataset.expanded, 'true', 'with a text it opens into a card');
   assert.match(el.textContent, /مسیر مترو را باز کردم/);

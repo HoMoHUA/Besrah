@@ -1,4 +1,4 @@
-// Besrah service worker (one worker for the whole app scope).
+// Jorin service worker (one worker for the whole app scope).
 // 1. Offline app shell: same-origin static files (HTML, CSS, JS, fonts, icons, static JSON assets) are fetched from the
 //    network first and the cache is refreshed on every success, so the app always follows the live site; the cached copy
 //    is used only when the network fails, or takes longer than 4 s while a cached copy exists. API calls (/api/, /app/api/) are NEVER cached or intercepted:
@@ -76,7 +76,7 @@ self.addEventListener('fetch', event => {
 });
 
 self.addEventListener('push', event => {
-  event.waitUntil(self.registration.showNotification('بِسراه', {
+  event.waitUntil(self.registration.showNotification('جورین', {
     body: 'یادآوری سفر تخمینی مترو؛ برای جزئیات برنامه را باز کنید.',
     icon: './assets/icon-192.png', tag: 'besrah-reminder', renotify: false,
   }));

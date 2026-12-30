@@ -6,23 +6,23 @@ const POINT = { lat: 36.2881234, lon: 59.6157891, name: 'رستوران (نمو�
 const fakeSheet = () => { const s = { opened: [], closed: 0, open(el, o) { s.opened.push({ el, o }); s.isOpen = true; }, close() { s.closed++; s.isOpen = false; s.opened.at(-1)?.o?.onClosed?.(); }, isOpen: false }; return s; };
 const btn = (root, text) => findAll(root, n => n.tagName === 'button' && n.textContent.includes(text))[0];
 
-test('route choice: Besrah’s map, the phone’s map apps or Google Maps; Besrah’s map then asks origin or destination', async t => {
+test('route choice: Jorin’s map, the phone’s map apps or Google Maps; Jorin’s map then asks origin or destination', async t => {
   installFoodDom(t);
   const { openRouteChoice } = await import('./ui/route-choice.js');
   const sheet = fakeSheet(), picked = [];
   const el = openRouteChoice({ sheet, point: POINT, onBesrah: (role, p) => picked.push([role, p.name]) });
   assert.equal(sheet.opened.length, 1);
   assert.match(el.textContent, /مسیریابی تا رستوران/);
-  for (const label of ['در نقشهٔ بسراه', 'مسیریاب‌های گوشی', 'گوگل‌مپس']) assert.ok(btn(el, label), label);
-  await btn(el, 'در نقشهٔ بسراه').dispatch('click');
+  for (const label of ['در نقشهٔ جورین', 'مسیریاب‌های گوشی', 'گوگل‌مپس']) assert.ok(btn(el, label), label);
+  await btn(el, 'در نقشهٔ جورین').dispatch('click');
   assert.ok(btn(el, 'مقصد سفر') && btn(el, 'مبدأ سفر'), 'the second question replaces the first in the same sheet');
   await btn(el, 'بازگشت').dispatch('click');
   assert.ok(btn(el, 'گوگل‌مپس'), 'back to the first question');
-  await btn(el, 'در نقشهٔ بسراه').dispatch('click');
+  await btn(el, 'در نقشهٔ جورین').dispatch('click');
   await btn(el, 'مبدأ سفر').dispatch('click');
   assert.deepEqual(picked, [['from', POINT.name]]);
   assert.equal(sheet.closed, 1);
-  // no sheet (an old host): straight to Besrah's map with the place as destination, as before
+  // no sheet (an old host): straight to Jorin's map with the place as destination, as before
   const direct = [];
   openRouteChoice({ sheet: null, point: POINT, onBesrah: role => direct.push(role) });
   assert.deepEqual(direct, ['to']);
@@ -48,7 +48,7 @@ test('route choice outside Besrah: the Android app’s «open with» list, Teleg
   const app9 = { BesrahNative: { version: () => 9 }, location: { href: '' } };
   assert.equal(openInMapApps(POINT, app9), true);
   assert.equal(app9.location.href, geoUrl(POINT));
-  // Telegram on Android: through Besrah's open page in the real browser (Telegram opens only https)
+  // Telegram on Android: through Jorin's open page in the real browser (Telegram opens only https)
   const links = [];
   const tg = { Telegram: { WebApp: { initData: 'x', openLink: u => links.push(u) } }, navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 13)' }, location: { href: 'https://besrah.arklyn.ir/app/' } };
   openInMapApps(POINT, tg);

@@ -1,5 +1,5 @@
-// «مسیریابی» for a shop, a Snapp Pay branch or a restaurant (owner 2026-12-08): first where to route (Besrah's own map,
-// the phone's navigation apps, or Google Maps), then, for Besrah's map, whether the place is the trip's origin or its
+// «مسیریابی» for a shop, a Snapp Pay branch or a restaurant (owner 2026-12-08): first where to route (Jorin's own map,
+// the phone's navigation apps, or Google Maps), then, for Jorin's map, whether the place is the trip's origin or its
 // destination. Both questions are one sheet; the second replaces the first in place.
 import { h, icon } from './dom.js';
 import { googleMapsUrl, openInMapApps, openOutside } from './open-url.js';
@@ -9,7 +9,7 @@ const option = (glyph, title, sub, onClick) => h('button', { type: 'button', cla
 
 /**
  * point: { lat, lon, name }. onBesrah(role, point): role 'to' (destination) or 'from' (origin). Returns the sheet content;
- * without a sheet (tests, an old host) the map of Besrah opens with the place as destination, as before.
+ * without a sheet (tests, an old host) the map of Jorin opens with the place as destination, as before.
  */
 export function openRouteChoice({ sheet, point, onBesrah, win = globalThis.window }) {
   if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lon)) return null;
@@ -26,12 +26,12 @@ export function openRouteChoice({ sheet, point, onBesrah, win = globalThis.windo
   function first() {
     title.textContent = name ? `مسیریابی تا ${name}` : 'مسیریابی';
     list.replaceChildren(
-      option('map', 'در نقشهٔ بسراه', 'مترو، اتوبوس، تاکسی اینترنتی و خودرو', () => second()),
+      option('map', 'در نقشهٔ جورین', 'مترو، اتوبوس، تاکسی اینترنتی و خودرو', () => second()),
       option('location_north_up_right', 'مسیریاب‌های گوشی', 'نشان، بلد، ویز و…', done(() => openInMapApps(point, win))),
       option('mappin_and_rectangle', 'گوگل‌مپس', null, done(() => openOutside(googleMapsUrl(point), win))));
   }
   function second() {
-    title.textContent = name ? `${name} در بسراه` : 'در نقشهٔ بسراه';
+    title.textContent = name ? `${name} در جورین` : 'در نقشهٔ جورین';
     list.replaceChildren(
       option('mappin_and_rectangle', 'مقصد سفر', 'از جای فعلی یا هر مبدأیی تا اینجا', inBesrah(() => onBesrah?.('to', point))),
       option('location_up_fill', 'مبدأ سفر', 'از اینجا تا مقصدی که انتخاب می‌کنید', inBesrah(() => onBesrah?.('from', point))),

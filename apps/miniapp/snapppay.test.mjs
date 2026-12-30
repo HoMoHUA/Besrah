@@ -1,5 +1,5 @@
 // Snapp Pay in the Mini App (F6): the person's own Snapp Pay login (session on this device), account summary, search and
-// in-store shops, asked from this device; only login and token refresh go through Besrah's server.
+// in-store shops, asked from this device; only login and token refresh go through Jorin's server.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore, validSnappPaySession } from './store.js';
@@ -32,7 +32,7 @@ const STORES = { successful: true, response: { has_next: false, stores: [
     branches: [{ display_name: 'شعبه خیابان شیرازی - مشهد', city: 'مشهد', work_time: 'هر روز هفته 10 تا 22', location: { latitude: 36.2967834, longitude: 59.606694 }, address: 'مشهد، سراب، میدان شهدا', distance: 106 }] }] } };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-/** Snapp Pay as the device sees it, plus Besrah's own two helpers (refresh and H3 cells). */
+/** Snapp Pay as the device sees it, plus Jorin's own two helpers (refresh and H3 cells). */
 function setup({ session = SESSION, expireFirst = false, refreshFails = false } = {}) {
   const store = createStore(memoryStorage());
   if (session) store.setSnappPaySession(session, '4567');
@@ -68,7 +68,7 @@ test('the Snapp Pay session is kept on this device only after validation, and «
   assert.equal(validSnappPaySession(SESSION), true);
 });
 
-test('api: login, code, resend and refresh go to Besrah’s relay in POST bodies; Snapp Pay’s own message is kept', async () => {
+test('api: login, code, resend and refresh go to Jorin’s relay in POST bodies; Snapp Pay’s own message is kept', async () => {
   const sent = [];
   const api = createApi({ fetch: async (url, init) => {
     sent.push([url, init.method, JSON.parse(init.body)]);
@@ -105,7 +105,7 @@ test('account, search and in-store map are asked from this device with the perso
   assert.ok(calls.every(c => c.url.startsWith('https://app.snapppay.ir/')), 'nothing but Snapp Pay itself');
 });
 
-test('an expired token is refreshed once through Besrah and the new one replaces the stored one; a dead refresh unlinks', async () => {
+test('an expired token is refreshed once through Jorin and the new one replaces the stored one; a dead refresh unlinks', async () => {
   const ok = setup({ expireFirst: true });
   assert.equal((await ok.sp.account()).score, 3540);
   assert.deepEqual(ok.besrah[0], ['refresh', 'R'.repeat(40)]);
@@ -181,7 +181,7 @@ test('account block: the three balances, score and the dates; a passed settlemen
   assert.match(out, /مهلت تسویه: .+\(گذشته است\)/);
 });
 
-test('بسپی: not linked shows the Snapp Pay login and the curated catalog; linked shows credit, online results and in-store branches with «مسیر»', async t => {
+test('خرید با جورین: not linked shows the Snapp Pay login and the curated catalog; linked shows credit, online results and in-store branches with «مسیر»', async t => {
   installFoodDom(t);
   const catalog = createApi({ fetch: async () => json({ total: 0, offset: 0, limit: 10, products: [], snapshot: null, notes: [] }) });
   const { sp, store } = setup({ session: null });
@@ -212,7 +212,7 @@ test('بسپی: not linked shows the Snapp Pay login and the curated catalog; li
   assert.deepEqual(goes.at(-1), ['trip', { to: { lat: 36.2967834, lon: 59.606694, name: 'ساعت رضا، شعبه خیابان شیرازی - مشهد' } }]);
 });
 
-test('the shop issues a barcode through Besrah, shows only scan data, and removes the expired code', async t => {
+test('the shop issues a barcode through Jorin, shows only scan data, and removes the expired code', async t => {
   installFoodDom(t);
   t.mock.timers.enable({ apis: ['Date', 'setInterval'] });
   const store = createStore(memoryStorage());
@@ -286,7 +286,7 @@ test('suggestions carry words, a few products and a few shops', async () => {
   assert.deepEqual([s.products[0].name, s.products[0].priceToman, s.shops[0].name], ['ساعت اپل', 9000000, 'ساعتیکا']);
 });
 
-test('بسپی online search: sort, the answer’s own categories and sellers, and typed suggestions each re-run Snapp Pay’s search with that option', async t => {
+test('خرید با جورین online search: sort, the answer’s own categories and sellers, and typed suggestions each re-run Snapp Pay’s search with that option', async t => {
   installFoodDom(t);
   const catalog = createApi({ fetch: async () => json({ total: 0, offset: 0, limit: 10, products: [], snapshot: null, notes: [] }) });
   const { sp, store, calls } = setup();
@@ -363,7 +363,7 @@ test('the Tapsi cars card states the count and the nearest distance', async t =>
   assert.match(flat(tapsiNearbyBlock({ count: 0, nearestM: null, cars: [] })), /دیده نمی‌شود/);
 });
 
-test('بسپی: in-store shops only in the person\'s city, two-row shop strip, buyable products first', async t => {
+test('خرید با جورین: in-store shops only in the person\'s city, two-row shop strip, buyable products first', async t => {
   installFoodDom(t);
   let gpsCalls = 0; globalThis.navigator.geolocation = { getCurrentPosition: ok => { gpsCalls++; ok({ coords: { latitude: 36.2975, longitude: 59.6059 } }); } };
   const asked = [];
@@ -403,7 +403,7 @@ test('بسپی: in-store shops only in the person\'s city, two-row shop strip, b
   assert.ok(all.indexOf('بانشانی') < all.indexOf('بی‌نشانی'), 'buyable product first');
 });
 
-test('device Snapp Pay: login, resend, verify, refresh and barcode stay on the phone via BesrahNative without hitting Besrah server', async t => {
+test('device Snapp Pay: login, resend, verify, refresh and barcode stay on the phone via BesrahNative without hitting Jorin server', async t => {
   installFoodDom(t);
   const { withDeviceSnappPay, code128Image } = await import('./snapppay-device.js');
   const calls = [];

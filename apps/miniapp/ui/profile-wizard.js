@@ -1,4 +1,4 @@
-// The Besrah type wizard (owner 2026-12-08): the profile questions one at a time instead of one long page of chips.
+// The Jorin type wizard (owner 2026-12-08): the profile questions one at a time instead of one long page of chips.
 // Each step floats in, the icons of the current section drift behind it, and the end reveals the six-letter code and
 // the two-word name («چابک و وقت‌شناس»). Answers are a draft until the end (or a close), then saved once. Every step
 // can be skipped; nothing is inferred from anything but the answers. With reduced motion every animation and pause is off.
@@ -144,8 +144,8 @@ export function createProfileWizard({ questions, prefs, onSave, onClose, startAt
       ['tram_fill', 'fork_knife', 'bag_fill', 'alarm_fill'].map((name, k) => { const n = h('span', { class: 'pw-orbit__dot' }, icon(name)); setVar(n, '--k', k); return n; }));
     const again = answeredCount() > 0;
     return h('section', { class: 'pw-panel pw-intro' }, orbit,
-      h('h2', { class: 'pw-title', id: titleId, text: again ? 'تیپ بسراهی شما، دوباره' : 'تیپ بسراهی شما چیست؟' }),
-      h('p', { class: 'pw-lead', text: `${fa(Q.length)} پرسش کوتاه دربارهٔ سفر، روزمره، غذا و خرید. آخرش یک تیپ دوکلمه‌ای و یک کد شش‌حرفی می‌گیرید و بسراه پیشنهادهایش را با آن جور می‌کند.` }),
+      h('h2', { class: 'pw-title', id: titleId, text: again ? 'تیپ شما در جورین، دوباره' : 'تیپ شما در جورین چیست؟' }),
+      h('p', { class: 'pw-lead', text: `${fa(Q.length)} پرسش کوتاه دربارهٔ سفر، روزمره، غذا و خرید. آخرش یک تیپ دوکلمه‌ای و یک کد شش‌حرفی می‌گیرید و جورین پیشنهادهایش را با آن جور می‌کند.` }),
       h('ul', { class: 'pw-facts' },
         h('li', {}, icon('timer'), 'حدود دو دقیقه'),
         h('li', {}, icon('arrow_clockwise'), 'هر پرسش را می‌شود رد کرد'),
@@ -185,7 +185,7 @@ export function createProfileWizard({ questions, prefs, onSave, onClose, startAt
 
   function favsPanel(step) {
     if (!favs.length) { const s = STYLE_TO_FAV[answers.food_style]; if (s) favs = [s]; }
-    const note = h('p', { class: 'pw-lead', 'aria-live': 'polite', text: 'تا چهار دسته؛ صفحهٔ اول و پیشنهادهای بسفود با همین‌ها چیده می‌شود.' });
+    const note = h('p', { class: 'pw-lead', 'aria-live': 'polite', text: 'تا چهار دسته؛ صفحهٔ اول و پیشنهادهای جورین‌فود با همین‌ها چیده می‌شود.' });
     const chips = FAVS.map(([id, label, ic], k) => {
       const b = h('button', { type: 'button', class: 'pw-chip', 'aria-pressed': String(favs.includes(id)), onClick: () => {
         if (!favs.includes(id) && favs.length >= 4) { note.textContent = 'حداکثر چهار دسته؛ اول یکی را بردارید.'; return; }
@@ -196,7 +196,7 @@ export function createProfileWizard({ questions, prefs, onSave, onClose, startAt
       return b;
     });
     return h('section', { class: 'pw-panel pw-q' }, sectionTag(step.key),
-      h('h2', { class: 'pw-title', id: titleId, text: 'از بسفود بیشتر چه می‌گیرید؟' }), note,
+      h('h2', { class: 'pw-title', id: titleId, text: 'از جورین‌فود بیشتر چه می‌گیرید؟' }), note,
       h('div', { class: 'pw-chips', role: 'group', 'aria-labelledby': titleId }, chips),
       nav(step));
   }
@@ -216,8 +216,8 @@ export function createProfileWizard({ questions, prefs, onSave, onClose, startAt
       return node;
     });
     return h('section', { class: 'pw-panel pw-q' }, sectionTag(step.key),
-      h('h2', { class: 'pw-title', id: titleId, text: 'سقف قیمت یک کالا در بسپی؟' }),
-      h('p', { class: 'pw-lead', text: 'کالاهای گران‌تر از این در جست‌وجوی بسپی پایین‌تر می‌آیند.' }),
+      h('h2', { class: 'pw-title', id: titleId, text: 'برای یک کالا تا چقدر هزینه می‌کنید؟' }),
+      h('p', { class: 'pw-lead', text: 'کالاهای گران‌تر از این در نتایج جست‌وجوی کالا پایین‌تر می‌آیند.' }),
       h('div', { class: 'pw-opts', role: 'radiogroup', 'aria-labelledby': titleId }, opts),
       nav(step, { canSkip: true }));
   }
@@ -273,7 +273,7 @@ export function createProfileWizard({ questions, prefs, onSave, onClose, startAt
     return [
       h('div', { class: 'pw-badge pw-badge--land', 'aria-hidden': 'true' }, h('span', { class: 'pw-badge__ring' }), h('span', { class: 'pw-badge__ring pw-badge__ring--2' }),
         h('span', { class: 'pw-badge__core' }, icon(POLE_ICON[lead?.letter] ?? 'star_fill'))),
-      h('p', { class: 'pw-eyebrow', text: 'تیپ بسراهی شما' }),
+      h('p', { class: 'pw-eyebrow', text: 'تیپ شما در جورین' }),
       name,
       h('p', { class: 'pw-code', dir: 'ltr', 'aria-label': `کد تیپ: ${t.code.split('').join(' ')}` }, letters),
       t.summary?.length ? h('ul', { class: 'pw-summary' }, t.summary.map((line, k) => { const n = h('li', { text: line }); setVar(n, '--i', k); return n; })) : null,

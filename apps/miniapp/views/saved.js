@@ -12,7 +12,7 @@ export function createSavedView(ctx) {
       h('p', { class: 'view__sub', text: 'سرویس‌ها، فروشگاه‌ها و کالاهایی که خودتان ذخیره کرده‌اید؛ روی همین دستگاه.' })), body);
 
   function itemRow(item) {
-    const kind = item.kind === 'food' ? 'فروشگاه بسفود' : 'کالای بسپی';
+    const kind = item.kind === 'food' ? 'فروشگاه جورین‌فود' : 'کالای ذخیره‌شده';
     return h('article', { class: 'cm-card saved-choice', dataset: { id: item.id, kind: item.kind } },
       h('div', { class: 'saved-choice__head' },
         h('b', { text: item.title }), h('span', { class: 'fd-note', text: kind })),
@@ -39,7 +39,7 @@ export function createSavedView(ctx) {
     );
     if (!sections.length) sections.push(h('div', { class:'cm-card cm-empty saved-empty' },
       icon('heart'), h('h2', { text:'هنوز چیزی ذخیره نشده' }),
-      h('p', { text:'در صفحه سرویس‌ها یا نتایج بسفود و بسپی، گزینهٔ ذخیره را انتخاب کنید.' }),
+      h('p', { text:'در صفحه سرویس‌ها یا نتایج جورین‌فود و «خرید با جورین»، گزینهٔ ذخیره را انتخاب کنید.' }),
       h('button', {type:'button',class:'cm-btn cm-btn--sm',text:'دیدن سرویس‌ها',onClick:()=>actions.go('services') })));
     body.replaceChildren(...sections);
   }

@@ -10,13 +10,13 @@ function switchRow({ title, hint, on, iconOn, iconOff, onChange }) {
   return row;
 }
 
-// Shown only inside the Besrah Android app (window.BesrahNative). Lets the user post one test live notification so the
-// phone lists Besrah under its notification / Live view settings, then open those settings to allow it.
+// Shown only inside the Jorin Android app (window.BesrahNative). Lets the user post one test live notification so the
+// phone lists Jorin under its notification / Live view settings, then open those settings to allow it.
 export function liveNotificationCard(bridge = globalThis.window?.BesrahNative) {
   if (!bridge || typeof bridge.testLiveNotification !== 'function') return null;
   const status = h('p', { class: 'fd-note', role: 'status' });
   const live = () => { try { return bridge.liveNotifications?.() === true; } catch { return false; } };
-  const draw = msg => { status.textContent = msg ?? (live() ? 'اعلان زنده (کپسول) برای بِسراه روشن است.' : 'کپسول نوار وضعیت تا حالا روی HarmonyOS 4 دیده نشده است؛ اعلان معمولی کار می‌کند. برای امتحان یک اعلان آزمایشی بفرستید.'); };
+  const draw = msg => { status.textContent = msg ?? (live() ? 'اعلان زنده (کپسول) برای جورین روشن است.' : 'کپسول نوار وضعیت تا حالا روی HarmonyOS 4 دیده نشده است؛ اعلان معمولی کار می‌کند. برای امتحان یک اعلان آزمایشی بفرستید.'); };
   draw();
   // One small button under the «سفر در جریان» switch: the capsule did not show on HarmonyOS 4 so far, so it is a test, not a card.
   return h('div', { class: 'set-live-test' },
@@ -86,7 +86,7 @@ export function createSettingsView({ store, actions }) {
 
   const motionApply = () => actions.applyMotion?.();
   root.append(...[
-    h('header', { class: 'view__head' }, h('h1', { class: 'view__title', text: 'تنظیمات' }), h('p', { class: 'view__sub', text: 'بِسراه، به سلیقه شما.' })),
+    h('header', { class: 'view__head' }, h('h1', { class: 'view__title', text: 'تنظیمات' }), h('p', { class: 'view__sub', text: 'جورین، به سلیقه شما.' })),
     care.el,
     card('theme-title', 'ظاهر', themeTabs,
       choices('motion', 'حرکت و انیمیشن', 'رادار جست‌وجوی راننده، باز شدن کارت‌ها و جابه‌جایی نقشه', [['auto', 'مثل تنظیم گوشی'], ['reduce', 'همیشه آرام']], motionApply)),
@@ -99,7 +99,7 @@ export function createSettingsView({ store, actions }) {
       choices('rideBoost', 'پیشنهاد قیمت', 'اسلایدر «پیشنهاد قیمت» از کجا شروع شود.', [[0, 'قیمت پایه'], [1, 'یک پله بالاتر (راننده زودتر)']]),
       toggle('keepAwake', 'روشن ماندن صفحه در مسیریابی', 'وقتی «شروع مسیر» را می‌زنید، صفحه خاموش نمی‌شود؛ با پایان مسیر به حالت عادی برمی‌گردد.')),
     card('notify-title', 'اعلان‌ها',
-      bridge ? toggle('liveTrip', 'اعلان «سفر در جریان»', 'زمان‌شمار رفتن و رسیدن در نوار اعلان گوشی.') : h('p', { class: 'fd-note', text: 'اعلان «سفر در جریان» فقط در اپ اندروید بسراه است.' }),
+      bridge ? toggle('liveTrip', 'اعلان «سفر در جریان»', 'زمان‌شمار رفتن و رسیدن در نوار اعلان گوشی.') : h('p', { class: 'fd-note', text: 'اعلان «سفر در جریان» فقط در اپ اندروید جورین است.' }),
       bridge ? liveNotificationCard(bridge) : null,
       h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => actions.go?.('profile') }, 'یادآوری مترو در پروفایل'))),
     card('acc-title', 'حساب‌های متصل', h('p', { class: 'fd-note', text: 'نشست هر حساب فقط روی همین گوشی نگه داشته می‌شود؛ «جدا کردن» آن را از این گوشی پاک می‌کند.' }), accounts),
@@ -112,6 +112,6 @@ export function createSettingsView({ store, actions }) {
         h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => { store.clearRecents?.(); dataNote.textContent = 'جست‌وجوهای اخیر پاک شد.'; } }, 'پاک کردن جست‌وجوهای اخیر'),
         h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => { store.resetSettings(); motionApply(); dataNote.textContent = 'تنظیمات به حالت اول برگشت؛ صفحه را دوباره باز کنید.'; } }, 'بازگرداندن تنظیمات')),
       dataNote,
-      h('p', { class: 'fd-note set-version', text: `بسراه${bridge ? ` · اپ اندروید (پل ${fa(bridge.version())})` : ''}` }))].filter(Boolean));
+      h('p', { class: 'fd-note set-version', text: `جورین${bridge ? ` · اپ اندروید (پل ${fa(bridge.version())})` : ''}` }))].filter(Boolean));
   return { el: root, mount() { init(root); care.refresh(); }, onShow() { care.refresh(); drawAccounts(); }, syncTheme(pref) { themeItems.forEach(t => { const on = t.dataset.pref === pref; t.classList.toggle('on', on); t.setAttribute('aria-selected', String(on)); }); } };
 }

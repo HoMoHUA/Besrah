@@ -1,6 +1,6 @@
-// «حساب اسنپ‌پی»: the person logs in to their own Snapp Pay inside Besrah (number -> 6-digit SMS code) and sees their own
+// «حساب اسنپ‌پی»: the person logs in to their own Snapp Pay inside Jorin (number -> 6-digit SMS code) and sees their own
 // credit: what is left for four instalments, for end-of-month payment and for Snapp's own services, the score and the dates
-// to settle. The number and the code pass through Besrah's server to Snapp Pay's login only (not stored or logged); the
+// to settle. The number and the code pass through Jorin's server to Snapp Pay's login only (not stored or logged); the
 // session comes back to this device (store.setSnappPaySession) and the device reads the account from Snapp Pay itself.
 import { openOutside } from './open-url.js';
 import { h } from './dom.js';
@@ -17,7 +17,7 @@ const ERRORS = {
   locked: 'به‌دلیل تلاش‌های ناموفق، ورود موقتاً بسته شده است؛ کمی بعد دوباره امتحان کنید.',
   restart: 'مهلت این ورود تمام شد؛ شماره را دوباره بفرستید.',
   rate_limited: 'درخواست‌ها زیاد شد؛ کمی بعد دوباره امتحان کنید.',
-  not_configured: 'اتصال اسنپ‌پی هنوز روی سرور بسراه فعال نشده است.',
+  not_configured: 'اتصال اسنپ‌پی هنوز روی سرور جورین فعال نشده است.',
   unavailable: 'اسنپ‌پی الان پاسخ نداد؛ کمی بعد دوباره امتحان کنید.',
 };
 const faDigits = s => String(s).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
@@ -112,12 +112,12 @@ export function createSnappPayLinkCard({ api, store, onLinked = () => {}, compac
       keepFocus(el, () => {
         if (link) {
           body.replaceChildren(h('p', { class: 'pf-state', text: `وصل است (شمارهٔ …${faDigits(link.phoneHint)}).` }),
-            h('p', { class: 'fd-note', text: 'اعتبار، مانده‌ها و فروشگاه‌ها را گوشی شما مستقیم از اسنپ‌پی می‌گیرد. بسراه خریدی انجام نمی‌دهد و پرداختی نمی‌کند.' }),
+            h('p', { class: 'fd-note', text: 'اعتبار، مانده‌ها و فروشگاه‌ها را گوشی شما مستقیم از اسنپ‌پی می‌گیرد. جورین خریدی انجام نمی‌دهد و پرداختی نمی‌کند.' }),
             h('div', { class: 'fd-actions' }, unlinkBtn));
         } else {
           const intro = h('p', { class: 'fd-note', text: compact ? 'با ورود به اسنپ‌پی خودتان، اعتبار و مانده‌ها و فروشگاه‌های حضوری نزدیک را همین‌جا ببینید. نشست به‌صورت رمزگذاری‌شده روی این دستگاه نگهداری می‌شود.'
-            : 'با ورود به اسنپ‌پی خودتان، اعتبار باقی‌مانده (چهار قسط، آخر ماه و خدمات اسنپ)، امتیاز و مهلت تسویه را در بسراه می‌بینید و در بسپی کالا و فروشگاه‌های حضوری نزدیک را جست‌وجو می‌کنید. نشست اسنپ‌پی فقط روی همین دستگاه می‌ماند و برای ورود بعدی به‌صورت رمزگذاری‌شده نگهداری می‌شود. در دستگاه مشترک، پیش از ترک برنامه اتصال را قطع کنید.' });
-          const direct = api.deviceSnappPay ? h('p', { class: 'fd-note', text: 'در برنامهٔ بِسراه، شماره و کد مستقیم از گوشی شما به اسنپ‌پی می‌رود و از سرور بسراه نمی‌گذرد.' }) : null;
+            : 'با ورود به اسنپ‌پی خودتان، اعتبار باقی‌مانده (چهار قسط، آخر ماه و خدمات اسنپ)، امتیاز و مهلت تسویه را در جورین می‌بینید و در «خرید با جورین» کالا و فروشگاه‌های حضوری نزدیک را جست‌وجو می‌کنید. نشست اسنپ‌پی فقط روی همین دستگاه می‌ماند و برای ورود بعدی به‌صورت رمزگذاری‌شده نگهداری می‌شود. در دستگاه مشترک، پیش از ترک برنامه اتصال را قطع کنید.' });
+          const direct = api.deviceSnappPay ? h('p', { class: 'fd-note', text: 'در برنامهٔ جورین، شماره و کد مستقیم از گوشی شما به اسنپ‌پی می‌رود و از سرور جورین نمی‌گذرد.' }) : null;
           body.replaceChildren(...(S.step === 'phone'
             ? [intro, direct, phone, h('div', { class: 'fd-actions' }, sendBtn)].filter(Boolean)
             : [sentNote, code.el, h('p', { class: 'fd-note otp-hint', text: 'کد شش‌رقمی را بنویسید یا بچسبانید؛ با کامل شدن کد، ورود خودکار انجام می‌شود.' }), h('div', { class: 'fd-actions' }, verifyBtn, resendBtn, otherBtn)]));
@@ -156,7 +156,7 @@ export function snappPayAccountBlock(a, { onRetry, status = 'ok', history = [] }
       row('پرداخت آخر ماه (یکجا)', a.balanceToman, 'از همان اعتبار.'),
       Number.isFinite(a.snappOnlyToman) ? row('خدمات اسنپ (فقط آخر ماه)', a.snappOnlyToman, Number.isFinite(a.snappOnlyUsedToman) && a.snappOnlyUsedToman > 0 ? `${toman(a.snappOnlyUsedToman)} از آن استفاده شده.` : 'سقف جداگانه در دل همین اعتبار؛ قسطی نمی‌شود.') : null,
       Number.isFinite(a.debtToman) && a.debtToman > 0 ? row('بدهی فعلی', a.debtToman, 'با پرداخت بدهی، اعتبار دوباره آزاد می‌شود.') : null),
-    h('p', { class: 'fd-note', text: 'خرید حضوری برای همه فعال است: بارکد را به صندوقدار نشان دهید و پس از اسکن، پرداخت را در بسراه تأیید کنید.' }),
+    h('p', { class: 'fd-note', text: 'خرید حضوری برای همه فعال است: بارکد را به صندوقدار نشان دهید و پس از اسکن، پرداخت را در جورین تأیید کنید.' }),
     settle || contract ? h('p', { class: ['fd-note', (a.settlePassed || a.badDebt) && 'spay-acct__warn'], text: [settle ? `مهلت تسویه: ${settle}${a.settlePassed ? ' (گذشته است)' : ''}` : null, contract ? `پایان قرارداد: ${contract}${a.contractPassed ? ' (گذشته است)' : ''}` : null].filter(Boolean).join(' · ') }) : null,
     onRetry ? h('button', { type: 'button', class: 'cm-btn cm-btn--ghost', onClick: onRetry }, 'به‌روزرسانی اعتبار') : null,
     h('details', { class: 'spay-acct__history' },
@@ -185,7 +185,7 @@ export function createSnappPayBarcode({ snappPay }) {
     let ch = null;
     try { ch = await snappPay.eventChannel(); } catch { ch = null; }
     if (!ch || channel || !ticker) return;
-    channel = listenInStore({ ...ch, onEvent, onState: st => { listening.textContent = st === 'listening' ? 'بسراه منتظر اسکن صندوقدار است؛ پس از اسکن، پرداخت را همین‌جا تأیید می‌کنید.' : st === 'refused' || st === 'unavailable' ? 'تأیید پس از اسکن در بسراه در دسترس نیست؛ اگر صندوقدار تأیید خواست، آن را در اپ اسنپ‌پی انجام دهید.' : ''; } });
+    channel = listenInStore({ ...ch, onEvent, onState: st => { listening.textContent = st === 'listening' ? 'جورین منتظر اسکن صندوقدار است؛ پس از اسکن، پرداخت را همین‌جا تأیید می‌کنید.' : st === 'refused' || st === 'unavailable' ? 'تأیید پس از اسکن در جورین در دسترس نیست؛ اگر صندوقدار تأیید خواست، آن را در اپ اسنپ‌پی انجام دهید.' : ''; } });
   }
   const listening = h('p', { class: 'fd-note spay-barcode__listen', role: 'status' });
   function onEvent(ev) {

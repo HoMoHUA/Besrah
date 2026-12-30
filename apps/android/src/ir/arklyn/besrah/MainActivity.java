@@ -28,13 +28,31 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 /**
- * A thin, secure shell around https://besrah.arklyn.ir. The web app stays the single source of product behaviour;
+ * A thin, secure shell around https://jorin.arklyn.ir. The web app stays the single source of product behaviour;
  * the shell only adds what a browser cannot: a real "trip in progress" live notification (HarmonyOS 4.x capsule on
  * Huawei devices, a countdown notification elsewhere) and native location permission handling.
  */
 public class MainActivity extends Activity {
-    static final String HOST = "besrah.arklyn.ir";
-    static final String HOME = "https://" + HOST + "/";
+    private static final String HOST = "jorin.arklyn.ir";
+    private static final String LEGACY_HOST = "besrah.arklyn.ir";
+    private String installHost;
+
+    // WebView cookies, IndexedDB (including encrypted provider records) and preferences
+    // are scoped to one origin. Pin it once, even across subsequent Jorin updates.
+    private String selectInstallHost() {
+        android.content.SharedPreferences prefs = getSharedPreferences("web_origin", MODE_PRIVATE);
+        if (!prefs.contains("legacy")) {
+            boolean legacy = true;
+            try {
+                android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+                legacy = info.firstInstallTime <= 0 || info.firstInstallTime != info.lastUpdateTime;
+            } catch (PackageManager.NameNotFoundException ignored) { /* preserve old storage */ }
+            prefs.edit().putBoolean("legacy", legacy).apply();
+        }
+        return prefs.getBoolean("legacy", true) ? LEGACY_HOST : HOST;
+    }
+
+    private String home() { return "https://" + installHost + "/"; }
     private static final int REQ_LOCATION = 41, REQ_NOTIFY = 42;
 
     private WebView web;
@@ -50,7 +68,7 @@ public class MainActivity extends Activity {
     void showOffline() {
         try (InputStream in = getAssets().open("offline.html")) {
             String html = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-            web.loadDataWithBaseURL(HOME, html, "text/html", "utf-8", HOME);
+            web.loadDataWithBaseURL(home(), html, "text/html", "utf-8", home());
         } catch (Exception e) { /* keep the splash */ }
         hideSplash();
     }
@@ -66,7 +84,7 @@ public class MainActivity extends Activity {
     private String pendingGeoOrigin;
 
     /**
-     * A link that is not Besrah's: provider hand-offs (SnappFood, TapsiFood, sellers, maps) open in their own apps or the
+     * A link that is not Jorin's: provider hand-offs (SnappFood, TapsiFood, sellers, maps) open in their own apps or the
      * browser. An intent: address (as Chrome follows it) starts the named app or its browser fallback; geo: lists the map apps.
      */
     void handOff(Uri uri) {
@@ -76,16 +94,29 @@ public class MainActivity extends Activity {
         try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (ActivityNotFoundException ignored) { }
     }
 
-    static boolean isOurs(Uri uri) {
-        return uri != null && "https".equals(uri.getScheme()) && HOST.equals(uri.getHost()) && (uri.getPort() == -1 || uri.getPort() == 443) && uri.getUserInfo() == null;
+    private static boolean matches(Uri uri, String host) {
+        if (uri == null || !"https".equals(uri.getScheme()) || host == null) return false;
+        String authority = uri.getEncodedAuthority();
+        return host.equals(authority) || (host + ":443").equals(authority);
+    }
+
+    boolean isOurs(Uri uri) { return matches(uri, installHost); }
+
+    // Only public app links may use either name. The JS bridge and location permission
+    // stay restricted to the one origin selected for this installation.
+    private Uri appLink(Uri uri) {
+        if (isOurs(uri)) return uri;
+        if (!matches(uri, HOST) && !matches(uri, LEGACY_HOST)) return null;
+        return uri.buildUpon().encodedAuthority(installHost).build();
     }
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        installHost = selectInstallHost();
         web = new WebView(this);
         web.setBackgroundColor(0xFF061C1D);
-        // Native preloader in the app's own colours, shown until the first Besrah page has painted.
+        // Native preloader in the app's own colours, shown until the first Jorin page has painted.
         splash = new LinearLayout(this);
         splash.setOrientation(LinearLayout.VERTICAL);
         splash.setGravity(Gravity.CENTER);
@@ -135,7 +166,7 @@ public class MainActivity extends Activity {
             }
         });
         // window.open() from the page (a seller's site, a payment gateway, a provider's page): the new window is never shown;
-        // its first address is handed to Android like any other link that is not Besrah's (the WebView ignored them before).
+        // its first address is handed to Android like any other link that is not Jorin's (the WebView ignored them before).
         s.setSupportMultipleWindows(true);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
         web.setWebChromeClient(new WebChromeClient() {
@@ -170,8 +201,8 @@ public class MainActivity extends Activity {
             }
         });
 
-        Uri start = getIntent() != null ? getIntent().getData() : null;
-        web.loadUrl(isOurs(start) ? start.toString() : HOME);
+        Uri start = appLink(getIntent() != null ? getIntent().getData() : null);
+        web.loadUrl(start != null ? start.toString() : home());
         web.postDelayed(this::hideSplash, 12000);   // never leave the preloader up for ever
         handleShortcut(getIntent());
     }
@@ -199,7 +230,7 @@ public class MainActivity extends Activity {
         if (TripNotifier.showTest(this)) {
             Toast.makeText(this, "اعلان آزمایشی فرستاده شد؛ نوار وضعیت را نگاه کنید.", Toast.LENGTH_LONG).show();
         } else {
-            Toast.makeText(this, "اعلان‌های بِسراه خاموش است؛ در تنظیمات روشنش کنید.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "اعلان‌های جورین خاموش است؛ در تنظیمات روشنش کنید.", Toast.LENGTH_LONG).show();
             openNotificationSettings();
         }
     }
@@ -257,8 +288,8 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         handleShortcut(intent);
-        Uri uri = intent.getData();
-        if (isOurs(uri)) web.loadUrl(uri.toString());
+        Uri uri = appLink(intent.getData());
+        if (uri != null) web.loadUrl(uri.toString());
     }
 
     @Override

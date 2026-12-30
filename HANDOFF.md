@@ -1,5 +1,7 @@
 # Mashhad-Waze: handoff (۱۴۰۵/۰۸/۰۷، ۲۰۲۶-۱۰-۲۹)
 
+> **Jorin · جورین** — [Repository-wide brand decision](brand/JORIN.md) · [Primary URL](https://jorin.arklyn.ir/) · [Session continuity and rollout](deploy/README.md#jorin-rollout). This supersedes older product and service names. Besrah technical identifiers and the previous origin remain in use for compatibility.
+
 این سند کل وضعیت پروژه را از اول تا امروز جمع می‌کند تا روی VPS (با Claude Code) بتوانی ادامه بدهی. ترتیب: هدف، قیدها، تاریخچه‌ی تصمیم‌ها، داده‌ها، مدل، کد، تست‌ها، نتایج، باز بودن‌ها، و قدم‌های بعدی.
 
 ---

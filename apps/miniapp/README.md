@@ -1,14 +1,10 @@
-# Besrah Mini App — multi-service discovery
+# Jorin Mini App — multi-service discovery
 
 The HM7 Commerce runtime stays vendored and unmodified. This is a vanilla ES-module frontend with a strict same-origin CSP, local fonts and hand-drawn SVG service branding. No external CDN, added framework or build dependency.
 
 ## Product boundaries
 
-- Global home: city/brand banner, service tiles, names and availability. No train board, station rail, station history or automatic location request.
-- **ریل / Rail** (`metro`): line 1 and line 2, on-device nearest station, station search, route lists, station favourites and arrival boards. Exact timing is an estimate, not live train position. All data/engine logic is unchanged by this UI release.
-- **کاروان / Caravan** (`bus`), **راهیاب / Rahyab** (`route`), **سوار / Savar** (`taxi`): clearly marked unavailable. Tapping shows an explanation, never a fake working screen.
-- Global search (`ui/service-search.js`) only searches service names/categories. Station search (`ui/searchbox.js`) is inside Rail.
-- Global tabs: home, saved services, services (central hub), settings, about. Station favourites remain inside Rail. Back returns to the actual origin and restores scroll/focus; native Forward restores route state.
+[Brand and compatibility](../../brand/JORIN.md). The live tiles are مسیر با جورین (trip), جورین‌فود (food) and خرید با جورین (shop). Keep the saved IDs in services.js stable. The header offers «از جورین بپرس» and service search. Station search stays within transit. Primary tabs are home, saved, services, settings and profile. Preserve in-view history, focus, back and forward navigation.
 
 ## Code map
 
@@ -44,4 +40,4 @@ Browser acceptance: 360/390/768/1440px × both themes × home/services/metro/sav
 
 ## Deployment
 
-Public `https://besrah.arklyn.ir/` maps to `/app/` on loopback core 3080. Take a private backup of `/srv/besrah/apps/miniapp` and `packages/core/dist`; run all checks before rsync/restart. Keep data and timing code unchanged. Read back live assets/API and verify the public browser, not only localhost. A Chromium pass is not a physical Telegram-client sign-off.
+Both `https://jorin.arklyn.ir/` and the existing-session host `https://besrah.arklyn.ir/` map to `/app/` on loopback core 3080. Take a private backup of `/srv/besrah/apps/miniapp` and `packages/core/dist`; run all checks before rsync/restart. Keep data and timing code unchanged. Read back live assets/API and verify the public browser, not only localhost. A Chromium pass is not a physical Telegram-client sign-off.

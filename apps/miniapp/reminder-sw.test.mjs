@@ -34,7 +34,7 @@ function worker({ fetchImpl, timers = { setTimeout, clearTimeout } } = {}) {
 test('push stays generic: fixed title and body, never the payload', async () => {
   const w = worker();
   let work; w.handlers.push({ data: { json: () => ({ title: 'unsafe title', body: 'unsafe body' }) }, waitUntil: p => { work = p; } }); await work;
-  assert.equal(w.shown.length, 1); assert.equal(w.shown[0][0], 'بِسراه'); assert.doesNotMatch(w.shown[0][1].body, /unsafe/);
+  assert.equal(w.shown.length, 1); assert.equal(w.shown[0][0], 'جورین'); assert.doesNotMatch(w.shown[0][1].body, /unsafe/);
 });
 
 test('API calls, other origins and non-GET requests are never intercepted or cached', () => {

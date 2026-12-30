@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gradle-free build of the Besrah Android shell: aapt2 + javac + d8 + zipalign + apksigner (Android SDK 34, JDK 17).
+# Gradle-free build of the Jorin Android shell: aapt2 + javac + d8 + zipalign + apksigner (Android SDK 34, JDK 17).
 # The signing keystore is NOT in the repository: pass KEYSTORE / KS_PASS, or a local debug keystore is created outside it.
 set -euo pipefail
 SDK="${ANDROID_SDK:-/root/android-sdk}"; BT="$SDK/build-tools/34.0.0"; JAR="$SDK/platforms/android-34/android.jar"
@@ -22,4 +22,6 @@ fi
 KS_PASS="${KS_PASS:-$(cat "$(dirname "$KEYSTORE")/debug.keystore.pass")}"
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-key-alias besrah --ks-pass "pass:$KS_PASS" --out "$OUT/besrah.apk" "$OUT/aligned.apk"
 "$BT/apksigner" verify --print-certs "$OUT/besrah.apk" | head -3
-ls -la "$OUT/besrah.apk"
+# Keep the old artifact path for existing automation. Both copies have the same signature.
+cp "$OUT/besrah.apk" "$OUT/jorin.apk"
+ls -la "$OUT/jorin.apk"

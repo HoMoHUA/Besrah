@@ -1,4 +1,4 @@
-# Besrah Shop V2 — safe offline multi-merchant staging
+# Jorin Shop V2 — safe offline multi-merchant staging
 
 This code adds an **additive, offline** V2 path for seller-provided offer snapshots. It does **not** modify the existing V1 production catalog or the live `/app/api/shop/*` routes. No provider account credentials, scraping, web calls, real inventory or live prices are included.
 

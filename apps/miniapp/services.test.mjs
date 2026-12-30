@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SERVICES, homeLayout, isLive, filterServices } from './services.js';
 
-test('Besrah is one transport service; food and pay are visibly unavailable siblings', () => {
+test('Jorin keeps all three live services and their saved IDs', () => {
   assert.deepEqual(SERVICES.map(s => s.id), ['besrah', 'food', 'pay']);
   assert.deepEqual(SERVICES.filter(isLive).map(s => s.id), ['besrah', 'food', 'pay']);
   const besrah = SERVICES[0];
-  assert.equal(besrah.title, 'بسراه');
-  assert.deepEqual(besrah.action, { type: 'view', view: 'trip' }, 'Besrah opens on the map page');
+  assert.equal(besrah.title, 'مسیر با جورین');
+  assert.deepEqual(besrah.action, { type: 'view', view: 'trip' }, 'Jorin opens on the map page');
   for (const service of SERVICES) {
     assert.ok(service.subtitle && service.blurb && service.logo);
     assert.match(service.logo, /^assets\/services\/[a-z]+\.svg$/);
@@ -29,11 +29,24 @@ test('home lays out every product once, not only products marked live', () => {
 });
 
 test('global search matches product names and categories, never station records', () => {
-  assert.deepEqual(filterServices('بسراه').map(s => s.id), ['besrah']);
+  assert.deepEqual(filterServices('مسیر با جورین').map(s => s.id), ['besrah']);
   assert.deepEqual(filterServices('مترو').map(s => s.id), ['besrah']);
   assert.deepEqual(filterServices('اتوبوس').map(s => s.id), ['besrah']);
-  assert.deepEqual(filterServices('  بسفود ').map(s => s.id), ['food']);
+  assert.deepEqual(filterServices('  جورین‌فود ').map(s => s.id), ['food']);
   assert.deepEqual(filterServices('غدیر'), []);
   assert.deepEqual(filterServices(''), SERVICES);
   assert.deepEqual(filterServices('<script>'), []);
+});
+
+test('Jorin names and previous searches lead to the same views and saved IDs', () => {
+  for (const [title, view, id, ...aliases] of [
+    ['مسیر با جورین', 'trip', 'besrah', 'بِسراه'],
+    ['جورین‌فود', 'food', 'food', 'بسفود', 'جورین فود', 'Jorin Food'],
+    ['خرید با جورین', 'shop', 'pay', 'بسخرید', 'بسپی'],
+  ]) {
+    for (const query of [title, ...aliases]) {
+      const result = filterServices(query);
+      assert.deepEqual(result.map(s => [s.title, s.action.view, s.id]), [[title, view, id]], query);
+    }
+  }
 });

@@ -1,5 +1,7 @@
 # Opus55 cloud session — PROGRESS
 
+2026-12-30 · `feat/jorin-brand` · [Jorin naming and session compatibility](../../brand/JORIN.md). Rebrand spans web, Android, bot and public links. Deployment and new artwork remain separate.
+
 - Base: `main` @ `f1fe833` (HoMoHUA/Besrah; rebased from `a53dbaf` after PRs #10 and #12 landed). Branch: `opus55/transit-place-input`.
 - Push: done after the owner attached the repository; branch rebased onto current `main` and force-pushed with lease. PR opened against `main`.
 

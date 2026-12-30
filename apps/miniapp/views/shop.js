@@ -19,7 +19,7 @@ const dayLabel = iso => { const ms = Date.parse(iso ?? ''); return Number.isFini
 const faDigits = text => String(text).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 const budgetLabel = b => (b === null ? 'بدون سقف' : b % 1000 ? 'تا ' + toman(b) : b >= 1000000 && b % 1000000 === 0 ? `تا ${fa(b / 1000000)} میلیون` : `تا ${fa(b / 1000)} هزار`);
 
-// Through the shared opener: the Besrah Android app's WebView ignores window.open (see ui/open-url.js).
+// Through the shared opener: the Jorin Android app's WebView ignores window.open (see ui/open-url.js).
 function openLink(url) {
   if (typeof window === 'undefined' || !/^https:\/\/[\w.-]+\//.test(url)) return;
   openOutside(url);
@@ -347,7 +347,7 @@ export function createShopView(ctx) {
       sp.hasNext ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'fd-more'], disabled: sp.status === 'more' ? 'true' : null, onClick: () => runSnappPay(false) }, sp.status === 'more' ? 'در حال دریافت…' : 'نمایش بیشتر') : null,
       h('p', { class: 'fd-note', text: 'قیمت‌ها از اسنپ‌پی، همین لحظه. خرید در سایت خود فروشگاه انجام می‌شود و قسط اول خرید آنلاین در درگاه همان فروشگاه پرداخت می‌شود.' }));
   }
-  // «مسیر» asks where to route: Besrah's map (the branch as destination or origin; it covers Mashhad today), the phone's
+  // «مسیر» asks where to route: Jorin's map (the branch as destination or origin; it covers Mashhad today), the phone's
   // map apps or Google Maps (owner 2026-12-08).
   const canRoute = w => w.lat >= 35.9 && w.lat <= 36.7 && w.lon >= 59.0 && w.lon <= 60.2;
   const onRoute = (w, b) => openRouteChoice({ sheet: ctx.sheet, point: { lat: w.lat, lon: w.lon, name: [b.name, w.branch].filter(Boolean).join('، ').slice(0, 80) },
@@ -381,7 +381,7 @@ export function createShopView(ctx) {
 
   el.append(h('header', { class: 'metro-head' },
     backButton('بازگشت', () => actions.back()),
-    h('div', null, h('h1', null, 'بسخرید'), h('p', null, 'مقایسهٔ قیمت ثبت شدهٔ چند کالای منتخب، با منشأ و زمان هر قیمت'))),
+    h('div', null, h('h1', null, 'خرید با جورین'), h('p', null, 'مقایسهٔ قیمت ثبت شدهٔ چند کالای منتخب، با منشأ و زمان هر قیمت'))),
     ...[acctBox, barcode?.el, searchBox, body].filter(Boolean));
   drawAccount();
   draw();

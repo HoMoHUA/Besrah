@@ -1,4 +1,4 @@
-// Besrah's main page: the map first, then door-to-door routing between two real places (anywhere in Iran: car, walk and
+// Jorin's main page: the map first, then door-to-door routing between two real places (anywhere in Iran: car, walk and
 // Snapp; metro and bus only inside Mashhad, reached from the header icons). Origin, then destination, then the trip (Snapp's order).
 // Rahyab: door-to-door trip between two real places. Metro legs come from the timetable model, walk and car legs from a routing
 // service, the two station-entry constants are labelled assumptions. A leg nobody measured is shown as unknown, never as a number.
@@ -359,7 +359,7 @@ export function createTripView(ctx) {
     locateBtn.disabled = S.locating === 'locating';
     const repeated = (S.denials ?? 0) > 1;
     locateNote.textContent = ['denied', 'timeout', 'unavailable'].includes(S.locating) ? `${locationAdvice(S.locating, { repeated, inTelegram: Boolean(tg()?.initData) })} مبدأ را جست وجو کنید.`
-      : S.locating === 'ok' ? 'موقعیت دقیق شما فقط برای محاسبهٔ همین مسیر به سرور بسراه و سرویس مسیریابی نشان فرستاده می شود و ذخیره نمی شود.' : '';
+      : S.locating === 'ok' ? 'موقعیت دقیق شما فقط برای محاسبهٔ همین مسیر به سرور جورین و سرویس مسیریابی نشان فرستاده می شود و ذخیره نمی شود.' : '';
     settingsBtn.hidden = !(S.locating === 'denied' && repeated && canOpenLocationSettings(tg()));
   }
 
@@ -500,7 +500,7 @@ export function createTripView(ctx) {
       fromName: suggestion?.pickup?.street || (suggestion?.pickup ? 'مبدأ پیشنهادی' : S.from?.name),
       toName: suggestion?.dropoff?.street || (suggestion?.dropoff ? 'مقصد پیشنهادی' : S.to?.name),
       onClose: () => sheet.close(),
-      // The accepted driver on Besrah's map: the first position frames the driver and the pickup, later ones only move the car.
+      // The accepted driver on Jorin's map: the first position frames the driver and the pickup, later ones only move the car.
       onDriverLocation: followDriver(from),
     });
     openRideSheet(request, 'snapp-request-title');
@@ -819,7 +819,7 @@ export function createTripView(ctx) {
       map.redraw();
     };
   }
-  // The driver of a Tapsi ride (or of whichever side of «both at once» won) on Besrah's map, like Snapp's.
+  // The driver of a Tapsi ride (or of whichever side of «both at once» won) on Jorin's map, like Snapp's.
   function followDriver(from) {
     return loc => {
       S.ridePickup = from;
@@ -1277,7 +1277,7 @@ export function createTripView(ctx) {
       backButton('بازگشت', () => actions.back()),
       h('div', null, h('h1', null, 'نقشه و مسیر')),
       // The doors to the Mashhad metro and bus sections, right at the top of Besrah.
-      h('nav', { class: 'tp-head-links', 'aria-label': 'بخش‌های بسراه' },
+      h('nav', { class: 'tp-head-links', 'aria-label': 'بخش‌های جورین' },
         h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('metro') }, icon('tram_fill'), h('span', { text: 'مترو' })),
         h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('bus') }, icon('bus_fill'), h('span', { text: 'اتوبوس' })))),
     h('div', { class: 'tp-stage' }, map.el, navTop, recenterBtn, navBottom, rideDock),
@@ -1309,14 +1309,14 @@ export function createTripView(ctx) {
     map.recenter(S.from, 16);
     return true;
   };
-  // «از بسراه بپرس» hands over place names as typed; they fill the fields and run the usual place search, the person picks.
+  // «از جورین بپرس» hands over place names as typed; they fill the fields and run the usual place search, the person picks.
   const prefill = (key, text) => {
     if (typeof text !== 'string' || !text.trim() || !inputs[key]) return false;
     const value = text.trim().slice(0, 60);
     inputs[key].value = value; S.pick[key].q = value; search(key);
     return true;
   };
-  // Opening Besrah's map: it goes to where the person is (as Tapsi does), the pin on them and their street in the box.
+  // Opening Jorin's map: it goes to where the person is (as Tapsi does), the pin on them and their street in the box.
   // The origin stays «my current position» until they confirm or pick another; a refusal is quiet (the city centre stays).
   // `toNext`: the home card «کجا می روید؟ … از موقعیت فعلی شما» promises the destination question with the origin at the
   // person's position. When the position is found the origin is set to it and the page moves on to the destination;
@@ -1349,7 +1349,7 @@ export function createTripView(ctx) {
     if (!options?.fromText) centerOnMe({ toNext: options?.focus === 'to' && !options?.toText });
     const from = prefill('from', options?.fromText), to = prefill('to', options?.toText);
     if (from) { S.gps = false; drawChosen(); drawSubmit(); drawOrigin(); }   // a typed origin replaces «my location»
-    // Snapp's order holds on every entry: the origin first. An origin typed in «از بسراه بپرس» moves on to the destination,
+    // Snapp's order holds on every entry: the origin first. An origin typed in «از جورین بپرس» moves on to the destination,
     // and so does the home card once the person's position is found (centerOnMe above).
     if (from) setStep('to');
     if (to && from) inputs.to?.focus?.(); }, onHide() { assistantPriority = undefined; stopCars(); stopFollow(); map.stop(); if (scanStarted) { scanStarted = false; scanMap.stop(); } tripController?.abort(); for (const k of ['from', 'to']) { controllers[k]?.abort(); clearTimeout(timers[k]); } } };

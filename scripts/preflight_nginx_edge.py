@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""R2a-PB preflight: edge test through a REPLICA of the real besrah.arklyn.ir server block.
+"""R2a-PB preflight: edge test through a REPLICA of the real jorin.arklyn.ir server block.
 
 Prerequisite (done by the operator of the preflight, see docs/r2apb/RELEASE-RUNBOOK.md section 'rehearsal'):
 a private Nginx on 127.0.0.1:18443 using the real TLS certificate files, the real http-level rate zone, the real
@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 N = Path("/var/lib/besrah-preflight/nginx")
-HOST = "besrah.arklyn.ir"
+HOST = "jorin.arklyn.ir"
 BASE = f"https://{HOST}:18443"
 RES = []
 RUN = uuid.uuid4().hex[:8]  # unique report ids per run: a re-run must not collide with stored synthetic reports

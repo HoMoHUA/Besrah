@@ -1,4 +1,4 @@
-// Besrah's «open in app» page. Telegram opens it in the real browser; from here an intent: link can start the Snappfood or
+// Jorin's «open in app» page. Telegram opens it in the real browser; from here an intent: link can start the Snappfood or
 // Tapsi Food app, or a geo: link the phone's map apps (Telegram itself opens only https). Only those two providers' own
 // vendor addresses and a point inside Iran are accepted (no open redirect).
 import { APPS, androidIntent, platformOf, vendorUrl } from '../ui/app-link.js';
@@ -14,7 +14,7 @@ if (point) {
   const name = String(q.get('n') ?? '').replace(/[()\n\r<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
   const at = `${point.lat},${point.lon}`;
   const target = `geo:${at}?q=${encodeURIComponent(at + (name ? `(${name})` : ''))}`;
-  document.title = 'مسیریابی · بِسراه';
+  document.title = 'مسیریابی · جورین';
   $('title').textContent = name ? `مسیریابی تا ${name}` : 'مسیریابی';
   $('text').textContent = 'اگر فهرست مسیریاب‌ها خودبه‌خود باز نشد، دکمهٔ زیر را بزنید.';
   $('app').textContent = 'باز کردن در مسیریاب گوشی';
@@ -26,12 +26,12 @@ if (point) {
   const provider = q.get('p'), url = vendorUrl(provider, q.get('u'));
   if (!url) {
     $('title').textContent = 'این پیوند معتبر نیست';
-    $('text').textContent = 'به بِسراه برگردید و دوباره «سفارش» را بزنید.';
+    $('text').textContent = 'به جورین برگردید و دوباره «سفارش» را بزنید.';
     $('app').remove(); $('web').remove();
   } else {
     const name = APPS[provider].name;
     const target = platformOf(navigator.userAgent) === 'android' ? androidIntent(provider, url) : url;
-    document.title = `باز کردن ${name} · بِسراه`;
+    document.title = `باز کردن ${name} · جورین`;
     $('title').textContent = `باز کردن ${name}`;
     $('app').textContent = `باز کردن در اپ ${name}`;
     $('app').href = target;
