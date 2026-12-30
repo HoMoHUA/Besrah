@@ -1,4 +1,4 @@
-// Measures «از بسراه بپرس» on a Persian question set: rules alone, then rules + the live local model bridge.
+// Measures «از جورین بپرس» on a Persian question set: rules alone, then rules + the live local model bridge.
 // Usage: node scripts/ask-eval.mjs [packages/core/tests/ask/holdout-fa.json] [--no-model]
 import { readFileSync } from 'node:fs';
 import { createAsk, createBridgeModel, loadAskVocabulary } from '../packages/core/dist/ask/index.js';

@@ -1,5 +1,5 @@
 // Validation of a model's answer and the reply the person sees. Both are deterministic: the model may only choose an
-// intent and copy words that are in the question (or in Besrah's own vocabulary); every number comes from parse.ts;
+// intent and copy words that are in the question (or in Jorin's own vocabulary); every number comes from parse.ts;
 // the reply is a fixed template, so it can never contain a time, price or place the person did not write.
 import { compact, genericFood, normalize, statedBudget, INTENTS, VERTICALS, amounts, type AskParams, type Intent, type Vertical } from './parse.js';
 
@@ -51,13 +51,13 @@ export function validateModelAnswer(raw: unknown, question: string, ctx: { stati
 const VERTICAL_FA: Record<Vertical, string> = { meals: 'غذا', restaurant: 'رستوران', fast_food: 'فست‌فود', cafe: 'کافه', sweets: 'شیرینی و دسر', bakery: 'نانوایی',
   flowers: 'گل و هدیه', grocery: 'سوپرمارکت', produce: 'میوه و سبزی', protein: 'پروتئین', nuts: 'آجیل و خشکبار' };
 
-/** The one sentence shown to the person: what Besrah understood and where it is taking them. */
+/** The one sentence shown to the person: what Jorin understood and where it is taking them. */
 export function replyFor(a: AskAnswer): string {
   const p = a.params, budget = p.budget ? ` تا ${fa(p.budget)} تومان` : '';
   switch (a.intent) {
     case 'trip': return p.from ? `مسیر «${p.from}» تا «${p.to}» را باز می‌کنم؛ مکان دقیق را از فهرست انتخاب کنید.` : `مسیر تا «${p.to}» را باز می‌کنم؛ مقصد دقیق را از فهرست انتخاب کنید.`;
-    case 'food': return `${p.q ? `«${p.q}»` : VERTICAL_FA[p.vertical ?? 'meals']}${p.near ? ' نزدیک شما' : ''}${budget} را در بسفود جست‌وجو می‌کنم.`;
-    case 'shop': return `«${p.q}»${budget} را در بسپی مقایسه می‌کنم.`;
+    case 'food': return `${p.q ? `«${p.q}»` : VERTICAL_FA[p.vertical ?? 'meals']}${p.near ? ' نزدیک شما' : ''}${budget} را در جورین‌فود جست‌وجو می‌کنم.`;
+    case 'shop': return `«${p.q}»${budget} را در «خرید با جورین» مقایسه می‌کنم.`;
     case 'metro_board': return p.station ? `تابلوی ایستگاه ${p.station} را باز می‌کنم.` : 'بخش مترو را باز می‌کنم.';
     case 'bus_eta': return p.line ? `خط ${faDigits(p.line)} اتوبوس را باز می‌کنم؛ روی ایستگاه بزنید تا زمان رسیدن را ببینید.` : p.stop ? `ایستگاه «${p.stop}» را در راهنمای اتوبوس پیدا می‌کنم.` : 'راهنمای اتوبوس را باز می‌کنم.';
     default: return 'متوجه نشدم دنبال چه هستید. مثلاً بپرسید: «از کوثر تا حرم»، «پیتزا نزدیک من» یا «قطار بعدی شریعتی».';

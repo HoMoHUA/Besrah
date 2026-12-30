@@ -1,4 +1,4 @@
-// Besfood: real food search over the stored vendor/menu snapshot, with vendor menus and a hand-off to the platform.
+// Jorin Food: real food search over the stored vendor/menu snapshot, with vendor menus and a hand-off to the platform.
 // Location is only ever read after an explicit tap, rounded to ~100 m and sent only to this app's own server to sort one search.
 import { openVendor } from '../ui/vendor-open.js';
 import { h, backButton, backLink } from '../ui/dom.js';
@@ -231,7 +231,7 @@ export function createFoodView(ctx) {
       return p ? `${b.meals.map(m => ({ breakfast: 'صبحانه', lunch: 'ناهار', dinner: 'شام' })[m]).join(' و ')} در «${p.title}»` : null;
     }).filter(Boolean);
     return h('section', { class: 'cm-card fd-week-plan', 'aria-label': 'برنامهٔ هفتگی غذا' },
-      h('p', { class: 'fd-note', text: today.length ? `امروز: ${today.join('؛ ')}` : r.blocks.length ? 'امروز در برنامهٔ هفتگی شما وعده‌ای نیست.' : 'بگویید کدام روزها کجا هستید و چه غذاهایی را ترجیح می‌دهید تا بسراه سر وقت بپرسد.' }),
+      h('p', { class: 'fd-note', text: today.length ? `امروز: ${today.join('؛ ')}` : r.blocks.length ? 'امروز در برنامهٔ هفتگی شما وعده‌ای نیست.' : 'بگویید کدام روزها کجا هستید و چه غذاهایی را ترجیح می‌دهید تا جورین سر وقت بپرسد.' }),
       h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => actions.go('places') }, 'برنامهٔ هفتگی من'));
   }
 
@@ -260,7 +260,7 @@ export function createFoodView(ctx) {
       S.nearState === 'denied' && (S.denials ?? 0) > 1 && canOpenLocationSettings(globalThis.window?.Telegram?.WebApp)
         ? h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => openLocationSettings(globalThis.window?.Telegram?.WebApp) }, 'باز کردن تنظیمات موقعیت') : null,
       S.nearState === 'ok' && S.place ? h('p', { class: 'fd-note', text: `فاصله‌ها از «${S.place.title}» حساب می‌شود؛ این آدرس فقط روی همین گوشی ذخیره است.` }) : null,
-      S.nearState === 'ok' && !S.place ? h('p', { class: 'fd-note', text: 'موقعیت شما فقط برای مرتب سازی همین جست وجو به سرور بسراه فرستاده می شود (با دقت حدود ۱۰۰ متر) و ذخیره نمی شود.' }) : null,
+      S.nearState === 'ok' && !S.place ? h('p', { class: 'fd-note', text: 'موقعیت شما فقط برای مرتب سازی همین جست وجو به سرور جورین فرستاده می شود (با دقت حدود ۱۰۰ متر) و ذخیره نمی شود.' }) : null,
       h('div', { class: 'fd-quick', role: 'group', 'aria-label': 'پیشنهاد جست وجو' }, QUICK.map(q => h('button', { type: 'button', class: 'fd-quick__item', onClick: () => { S.q = q; input.value = q; if (S.fromVerticalProfile) { S.vertical = 'all'; S.fromVerticalProfile = false; } run(true); } }, q))),
       weeklyPlan());
   }
@@ -460,7 +460,7 @@ export function createFoodView(ctx) {
   el.append(
     h('header', { class: 'metro-head' },
       backButton('بازگشت', () => actions.back()),
-      h('div', null, h('h1', null, 'بسفود'), h('p', null, 'کشف غذا، کافه، شیرینی، گل و فروشگاه‌های اسنپ‌فود و تپسی‌فود؛ دسته‌ها و قیمت‌ها براساس آخرین ثبت'))),
+      h('div', null, h('h1', null, 'جورین‌فود'), h('p', null, 'کشف غذا، کافه، شیرینی، گل و فروشگاه‌های اسنپ‌فود و تپسی‌فود؛ دسته‌ها و قیمت‌ها براساس آخرین ثبت'))),
     searchBar, body);
 
   draw();

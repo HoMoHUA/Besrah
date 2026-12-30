@@ -183,7 +183,7 @@ export function createProfileView(ctx) {
   const note = text => h('p', { class: 'fd-note', text });
 
   let awaitingPhone = null;
-  const codeField = otpField({ label: 'کد تأیید بسراه' });
+  const codeField = otpField({ label: 'کد تأیید جورین' });
   async function accessAction(action) {
     if (S.busy || !S.session?.authenticated) return;
     const session = S.session;
@@ -216,8 +216,8 @@ export function createProfileView(ctx) {
     const waiting = awaitingPhone === person.phone;
     return h('div', { class: 'pf-slot' }, note('این شماره هنوز با پیامک تأیید نشده است.'),
       S.session.smsAvailable ? [
-        waiting ? codeField.el : null, waiting ? accessButton('تأیید کد بسراه', 'verify') : null,
-        accessButton(waiting ? 'ارسال دوبارهٔ کد' : 'ارسال کد تأیید بسراه', 'send'),
+        waiting ? codeField.el : null, waiting ? accessButton('تأیید کد جورین', 'verify') : null,
+        accessButton(waiting ? 'ارسال دوبارهٔ کد' : 'ارسال کد تأیید جورین', 'send'),
         note('کد به شمارهٔ همین حساب ارسال می‌شود. برای ارسال دوباره یک دقیقه صبر کنید.'),
       ] : null);
   }
@@ -263,12 +263,12 @@ export function createProfileView(ctx) {
     return [
       api.accountSetName && details('ویرایش نام', first, last,
         button('ذخیرهٔ نام', () => manage(() => api.accountSetName(first.value.trim(), last.value.trim()), 'نام شما ذخیره شد.'))),
-      person?.hasPassword && api.accountChangePassword && details('تغییر رمز عبور', note('پس از تغییر رمز، بقیهٔ نشست‌های بسراه بسته می‌شوند.'),
+      person?.hasPassword && api.accountChangePassword && details('تغییر رمز عبور', note('پس از تغییر رمز، بقیهٔ نشست‌های جورین بسته می‌شوند.'),
         old, next, again, button('ثبت رمز جدید', () => {
           if (!next.value || next.value !== again.value) { again.setCustomValidity('تکرار رمز با رمز جدید یکسان نیست.'); again.reportValidity(); return; }
           return manage(() => api.accountChangePassword(old.value, next.value), 'رمز تغییر کرد و نشست‌های دیگر بسته شدند.');
         })),
-      api.accountSessions && button('نشست‌های فعال بسراه', () => manage(() => api.accountSessions(), '')),
+      api.accountSessions && button('نشست‌های فعال جورین', () => manage(() => api.accountSessions(), '')),
       rows && h('div', { class: 'pf-slot' }, rows.map(r => [note((r.current ? 'همین نشست' : 'نشست دیگر') + ' · ورود ' + tehran(r.issued) + ' · انقضا ' + tehran(r.expires)),
           r.handle && button('بستن این نشست', () => {
             if (globalThis.confirm('نشست آغازشده در ' + tehran(r.issued) + ' بسته شود؟')) {
@@ -308,7 +308,7 @@ export function createProfileView(ctx) {
         button('لغو سفارش', () => order({ action: 'cancel', id: pending.id })))
         : [details('شارژ آزمایشی', ...[...new Set(Object.values(b.prices))].map(n => button(money(n), () => quote('deposit', n, 'test')))),
           b.ends && b.ends > b.serverTime && note('تمدید دستی · دورهٔ بعد از ' + tehran(b.ends) + ' شروع می‌شود.'),
-          note('اشتراک کامل بسراه · اعتبار باقی‌مانده حفظ می‌شود.'),
+          note('اشتراک جورین‌پلاس · اعتبار باقی‌مانده حفظ می‌شود.'),
           Object.entries(b.prices).map(([plan, amount]) => details(labels[plan] + ' · ' + money(amount),
             discount(b.original?.[plan], amount),
             comparison(plan, amount),
@@ -335,14 +335,21 @@ export function createProfileView(ctx) {
     if (S.session?.billing?.ends && S.session.trial?.status !== "trialing") return null;
     const trial = S.session?.trial;
     const deadline = trial?.endsAt ? new Date(trial.endsAt * 1000).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'medium', timeStyle: 'short' }) : '';
-    return card('pf-access', 'اشتراک بسراه',
+    return card('pf-access', 'اشتراک جورین‌پلاس',
       note(trial?.status === 'trialing' ? 'دورهٔ آزمایشی تا ' + deadline + ' به وقت تهران فعال است.'
         : trial?.status === 'expired' ? 'دورهٔ آزمایشی شما به پایان رسیده است.'
         : trial?.status === 'eligible' ? 'با انتخاب شروع، دورهٔ هفت‌روزهٔ شما همان لحظه آغاز می‌شود. این فرصت فقط یک بار در اختیار شماست.'
-        : trial?.status === 'unverified' ? 'برای شروع دورهٔ آزمایشی هفت‌روزه، شمارهٔ همراه حساب بسراه را تأیید کنید.'
+        : trial?.status === 'unverified' ? 'برای شروع دورهٔ آزمایشی هفت‌روزه، شمارهٔ همراه حساب جورین را تأیید کنید.'
         : 'دورهٔ آزمایشی هفت‌روزه هنوز فعال نیست. ورود به حساب دوره را شروع نمی‌کند.'),
       trial?.status === 'eligible' && S.session.serverTime ? note('با شروع در زمان نمایش این صفحه، پایان دوره ' + tehran(S.session.serverTime + 604800) + ' به وقت تهران است. مبلغی خودکار برداشت نمی‌شود.') : null,
       trial?.status === 'eligible' ? accessButton('شروع دورهٔ آزمایشی ۷ روزه', 'trial') : null);
+  }
+
+  // Reopen the previous origin only on request. Do not copy launch parameters or credentials.
+  function previousSessionLink() {
+    if (globalThis.location?.origin !== 'https://jorin.arklyn.ir' || globalThis.window?.BesrahNative) return null;
+    return h('a', { class: 'cm-btn cm-btn--ghost', href: 'https://besrah.arklyn.ir/', rel: 'noreferrer',
+      text: 'ادامه با ورود قبلی' });
   }
 
   function accountCard() {
@@ -350,17 +357,18 @@ export function createProfileView(ctx) {
     if (S.phase === 'user') {
       const person = S.session?.person, methods = S.session?.methods ?? [];
       const how = methods.includes('phone') ? 'شمارهٔ موبایل' : methods.includes('telegram') ? 'تلگرام' : '';
-      return card('pf-acc', 'حساب بسراه',
+      return card('pf-acc', 'حساب جورین',
         h('p', { class: 'pf-state', text: person?.firstName ? `وارد شده اید: ${person.firstName} ${person.lastName}` : `وارد شده اید${how ? ` (${how})` : ''}.` }),
         person?.phone ? h('p', { class: 'pf-phone__who' }, icon('person_crop_circle_fill'), h('span', { dir: 'ltr', text: showPhone(person.phone) })) : null,
         verification(person),
         management(person),
         h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], disabled: S.busy ? 'true' : null, onClick: logout }, 'خروج')));
     }
-    if (S.phase === 'unavailable') return card('pf-acc', 'حساب', h('p', { class: 'pf-state', text: 'ورود فعلاً در دسترس نیست.' }));
+    if (S.phase === 'unavailable') return card('pf-acc', 'حساب', h('p', { class: 'pf-state', text: 'ورود فعلاً در دسترس نیست.' }), previousSessionLink());
     // A guest: the sign-in / sign-up card (phoneCard) sits right under this one; inside Telegram its button is here too.
     const inTelegram = Boolean(tgInitData());
     return card('pf-acc', 'حساب', h('p', { class: 'pf-state', text: 'مهمان هستید.' }),
+      previousSessionLink(),
       inTelegram ? h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: 'cm-btn', disabled: S.busy ? 'true' : null, onClick: login }, S.busy ? 'در حال ورود…' : 'ورود با تلگرام')) : null);
   }
 
@@ -370,15 +378,15 @@ export function createProfileView(ctx) {
     const busy = S.wizardLoading ? 'true' : null;
     const startBtn = (label, at, ghost) => h('button', { type: 'button', class: ['cm-btn', ghost && 'cm-btn--ghost', 'pf-type__go'], disabled: busy, onClick: () => openWizard(at) },
       S.wizardLoading ? 'در حال آماده‌سازی…' : label);
-    if (S.codeError && !S.code) return card('pf-code', 'تیپ بسراه', note('تیپ شما الان محاسبه نشد؛ ترجیحات روی دستگاه سالم است.'), startBtn('ساختن تیپ من', 'intro'));
-    if (!S.code) return card('pf-code', 'تیپ بسراه', h('div', { class: 'cm-skel fd-skeleton__card' }));
+    if (S.codeError && !S.code) return card('pf-code', 'تیپ جورین', note('تیپ شما الان محاسبه نشد؛ ترجیحات روی دستگاه سالم است.'), startBtn('ساختن تیپ من', 'intro'));
+    if (!S.code) return card('pf-code', 'تیپ جورین', h('div', { class: 'cm-skel fd-skeleton__card' }));
     const t = S.code;
     if (!Array.isArray(t.axes) || t.code === 'XXXXXX') {
       return h('section', { class: ['cm-card', 'pf-type', 'pf-type--empty'], 'aria-labelledby': 'pf-code' },
         h('div', { class: 'pf-type__floats', 'aria-hidden': 'true' }, ['tram_fill', 'fork_knife', 'bag_fill', 'alarm_fill', 'cup', 'star_fill'].map((n, k) => {
           const f = h('span', { class: 'pf-type__float' }, icon(n)); setVar(f, '--k', k); return f;
         })),
-        h('p', { class: 'pf-type__eyebrow', text: 'تیپ بسراه' }),
+        h('p', { class: 'pf-type__eyebrow', text: 'تیپ جورین' }),
         h('h2', { class: 'pf-type__hero', id: 'pf-code', text: 'شما چه تیپی هستید؟' }),
         h('p', { class: 'pf-type__lead', text: `${fa(S.questions?.questions?.length ?? 14)} پرسش کوتاه دربارهٔ سفر، روزمره، غذا و خرید، یکی‌یکی. آخرش یک تیپ دوکلمه‌ای مثل «چابک و وقت‌شناس» و یک کد شش‌حرفی می‌گیرید.` }),
         startBtn('ساختن تیپ من', 'intro'),
@@ -386,7 +394,7 @@ export function createProfileView(ctx) {
     }
     const axes = t.axes.map((a, k) => axisRow(a, k, 'pf-axis'));
     const missing = (t.total ?? 0) - (t.answered ?? 0);
-    return card('pf-code', 'تیپ بسراه',
+    return card('pf-code', 'تیپ جورین',
       h('p', { class: 'pf-type__name', text: t.name }),
       h('p', { class: 'pf-code', dir: 'ltr', 'aria-label': `کد تیپ: ${t.code.split('').join(' ')}` }, t.code),
       t.summary?.length ? h('ul', { class: 'fd-notes pf-type__summary' }, t.summary.map(line => h('li', { text: line }))) : null,
@@ -408,13 +416,13 @@ export function createProfileView(ctx) {
       note('فقط مواردی که خودتان با دکمهٔ ذخیره انتخاب کرده‌اید، روی همین دستگاه نگه داشته می‌شوند. ذخیرهٔ خودکار تاریخچه وجود ندارد.'),
       items.length ? h('div', { class: 'fd-results' }, items.map(item => h('div', { class: 'cm-card about-card' },
         h('p', { class: 'pf-label', text: item.title }),
-        h('p', { class: 'fd-note', text: item.kind === 'food' ? 'فروشگاه در بسفود' : 'کالا در بسپی' }),
+        h('p', { class: 'fd-note', text: item.kind === 'food' ? 'فروشگاه در جورین‌فود' : 'کالا در «خرید با جورین»' }),
         h('div', { class: 'fd-actions' },
           h('button', { type:'button', class:['cm-btn','cm-btn--ghost','cm-btn--sm'],
             onClick:()=>actions.go(item.kind === 'food' ? 'food' : 'shop', { q:item.title, ...(item.vertical ? {vertical:item.vertical} : {}) }) }, 'پیدا کردن'),
           h('button', { type:'button', class:['cm-btn','cm-btn--ghost','cm-btn--sm'],
             onClick:()=>{store.removeSavedChoice?.(item.kind,item.id);draw();} }, 'حذف'))))) :
-        note('هنوز فروشگاه یا کالایی ذخیره نکرده‌اید. در بسفود و بسپی می‌توانید یک مورد را ذخیره کنید.'),
+        note('هنوز فروشگاه یا کالایی ذخیره نکرده‌اید. در جورین‌فود و «خرید با جورین» می‌توانید یک مورد را ذخیره کنید.'),
       items.length ? h('button', {type:'button',class:['cm-btn','cm-btn--ghost','cm-btn--sm'],
         onClick:()=>{store.clearSavedChoices?.();draw();}}, 'پاک کردن تمام ذخیره‌ها') : null);
   }
@@ -431,7 +439,7 @@ export function createProfileView(ctx) {
       h('div', { class: 'fd-actions' },
         h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: () => { store.clearRecents(); store.setPrefs({}); store.clearSavedChoices?.(); store.clearMealPlan?.(); store.clearDismissed?.(); S.message = 'ایستگاه های اخیر و ترجیحات این دستگاه پاک شد.'; draw(); refreshCode().then(draw); } }, 'پاک کردن اخیرها، ترجیحات، انتخاب‌ها و برنامهٔ غذا'),
         h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost'], onClick: async () => {
-          if (!globalThis.confirm('نشانی‌ها، برنامه‌ها، تاریخچهٔ اعتبار، اتصال سرویس‌ها، تنظیمات و ذخیره‌های محلی پاک و صفحه بازخوانی می‌شود. حساب بسراه، اطلاعات همگام‌شده و یادآورها باقی می‌مانند. سفر جاری لغو نمی‌شود. ادامه می‌دهید؟')) return;
+          if (!globalThis.confirm('نشانی‌ها، برنامه‌ها، تاریخچهٔ اعتبار، اتصال سرویس‌ها، تنظیمات و ذخیره‌های محلی پاک و صفحه بازخوانی می‌شود. حساب جورین، اطلاعات همگام‌شده و یادآورها باقی می‌مانند. سفر جاری لغو نمی‌شود. ادامه می‌دهید؟')) return;
           if (!store.clearLocalProfile()) globalThis.alert('پاک‌سازی کامل نشد. داده‌های سایت را از تنظیمات مرورگر بررسی کنید.');
           await store.flushSessions?.();
           globalThis.location.reload();
@@ -451,7 +459,7 @@ export function createProfileView(ctx) {
     const summary = places.length ? `${fa(places.length)} آدرس: ${places.map(p => p.title).join('، ')}` : 'هنوز آدرسی ذخیره نشده است (مثل خانه یا محل کار).';
     return card('pf-places', 'آدرس‌ها و برنامهٔ هفتگی',
       note(summary),
-      note(r.blocks.length ? `برنامهٔ هفتگی: ${fa(r.blocks.length)} ردیف${r.ask ? '؛ پرسش روزانهٔ غذا روشن است.' : '.'}` : 'با برنامهٔ هفتگی، بسراه سر وقت می‌پرسد غذا همراه دارید یا نه.'),
+      note(r.blocks.length ? `برنامهٔ هفتگی: ${fa(r.blocks.length)} ردیف${r.ask ? '؛ پرسش روزانهٔ غذا روشن است.' : '.'}` : 'با برنامهٔ هفتگی، جورین سر وقت می‌پرسد غذا همراه دارید یا نه.'),
       h('button', { type: 'button', class: 'cm-btn', onClick: () => actions.go('places') }, places.length ? 'مدیریت آدرس‌ها و برنامه' : 'افزودن آدرس'));
   }
 
@@ -489,7 +497,7 @@ export function createProfileView(ctx) {
     top.replaceChildren(...[shortcuts(), S.message ? h('p', { class: 'tp-status', role: 'status', text: S.message }) : null, accountCard()].filter(Boolean));
     financial.replaceChildren(...[accessCard(), sandbox(),
       card('pf-wallet', 'اعتبار و کیف پول',
-        note('اعتبار اسنپ‌پی را از حساب خودتان ببینید. شارژ و برداشت کیف پول بسراه هنوز فعال نیست.'),
+        note('اعتبار اسنپ‌پی را از حساب خودتان ببینید. شارژ و برداشت کیف پول جورین هنوز فعال نیست.'),
         h('button', { type: 'button', class: 'cm-btn cm-btn--ghost', text: 'مشاهدهٔ اعتبار اسنپ‌پی', onClick: () => actions.go('shop', { credit: true }) }))].filter(Boolean));
     // The sign-in card shows only to a guest; the type card follows it and is the door to the wizard.
     if (phoneCard) { if (S.phase === 'guest') phoneCard.el.removeAttribute('hidden'); else phoneCard.el.setAttribute('hidden', ''); }

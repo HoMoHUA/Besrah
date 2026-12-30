@@ -108,7 +108,7 @@ def feedback_payload(model_version: str, report_id: str | None = None, **over):
     return p
 
 
-FB_HEADERS = {"content-type": "application/json", "x-besrah-beta": "1", "origin": "https://besrah.arklyn.ir"}
+FB_HEADERS = {"content-type": "application/json", "x-besrah-beta": "1", "origin": "https://jorin.arklyn.ir"}
 
 
 def post_fb(payload, headers=None, real_ip=None):

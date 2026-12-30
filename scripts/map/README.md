@@ -1,4 +1,4 @@
-# Besrah street map
+# Jorin street map
 
 The map picker reads Iran OpenStreetMap tiles from the same host as the Mini App.
 It displays streets and Persian labels, lets the user pan or zoom under a fixed

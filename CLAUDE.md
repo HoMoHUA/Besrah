@@ -1,10 +1,12 @@
-# ACTIVE — Besrah / بِسراه cloud handoff (2026-11-04)
+# ACTIVE — Jorin / جورین cloud handoff (2026-11-04)
 
-> **CURRENT INSTRUCTIONS — read before the historical brief below.** This repository is the three-domain **Besrah** product, not an unfinished Mashhad-Waze Phase 0 prototype. The old brief is preserved below as historical background and is **not an implementation plan, current status report, or authoritative UI/architecture specification**.
+> **Jorin · جورین** — [Repository-wide brand decision](brand/JORIN.md) · [Primary URL](https://jorin.arklyn.ir/) · [Session continuity and rollout](deploy/README.md#jorin-rollout). This supersedes older product and service names. Besrah technical identifiers and the previous origin remain in use for compatibility.
+
+> **CURRENT INSTRUCTIONS — read before the historical brief below.** This repository is the three-domain **Jorin** product, not an unfinished Mashhad-Waze Phase 0 prototype. The old brief is preserved below as historical background and is **not an implementation plan, current status report, or authoritative UI/architecture specification**.
 
 **For Claude Code Cloud and Opus:** Read and execute [`OPUS55-CLOUD-MISSION.md`](OPUS55-CLOUD-MISSION.md) in full. Start by verifying the checked-out HEAD, code and test inventory; then implement the highest-value unblocked task, test it, commit it on a **new feature branch**, push and open a PR if permissions permit. Do **not** request another project briefing. No direct commits to `main`, merges, production deploys, credential changes or destructive operations without explicit owner authorization.
 
-**Current product:** Persian RTL, **HM7 / AzarMehr** (self-hosted) design system. Three connected services: **Transit** (place-to-place routing, metro schedule estimates, board and tracker, bus guide), **Besfood** (food/vendor search) and **Shopping** (limited sourced-offer comparison). The Intelligence Core must distinguish observed, estimated, stale and unknown facts. The product is not student-exclusive. The UI may show at most **two distinct end-to-end travel recommendations**. Never present metro schedules as live GPS, or stale prices as live prices.
+**Current product:** Persian RTL, **HM7 / AzarMehr** (self-hosted) design system. Three connected services: **Transit** (place-to-place routing, metro schedule estimates, board and tracker, bus guide), **Jorin Food** (food/vendor search) and **Shopping** (limited sourced-offer comparison). The Intelligence Core must distinguish observed, estimated, stale and unknown facts. The product is not student-exclusive. The UI may show at most **two distinct end-to-end travel recommendations**. Never present metro schedules as live GPS, or stale prices as live prices.
 
 **Authoritative reading order for current implementation:**
 1. `OPUS55-CLOUD-MISSION.md` — active autonomous mission, scope and safe operating rules.

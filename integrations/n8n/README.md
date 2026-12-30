@@ -1,4 +1,6 @@
-# Besrah Telegram metro workflows
+# Jorin Telegram metro workflows
+
+Use https://jorin.arklyn.ir/ for new Mini App buttons. Retain the workflow IDs and dedicated credentials. See [the rollout guide](../../deploy/README.md#jorin-rollout).
 
 ## Rebuild and test (no dependencies required)
 
@@ -11,7 +13,7 @@ node scripts/build-n8n-workflow.mjs
 
 Generated exports:
 
-- `besrah-metro.workflow.json`: `BesrahMetro01`, **Besrah - Metro Telegram**, inactive and entirely credential-free.
+- `besrah-metro.workflow.json`: `BesrahMetro01`, **Jorin - Metro Telegram**, inactive and entirely credential-free.
 - `besrah-metro-smoke.workflow.json`: `BesrahMetroSmoke01`, manual-only synthetic integration tests, no Telegram nodes or sends.
 
 The generator reads `data/network.json` without modifying it. Only station metadata and the existing line-1 station order are embedded; observations and timetable data remain in the core service. IDs and output are deterministic. Edit `normalize.js`/`render.js` and regenerate rather than editing generated code.

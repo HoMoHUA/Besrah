@@ -67,7 +67,7 @@ U2 روی U1 برنامه ریزی شده (`plan-u2.json` روی درختی که
 - روز عادی (شنبه تا چهارشنبه)، خط ۱: ساعت حرکت در `/next`، `/trains` و ردیاب عوض می شود (۱۰۱ ← ۱۱۰ حرکت خروجی، صفر برخورد دقیق). برای تابلوی قدیمی این **تغییر مستقیم دادهٔ نمایش داده شده** است و Beta خاموش آن را پنهان نمی کند.
 - فیلد افزوده `event_id` و دو مقدار تازهٔ `confidence`. Mini App قدیمی مقدار ناشناخته را بدون برچسب نشان می دهد (نه خطا).
 - `/api/beta` فیلد `timetable` را اضافه می کند.
-- پنجشنبه، جمعه، خط ۲، خطاها، استاتیک، بسفود و بات: بدون تغییر (parity ۱۸۶۸ درخواست، صفر تخلف).
+- پنجشنبه، جمعه، خط ۲، خطاها، استاتیک، جورین‌فود و بات: بدون تغییر (parity ۱۸۶۸ درخواست، صفر تخلف).
 
 بعد از U2: رابط R3-B برای هر بازدیدکننده (حتی با Beta خاموش) دیده می شود؛ با خاموش بودن Beta فرم برنامه ریز نمایش داده نمی شود و صفحهٔ مترو همان ساختار فهرست ایستگاه و نمای خط است (`screenshots/after-r3c-390x844-beta-off-visitor.png`). با روشن بودن Beta و انتخاب اختیاری، فرم یکپارچه دیده می شود (`screenshots/after-r3c-360x740-first-screen.png`).
 
@@ -94,13 +94,13 @@ U2 روی U1 برنامه ریزی شده (`plan-u2.json` روی درختی که
 ## ۵) smoke پس از هر مرحله
 
 بعد از U1 (عمومی، بدون ورود): `GET /api/beta` ← `journey.enabled:false` و `timetable.state:"applied"`؛ `GET /api/next?station=هفت‌تیر&limit=3&line=1` ← ۲۰۰ با `event_id`؛ `systemctl show besrah-core -p NRestarts -p MemoryCurrent` ← `NRestarts=0`؛ `journalctl -u besrah-core` بدون `BESRAH_TIMETABLE_OVERLAY`؛ پنجشنبه/جمعه همان خروجی پیش از انتشار؛ n8n و بات فعال.
-بعد از U2: hash فایل های `views/metro.js` و `format.js` روی `https://besrah.arklyn.ir/` برابر `plan-u2.json`؛ باز شدن صفحهٔ مترو در مرورگر معمولی بدون خطای کنسول؛ بدون overflow افقی.
+بعد از U2: hash فایل های `views/metro.js` و `format.js` روی `https://jorin.arklyn.ir/` برابر `plan-u2.json`؛ باز شدن صفحهٔ مترو در مرورگر معمولی بدون خطای کنسول؛ بدون overflow افقی.
 بعد از روشن کردن Beta: `journey.enabled:true`, `feedbackEnabled:false`؛ یک `GET /api/journey` معتبر ← ۲۰۰ و `eventId`.
 
 ## ۶) سنجه های پایش (۲۴ ساعت اول)
 
 - `NRestarts`, `MemoryCurrent` (سقف ۱۹۲ MiB؛ benchmark: اوج cgroup ۱۴۵٫۵ تا ۱۴۷٫۳ MiB)، OOM در `journalctl`.
-- ۵xx در لاگ Nginx برای `/api/`، `/api/journey`، تابلو و بسفود.
+- ۵xx در لاگ Nginx برای `/api/`، `/api/journey`، تابلو و جورین‌فود.
 - `event loop p95` در سه اجرای benchmark بین ۲۶٫۶ و ۲۹٫۵ms بود (مبنا ۲۴٫۶ms، بودجه ۳۰ms)، یعنی **حاشیهٔ کم**. اگر در Production ۵xx یا کندی دیده شد، اول kill switch، بعد بررسی.
 - پیش از استفاده: دیسک `/` ۸۹ درصد پر است (۴٫۴ GiB آزاد). snapshot حدود ۲۵ MiB است و مشکلی ندارد، اما رشد لاگ و `/var/lib/besrah-preflight` (۴۸ MiB، منتظر تأیید مالک) را زیر نظر داشته باشید.
 """

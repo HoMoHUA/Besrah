@@ -34,7 +34,7 @@ async function send(request: Outgoing): Promise<number> {
 export async function sendReminder(subscription: PushSubscription, vapid: Vapid, dependencies: Partial<Dependencies> = {}): Promise<number> {
   const url = validatePushEndpoint(subscription.endpoint);
   const addresses = publicPushAddresses(await boundedLookup(url.hostname, dependencies.lookup ?? (host => dnsLookup(host, { all: true, verbatim: true }))));
-  const payload = JSON.stringify({ title: 'بِسراه', body: 'یادآوری سفر تخمینی مترو؛ برای جزئیات برنامه را باز کنید.' });
+  const payload = JSON.stringify({ title: 'جورین', body: 'یادآوری سفر تخمینی مترو؛ برای جزئیات برنامه را باز کنید.' });
   const details = webpush.generateRequestDetails(subscription, payload, { TTL: 60, urgency: 'normal', contentEncoding: 'aes128gcm', vapidDetails: vapid });
   if (details.endpoint !== subscription.endpoint || !details.body) throw new Error('invalid_endpoint');
   return (dependencies.send ?? send)({ hostname: url.hostname, path: url.pathname + url.search,

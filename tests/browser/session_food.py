@@ -28,6 +28,51 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  p.evaluate("async()=>{store.clearLocalProfile();await store.flushSessions();await boot()}")
  assert p.evaluate("!store.snappSession()&&!store.snappPaySession()&&!store.tapsiSession()")
  print('PASS: restart, rotate, unlink, clear')
+ # Serve only local files at two synthetic HTTPS origins. Exercise the actual
+ # guest profile link, HttpOnly cookie isolation and the old IndexedDB encryption context.
+ from pathlib import Path
+ from urllib.parse import urlsplit
+ old, new = 'https://besrah.arklyn.ir/', 'https://jorin.arklyn.ir/'
+ with pw.chromium.launch(headless=True,args=['--no-sandbox']) as browser:
+  isolated=browser.new_context(service_workers='block',viewport={'width':320,'height':750})
+  page=isolated.new_page()
+  page.set_default_timeout(5000)
+  def local_only(route):
+   target=urlsplit(route.request.url)
+   if target.netloc not in ('besrah.arklyn.ir','jorin.arklyn.ir'): return route.abort()
+   if target.path=='/api/account/session': return route.fulfill(json={'authenticated':False,'available':True})
+   path=Path(target.path.lstrip('/') or 'index.html')
+   if '..' in path.parts or not path.is_file(): return route.fulfill(status=404,body='')
+   return route.fulfill(path=path)
+  isolated.route('**/*',local_only)
+  isolated.add_cookies([dict(url=old,name='bsr_session',value='fixture',httpOnly=True,secure=True)])
+  page.goto(old+'offline.html')
+  page.evaluate("""async()=>{
+    const {openVault}=await import('/session-vault.js'), {createStore}=await import('/store.js')
+    const vault=await openVault(localStorage)
+    const s=createStore(localStorage,{vault})
+    s.setSnappSession({access:'x'.repeat(35),refresh:'z'.repeat(21),deviceId:'11111111-2222-4333-8444-555555555555'},'1234')
+    s.setTapsiSession({accessToken:'t'.repeat(33),refreshToken:'r'.repeat(41)},'5678')
+    s.setSnappPaySession({access:'p'.repeat(31),refresh:'q'.repeat(22),expAt:null},'8765')
+    await s.flushSessions()
+    localStorage.setItem('besrah:services:v1','["besrah","food","pay"]')
+  }""")
+  page.goto(new+'?example=1#test')
+  assert not isolated.cookies(new)
+  page.locator('.sv-tile__name').first.wait_for()
+  assert page.locator('.sv-tile__name').all_text_contents()==['مسیر با جورین','جورین‌فود','خرید با جورین']
+  page.locator('#nav > button[data-view="profile"]').click()
+  page.get_by_role('link',name='ادامه با ورود قبلی').click()
+  page.wait_for_url(old)
+  assert page.evaluate('document.referrer')==''
+  assert any(c['name']=='bsr_session' and c['value']=='fixture' for c in isolated.cookies(old))
+  assert page.evaluate("""async()=>{
+    const {openVault}=await import('/session-vault.js'), {createStore}=await import('/store.js')
+    const {createServiceStore}=await import('/service-store.js')
+    const s=createStore(localStorage,{vault:await openVault(localStorage)})
+    return [s.snappLink().phoneHint,s.tapsiLink().phoneHint,s.snappPayLink().phoneHint,createServiceStore(localStorage).all()]
+  }""")==['1234','5678','8765',['besrah','food','pay']]
+  print('PASS: Jorin and previous host isolated, saved IDs and all three provider sessions preserved')
  p.goto(url)
  p.evaluate("""async()=>{const {createFoodView}=await import('/views/food.js');const base={name:'شمال',id:'s:aaa',provider:'snappfood',matched:[],rating:4,category:'غذا',openSnapshot:{},capturedAt:new Date().toISOString()};const item=name=>({name,priceState:'known',priceToman:1,finalPriceToman:1});const api={foodSearch:async()=>({vendors:[base],total:1}),foodVendor:async()=>({...base,menu:[{category:'غذاها',items:[item('پیتزا قارچ'),item('پیتزا مرغ')]},{category:'سرد',items:[item('نوشابه')]}],itemCount:3})};const actions={markView:(_,t)=>history.replaceState(t,''),pushView:(_,t)=>history.pushState(t,''),viewToken:()=>history.state,back:()=>history.back()};window.v=createFoodView({api,actions});onpopstate=e=>v.applyViewToken(e.state);document.body.replaceChildren(v.el);v.onShow()}""")
  p.get_by_text('منو و جزئیات',exact=True).click()
@@ -115,9 +160,9 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
   p.locator('#nav > button[data-view="'+tab+'"]').tap()
   p.locator('#nav > button[data-view="'+tab+'"][aria-current="page"]').first.wait_for()
   print('PASS: tab',tab)
- p.get_by_text('ارسال کد تأیید بسراه',exact=True).tap()
- p.get_by_label('کد تأیید بسراه',exact=True).fill('۱۲۳۴۵۶')
- p.get_by_text('تأیید کد بسراه',exact=True).tap()
+ p.get_by_text('ارسال کد تأیید جورین',exact=True).tap()
+ p.get_by_label('کد تأیید جورین',exact=True).fill('۱۲۳۴۵۶')
+ p.get_by_text('تأیید کد جورین',exact=True).tap()
  p.get_by_text('شروع دورهٔ آزمایشی ۷ روزه',exact=True).tap()
  p.get_by_text('به وقت تهران',exact=False).first.wait_for()
  p.get_by_text('مشاهدهٔ اعتبار اسنپ‌پی',exact=True).tap()
@@ -143,7 +188,7 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
   p.get_by_text(label,exact=True).tap()
  other=pw.request.new_context()
  assert other.post(address+'/app/api/account/phone/login',data={'phone':'09120000000','password':'Test-only-4937'}).ok
- choose('نشست‌های فعال بسراه')
+ choose('نشست‌های فعال جورین')
  p.once('dialog',lambda dialog:dialog.accept())
  choose('بستن این نشست')
  p.get_by_text('نشست انتخاب‌شده بسته شد.',exact=True).wait_for()
@@ -194,7 +239,7 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  print('PASS: offline SMS recovery and fresh sign-in')
  p.locator('#nav > button[data-view="home"]').tap()
  p.locator('.bi-panel > summary:visible').tap()
- question=p.get_by_label('پیام به دستیار بسراه',exact=True)
+ question=p.get_by_label('پیام به دستیار جورین',exact=True)
  question.fill('دو تا پیتزا و یه نوشابه')
  p.locator('.bi-form button:visible').tap()
  assert '۲۵۰٬۰۰۰' in p.locator('.bi-sum:visible').inner_text()

@@ -6,7 +6,7 @@ import android.webkit.WebView;
 import org.json.JSONObject;
 
 /**
- * window.BesrahNative, exposed to the Besrah page only. Every call re-checks that the page currently loaded is our own
+ * window.BesrahNative, exposed to the pinned Jorin page only. Every call re-checks that the page currently loaded is our own
  * origin, so a provider page opened by mistake can never drive notifications. Input is the same small, device-only trip
  * summary the web app keeps (station names, line, times); session encryption keys are held by AndroidKeyStore.
  */
@@ -36,7 +36,7 @@ final class NativeBridge {
     // The URL of the page now loaded, kept up to date by MainActivity on every navigation (JS calls arrive off the UI thread).
     private boolean fromOurPage() {
         String u = activity.currentUrl;
-        return u != null && MainActivity.isOurs(Uri.parse(u));
+        return u != null && activity.isOurs(Uri.parse(u));
     }
 
     @JavascriptInterface

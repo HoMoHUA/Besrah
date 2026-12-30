@@ -1,4 +1,8 @@
-# Besrah — Switch B
+# جورین | Jorin
+
+[ابلاغ نام‌گذاری سراسر پروژه](JORIN.md)
+
+## Legacy Switch B assets · retained until visual redesign
 
 ## Idea
 
@@ -23,4 +27,4 @@ Use citron as an accent, not low-contrast body text on white. Keep the mark's in
 - `../apps/miniapp/assets/icon-192.png` and `icon-512.png`: app/manifest icons.
 - `identity-preview.png`: presentation and small-size review.
 
-The Persian product name remains **بِسراه** in user-facing copy. The graphic identity uses **Besrah** in English, not a phonetic Persian wordmark.
+Use **جورین** and **Jorin** in copy. These original graphics are transitional.

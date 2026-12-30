@@ -1,9 +1,9 @@
-// «از بسراه بپرس» in the Mini App: when typed text should be offered as a question, what a valid answer looks like,
+// «از جورین بپرس» in the Mini App: when typed text should be offered as a question, what a valid answer looks like,
 // and which existing page an answer opens. Pure: no DOM, no network. The answer comes from POST api/ask.
 export const ASK_INTENTS = Object.freeze(['trip', 'food', 'shop', 'metro_board', 'bus_eta', 'unknown']);
 const ALLOWED = { trip: ['from', 'to'], food: ['q', 'vertical', 'budget', 'near'], shop: ['q', 'budget'], metro_board: ['station'], bus_eta: ['line', 'stop'], unknown: [] };
 
-/** A sentence, a question mark or Finglish: offer «از بسراه بپرس» first. A single Persian word is offered only when no service matches. */
+/** A sentence, a question mark or Finglish: offer «از جورین بپرس» first. A single Persian word is offered only when no service matches. */
 export function looksLikeQuestion(text) {
   const t = String(text ?? '').trim();
   return t.length >= 3 && (Boolean(askRefinement(t)) || t.split(/\s+/).length >= 2 || /[؟?]/.test(t) || /[a-z]{3,}/i.test(t));

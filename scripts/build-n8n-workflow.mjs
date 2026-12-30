@@ -6,7 +6,7 @@ const root = new URL('../', import.meta.url);
 const outputDir = new URL('integrations/n8n/', root);
 const source = name => readFileSync(new URL(name, outputDir), 'utf8');
 const network = JSON.parse(readFileSync(new URL('data/network.json', root), 'utf8'));
-const appUrl = 'https://besrah.arklyn.ir/';
+const appUrl = 'https://jorin.arklyn.ir/';
 const metro = { stations: network.stations.map(({ id, name, lat, lon, lines }) => ({ id, name, lat, lon, lines })), line1: network.lines['1'].order_vakilabad_to_airport, line2: network.lines['2'].order_tabarsi_to_fakouri, maxNearestKm: 10, appUrl };
 const stableId = name => {
   const hash = createHash('sha256').update('besrah-n8n:' + name).digest('hex');
@@ -36,12 +36,12 @@ const connections = {
 };
 const settings = { executionOrder: 'v1', timezone: 'Asia/Tehran', saveDataSuccessExecution: 'none', saveDataErrorExecution: 'none', saveManualExecutions: false, saveExecutionProgress: false };
 const production = {
-  id: 'BesrahMetro01', name: 'Besrah - Metro Telegram', active: false,
+  id: 'BesrahMetro01', name: 'Jorin - Metro Telegram', active: false,
   nodes: [
     node('Telegram Trigger', 'telegramTrigger', 1.3, { updates: ['message'], additionalFields: {} }, [20, 160], { webhookId: stableId('telegram-webhook') }),
     ...commonNodes,
     node('Telegram Send', 'telegram', 1.2, { resource: 'message', operation: 'sendMessage', chatId: '={{ $json.chat_id }}', text: '={{ $json.text }}',
-      replyMarkup: 'replyKeyboard', replyKeyboard: { rows: [{ row: { buttons: [{ text: '📍 ارسال موقعیت من', additionalFields: { request_location: true } }] } }, { row: { buttons: [{ text: 'باز کردن بِسراه', additionalFields: { web_app: { url: appUrl } } }] } }] },
+      replyMarkup: 'replyKeyboard', replyKeyboard: { rows: [{ row: { buttons: [{ text: '📍 ارسال موقعیت من', additionalFields: { request_location: true } }] } }, { row: { buttons: [{ text: 'باز کردن جورین', additionalFields: { web_app: { url: appUrl } } }] } }] },
       replyKeyboardOptions: { resize_keyboard: true, one_time_keyboard: true }, additionalFields: { parse_mode: 'HTML', appendAttribution: false, disable_web_page_preview: true },
     }, [1700, 160]),
     node('Setup Required', 'stickyNote', 1, { content: '## Setup required — inactive export\nCreate a dedicated Telegram API credential and select it on Telegram Trigger and Telegram Send. No credential references or secrets are included. Confirm HTTPS WEBHOOK_URL, localhost core connectivity and smoke assertions, then activate explicitly. Trigger v1.3 authenticates webhook requests with a generated secret token and drops pending updates on activation. Private human chats only. Execution payload saving disabled (including manual/error); do not pin or log real GPS. Radius is 10 km straight-line to nearest known station; edit maxNearestKm in Metro Data or generator then regenerate. Lines 1 and 2 are supported (line 2: headway-based, phase unmeasured). Coordinates are not walking routes. Activation remains outstanding in this export.', width: 610, height: 340 }, [480, -300]),
@@ -54,7 +54,7 @@ smokeCommonNodes.find(node => node.name === 'Core Next').parameters.queryParamet
 const smokeConnections = structuredClone(connections);
 smokeConnections['Valid Query?'].main[1] = [edge('Render Local')];
 const smoke = {
-  id: 'BesrahMetroSmoke01', name: 'Besrah - Metro Smoke (Synthetic Tests)', active: false,
+  id: 'BesrahMetroSmoke01', name: 'Jorin - Metro Smoke (Synthetic Tests)', active: false,
   nodes: [
     node('Manual Trigger', 'manualTrigger', 1, {}, [-220, 160]),
     node('Smoke Fixtures', 'code', 2, { mode: 'runOnceForAllItems', jsCode: source('smoke-fixtures.js') }, [20, 160]),

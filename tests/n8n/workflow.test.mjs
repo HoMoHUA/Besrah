@@ -59,10 +59,10 @@ test('production bot exposes the trusted HTTPS Mini App without accepting user U
   const rows = byName['Telegram Send'].parameters.replyKeyboard.rows;
   const appButton = rows.flatMap(row => row.row.buttons).find(button => button.additionalFields?.web_app);
   assert.ok(appButton, 'a real WebApp keyboard button must exist');
-  assert.equal(appButton.additionalFields.web_app.url, 'https://besrah.arklyn.ir/');
+  assert.equal(appButton.additionalFields.web_app.url, 'https://jorin.arklyn.ir/');
   const input = { message: { text: '/app', chat: { id: 123456789, type: 'private' }, from: { is_bot: false } }, appUrl: 'https://attacker.invalid/' };
   const withMetadata = vm.runInNewContext(`(function(){${byName['Metro Data'].parameters.jsCode}})()`, { $json: input });
-  assert.equal(withMetadata.json.metro.appUrl, 'https://besrah.arklyn.ir/');
+  assert.equal(withMetadata.json.metro.appUrl, 'https://jorin.arklyn.ir/');
   const normalized = vm.runInNewContext(`(function(){${byName.Normalize.parameters.jsCode}})()`, { $json: withMetadata.json });
   assert.equal(normalized.json.kind, 'app');
   assert.equal(normalized.json.reply_text.includes('attacker.invalid'), false);
@@ -71,7 +71,7 @@ test('production bot exposes the trusted HTTPS Mini App without accepting user U
 test('production export is private, inactive, credential-free and wired through the bounded localhost core', () => {
   const flow = build();
   assert.equal(flow.id, 'BesrahMetro01');
-  assert.equal(flow.name, 'Besrah - Metro Telegram');
+  assert.equal(flow.name, 'Jorin - Metro Telegram');
   assert.equal(flow.active, false);
   assert.deepEqual(flow.settings, { executionOrder: 'v1', timezone: 'Asia/Tehran', saveDataSuccessExecution: 'none', saveDataErrorExecution: 'none', saveManualExecutions: false, saveExecutionProgress: false });
   for (const node of flow.nodes) assert.equal('credentials' in node, false);

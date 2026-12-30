@@ -135,7 +135,7 @@ export function createHomeView({ actions, api, store }) {
     h('span', { class: 'hm-banner__ico', 'aria-hidden': 'true' }, icon(ico)),
     h('span', { class: 'hm-banner__title', text: title }), h('span', { class: 'hm-banner__text', text }), h('span', { class: 'hm-banner__cta', text: cta }));
   const slides = [routeBanner,
-    promo('food', 'غذا و کافهٔ نزدیک', 'منوها و قیمت‌های ثبت‌شده، مرتب به فاصله', 'بریم بسفود', 'fork_knife_fill', () => actions.go('food', { near: true })),
+    promo('food', 'غذا و کافهٔ نزدیک', 'منوها و قیمت‌های ثبت‌شده، مرتب به فاصله', 'بریم جورین‌فود', 'fork_knife_fill', () => actions.go('food', { near: true })),
     promo('shop', 'مقایسهٔ قیمت پیش از خرید', 'قیمت فروشنده‌ها کنار هم، با قسطی اسنپ‌پی', 'مقایسه کن', 'bag_fill', () => actions.go('shop'))];
   const track = h('div', { class: 'hm-banners__track', role: 'group', 'aria-label': 'معرفی سرویس ها' }, slides);
   const dots = h('div', { class: 'hm-banners__dots', 'aria-hidden': 'true' }, slides.map((_, k) => h('span', { class: 'hm-dot', dataset: { on: String(k === 0) } })));
@@ -147,7 +147,7 @@ export function createHomeView({ actions, api, store }) {
   const assistant = createAssistant({ api, store, actions });
   root.append(
     liveHost,
-    h('section', { class: 'sv-panel', 'aria-label': 'سرویس های بِسراه' }, h('div', { class: 'sv-grid' }, primary.map(tile))),
+    h('section', { class: 'sv-panel', 'aria-label': 'سرویس های جورین' }, h('div', { class: 'sv-grid' }, primary.map(tile))),
     h('section', { class: 'hm-quicks', 'aria-label': 'میان بُرها' },
       quick('مترو', 'tram_fill', () => actions.go('metro')),
       quick('اتوبوس', 'bus_fill', () => actions.go('bus')),

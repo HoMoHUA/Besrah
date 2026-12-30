@@ -1,5 +1,7 @@
 # @mashhad-waze/core (Phase 0)
 
+> **Jorin · جورین** — [Repository-wide brand decision](../../brand/JORIN.md) · [Primary URL](https://jorin.arklyn.ir/) · [Session continuity and rollout](../../deploy/README.md#jorin-rollout). This supersedes older product and service names. Besrah technical identifiers and the previous origin remain in use for compatibility.
+
 Timing engine for Line 1. Reads `../../data/network.json` and the official tables.
 
 - `src/time.ts`    Tehran clock, day type (friday / thursday / normal)

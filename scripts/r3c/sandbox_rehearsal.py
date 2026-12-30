@@ -51,7 +51,7 @@ def start():
              "ProtectKernelModules=yes", "ProtectControlGroups=yes", "RestrictSUIDSGID=yes", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6", "LockPersonality=yes",
              "CapabilityBoundingSet=", "StateDirectory=besrah-r3c-rehearsal", "StateDirectoryMode=0700", "Environment=BESRAH_JOURNEY_BETA=on",
              f"Environment=BESRAH_JOURNEY_SWITCH_FILE={ST}/ctl/control.json", "Environment=BESRAH_FEEDBACK_DIR=/var/lib/besrah-r3c-rehearsal/feedback",
-             "Environment=BESRAH_ALLOWED_ORIGINS=https://besrah.arklyn.ir", "Environment=BESRAH_JOURNEY_CALENDAR=weekday_baseline"]
+             "Environment=BESRAH_ALLOWED_ORIGINS=https://jorin.arklyn.ir", "Environment=BESRAH_JOURNEY_CALENDAR=weekday_baseline"]
     cmd = ["systemd-run", f"--unit={UNIT}", "-q", *[x for p in props for x in ("-p", p)], "/usr/bin/node", f"{ST}/srv/packages/core/dist/index.js"]
     r = sh(*cmd)
     if r.returncode:

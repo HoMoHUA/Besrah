@@ -57,7 +57,7 @@ export function createAssistant({api,store,actions,vendorId}) {
   if (!api?.assistantStatus) return {el:host,show(){},hide(){}};
   let revision=0, conversationId, seq=0, ctrl, busy=false, expires, status, timer;
   const question=h('input',{class:'fd-input',type:'text',maxlength:'200',autocomplete:'off',dir:'auto',
-    placeholder:vendorId?'مثلاً دو تا پیتزا و یه نوشابه':'مثلاً ناهار برای دو نفر تا ۴۰۰ هزار تومان','aria-label':'پیام به دستیار بسراه'});
+    placeholder:vendorId?'مثلاً دو تا پیتزا و یه نوشابه':'مثلاً ناهار برای دو نفر تا ۴۰۰ هزار تومان','aria-label':'پیام به دستیار جورین'});
   const feed=h('div',{class:'bi-feed','aria-live':'polite'}), privacy=h('div',{class:'bi-privacy'});
   const plan=h('div',{class:'bi-plan'}), preview=h('div',{class:'bi-prompt'});
   const use=h('input',{type:'checkbox'}),model=h('input',{type:'checkbox'});
@@ -127,7 +127,7 @@ export function createAssistant({api,store,actions,vendorId}) {
         nodes.push(note('اولویت از حافظه · '+priorities[data.route.priority]));
       }
       if(action.view==='shop' && action.options?.budget) nodes.push(note('سقف خرید · '+money(action.options.budget)));
-      if(action.kind==='view') nodes.push(btn('باز کردن '+({shop:'بسپی',trip:'مسیر',metro:'مترو',bus:'اتوبوس'}[action.view]??'نتایج'),()=>actions.go(action.view,action.options),true));
+      if(action.kind==='view') nodes.push(btn('باز کردن '+({shop:'خرید با جورین',trip:'مسیر',metro:'مترو',bus:'اتوبوس'}[action.view]??'نتایج'),()=>actions.go(action.view,action.options),true));
       if(action.kind==='station') nodes.push(btn('دیدن ایستگاه',()=>actions.openStation(action.name),true));
     }
     if(data.reason==='confirm_amount') nodes.push(btn('بله، همین مبلغ',()=>submit('بله'),true));
@@ -148,7 +148,7 @@ export function createAssistant({api,store,actions,vendorId}) {
       wait(false);
       await submit('نزدیک‌تر',{location:{lat:+c.latitude.toFixed(3),lon:+c.longitude.toFixed(3)}});
     } catch {
-      if(mine===seq) {wait(false);feed.replaceChildren(note('موقعیت در دسترس نیست.'),btn('بدون موقعیت، ارزان‌تر',()=>submit('ارزان‌تر')),btn('انتخاب دستی در بسفود',()=>actions.go('food')));}
+      if(mine===seq) {wait(false);feed.replaceChildren(note('موقعیت در دسترس نیست.'),btn('بدون موقعیت، ارزان‌تر',()=>submit('ارزان‌تر')),btn('انتخاب دستی در جورین‌فود',()=>actions.go('food')));}
     }
   }
   async function submit(text,extra={}) {
@@ -186,7 +186,7 @@ export function createAssistant({api,store,actions,vendorId}) {
         btn('این وعده نپرس',()=>{store.answerRoutine(due.key,'skip');preview.replaceChildren();})));
     if (tick && plan.firstChild?.dataset?.date===entries[0]?.key) return;
     const details=h('details',{open:plan.firstChild?.open,dataset:{date:entries[0]?.key??''}},h('summary',{},'برنامهٔ هفت روز آینده'),
-      note('این برنامه روی گوشی می‌ماند. فقط پرسشی که ارسال کنید به بسراه می‌رسد.'),
+      note('این برنامه روی گوشی می‌ماند. فقط پرسشی که ارسال کنید به جورین می‌رسد.'),
       amounts.length?note('جمع سقف‌های مشخص · '+money(amounts.reduce((sum,e)=>sum+e.budget,0))+' برای '+num(amounts.length)+' وعده از '+num(entries.length)):null,
       entries.map(e=>btn(e.day+' · '+meals[e.slot]+' · '+(e.dish??'انتخاب غذا')+(e.budget?' · '+money(e.budget):''),()=>open(e))),
       btn('تنظیم روزها و وعده‌ها',()=>actions.go('places')),
@@ -207,7 +207,7 @@ export function createAssistant({api,store,actions,vendorId}) {
       status=cfg;
       const form=h('form',{class:'bi-form',onSubmit:e=>{e.preventDefault();submit(question.value);}},question,send);
       panel.replaceChildren(...[
-        h('summary',{},vendorId?'از این منو بپرس':'از بسراه بپرس'),
+        h('summary',{},vendorId?'از این منو بپرس':'از جورین بپرس'),
         cfg.allowed?form:note('برای استفاده از دستیار، وضعیت اشتراک را بررسی کنید.'),
         !cfg.allowed && cfg.tariffToman ? note('تعرفهٔ پیشنهادی · ماهانه '+money(cfg.tariffToman.monthly)+'، سه‌ماهه '+money(cfg.tariffToman.quarterly)+'، سالانه '+money(cfg.tariffToman.annual)+' · فروش هنوز فعال نیست.'):null,
         !cfg.allowed?btn('حساب و اشتراک',()=>actions.go('profile')):null,

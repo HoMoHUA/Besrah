@@ -94,7 +94,7 @@ describe('miniapp static files', () => {
     expect(shell.headers['content-security-policy']).not.toMatch(/(script|style|font|connect)-src[^;]*data:/);
     expect(shell.headers['referrer-policy']).toBe('no-referrer');
     expect(shell.headers['permissions-policy']).toBe('geolocation=(self)');
-    expect(shell.body).toContain('Besrah');
+    expect(shell.body).toContain('<title>جورین | دستیار مسیر، غذا و خرید</title>');
     const again = await app.inject({ url: '/app/', headers: { 'if-none-match': shell.headers.etag as string } });
     expect(again.statusCode).toBe(304);
     expect(again.headers['content-security-policy']).toBe(CSP);

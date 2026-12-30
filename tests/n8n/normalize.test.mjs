@@ -52,10 +52,10 @@ test('commands and unknown input become safe local replies without a core reques
 });
 
 test('app command returns the configured trusted Mini App URL without a timing request', () => {
-  const result = normalize(message('/app'), { metro: { ...metro, appUrl: 'https://besrah.arklyn.ir/' } });
+  const result = normalize(message('/app'), { metro: { ...metro, appUrl: 'https://jorin.arklyn.ir/' } });
   assert.equal(result.kind, 'app');
   assert.equal(result.route, 'reply');
-  assert.ok(result.reply_text.includes('https://besrah.arklyn.ir/'));
+  assert.ok(result.reply_text.includes('https://jorin.arklyn.ir/'));
 });
 
 test('help lists every supported user-facing command', () => {
@@ -68,7 +68,7 @@ test('help lists every supported user-facing command', () => {
 test('about and privacy commands describe real limits and temporary execution retention', () => {
   const about = normalize(message('/about'));
   assert.equal(about.kind, 'about');
-  assert.ok(about.reply_text.includes('Besrah'));
+  assert.ok(about.reply_text.includes('Jorin'));
   assert.ok(about.reply_text.includes('خط ۱') && about.reply_text.includes('خط ۲'));
   assert.equal(about.reply_text.includes('خط ۲ و مسیریابی ترکیبی هنوز فعال نیستند'), false);
   assert.ok(about.reply_text.includes('مسیریابی ترکیبی هنوز فعال نیست'));
@@ -152,9 +152,9 @@ test('service radius rejects distant coordinates before line support and honors 
   assert.equal(normalize(message(undefined, { location }), { metro: { ...metro, maxNearestKm: 0.05 } }).kind, 'outside_service_area');
 });
 
-test('welcome uses the owner-approved Besrah Persian name', () => {
+test('welcome uses the owner-approved Jorin Persian name', () => {
   const result = normalize(message('/start'));
-  assert.ok(result.reply_text.includes('بِسراه'));
+  assert.ok(result.reply_text.includes('جورین'));
   assert.equal(result.reply_text.includes('بِسرَه'), false);
 });
 

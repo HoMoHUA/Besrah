@@ -20,7 +20,7 @@ const ERRORS = {
   not_registered: 'این شماره در تپسی ثبت‌نام نکرده است؛ یک بار در خود تپسی ثبت‌نام کنید.',
   blocked: 'تپسی ورود با این شماره را فعلاً نپذیرفت.',
   rate_limited: 'درخواست‌ها زیاد شد؛ چند دقیقه بعد دوباره امتحان کنید.',
-  not_configured: 'اتصال تپسی روی سرور بسراه فعال نیست.',
+  not_configured: 'اتصال تپسی روی سرور جورین فعال نیست.',
   unavailable: 'تپسی الان پاسخ نداد؛ کمی بعد دوباره امتحان کنید.',
 };
 const errorText = e => ERRORS[e?.reason] ?? ERRORS[e?.kind === 'rate_limited' ? 'rate_limited' : 'unavailable'];

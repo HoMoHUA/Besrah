@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">بِسراه</string>
+    <string name="app_name">جورین</string>
     <string name="channel_trip">سفر در جریان</string>
     <string name="channel_trip_desc">زمان حرکت و رسیدن سفری که خودتان شروع کرده‌اید؛ برآورد برنامه، نه موقعیت زنده.</string>
     <string name="trip_end">پایان سفر</string>

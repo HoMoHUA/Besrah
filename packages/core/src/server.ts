@@ -95,7 +95,7 @@ export function buildServer(opts: { assistant?: AssistantOptions; now?: () => nu
     allowedOrigins: (process.env.BESRAH_ALLOWED_ORIGINS ?? '').split(',').map(x => x.trim()).filter(Boolean), ...opts.account });
   registerAssistant(app, accounts, foodState.index, now, opts.assistant);
   registerHomeRecommendations(app, { now, limiterClock: opts.limiterClock });
-  // «از بسراه بپرس»: rules first, the local model bridge only for unclear questions (src/ask).
+  // «از جورین بپرس»: rules first, the local model bridge only for unclear questions (src/ask).
   registerAsk(app, { ...(opts.ask ? { ask: opts.ask } : {}), ...(opts.limiterClock ? { limiterClock: opts.limiterClock } : {}) });
   // Snapp ride prices (F4): the person's own session (kept on their device) or the shared service session.
   registerSnapp(app, { ...opts.snapp, ...(opts.limiterClock ? { limiterClock: opts.limiterClock } : {}), now });

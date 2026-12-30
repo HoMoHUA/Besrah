@@ -165,7 +165,7 @@ export function createBusView(ctx) {
     try { index = buildIndex(await api.busGuide()); status = 'ready'; } catch { status = 'error'; }
     paint(); if (status === 'ready') { renderRoutes(); openPendingLine(); }
   }
-  // «از بسراه بپرس» can name a line: open its stops once the guide is here; a line the guide lacks is searched (and shown missing).
+  // «از جورین بپرس» can name a line: open its stops once the guide is here; a line the guide lacks is searched (and shown missing).
   let pendingLine = null;
   function openPendingLine() {
     if (!pendingLine || !index) return;
@@ -371,7 +371,7 @@ export function createBusView(ctx) {
       h('p', { dir: 'ltr', text: `© OpenStreetMap contributors · ODbL-1.0${dateText() ? ' · ' + dateText() : ''}` })));
   paint();
   return { el: root, mount() { init(root); },
-    // «از بسراه بپرس» can preset the search text or name a line to open once the guide has loaded.
+    // «از جورین بپرس» can preset the search text or name a line to open once the guide has loaded.
     onShow(options) {
       if (typeof options?.q === 'string' && options.q !== query) { query = options.q; input.value = query; paint(); }
       if (typeof options?.line === 'string' && /^\d{1,3}([./]\d)?$/.test(options.line)) pendingLine = options.line;

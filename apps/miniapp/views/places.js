@@ -1,6 +1,6 @@
 // «آدرس‌ها و برنامهٔ هفتگی»: the person's saved addresses (as in Snapp and Tapsi) and their weekly routine built on them:
 // which days they are where, which meals they eat there, which dishes they prefer for each meal and when that meal is.
-// From that, Besrah asks one question at the right time (ui/routine.js) instead of asking every time. All on this device.
+// From that, Jorin asks one question at the right time (ui/routine.js) instead of asking every time. All on this device.
 import { h, icon, backButton } from '../ui/dom.js';
 import { fa } from '../format.js';
 import { DEFAULT_MEAL_TIMES, MAX_PLACES, MEALS, PLACE_KINDS } from '../store.js';
@@ -95,7 +95,7 @@ export function createPlacesView(ctx) {
     const places = store.places();
     return h('section', { class: 'pl-section', 'aria-labelledby': 'pl-places-h' },
       h('h2', { id: 'pl-places-h', text: 'آدرس‌های من' }),
-      h('p', { class: 'fd-note', text: 'این آدرس‌ها در بسفود، بسپی و مسیریابی به‌عنوان «کجا هستید؟» یا مبدأ انتخاب می‌شوند. فقط روی همین گوشی ذخیره می‌شوند.' }),
+      h('p', { class: 'fd-note', text: 'این آدرس‌ها در جورین‌فود، «خرید با جورین» و مسیریابی به‌عنوان «کجا هستید؟» یا مبدأ انتخاب می‌شوند. فقط روی همین گوشی ذخیره می‌شوند.' }),
       places.length ? h('ul', { class: 'pl-list' }, places.map(p => h('li', { class: 'pl-item cm-card' },
         h('span', { class: 'pl-item__icon', 'aria-hidden': 'true' }, icon(PLACE_ICONS[p.kind])),
         h('div', { class: 'pl-item__text' }, h('b', { text: placeLabel(p) }), h('small', { text: p.title !== PLACE_KINDS[p.kind] ? PLACE_KINDS[p.kind] : 'روی نقشه' })),
@@ -182,7 +182,7 @@ export function createPlacesView(ctx) {
     const used = [...new Set(r.blocks.flatMap(b => b.meals))];
     return h('section', { class: 'pl-section', 'aria-labelledby': 'pl-routine-h' },
       h('h2', { id: 'pl-routine-h', text: 'برنامهٔ هفتگی من' }),
-      h('p', { class: 'fd-note', text: 'بگویید کدام روزها کجا هستید و کدام وعده‌ها را آنجا می‌خورید. بسراه فقط یک بار در روز، چند ساعت پیش از وعده، می‌پرسد غذا همراه دارید یا نه؛ اگر نه، ارزان‌ترین غذاهای دلخواهتان را نزدیک همان آدرس نشان می‌دهد.' }),
+      h('p', { class: 'fd-note', text: 'بگویید کدام روزها کجا هستید و کدام وعده‌ها را آنجا می‌خورید. جورین فقط یک بار در روز، چند ساعت پیش از وعده، می‌پرسد غذا همراه دارید یا نه؛ اگر نه، ارزان‌ترین غذاهای دلخواهتان را نزدیک همان آدرس نشان می‌دهد.' }),
       !places.length ? h('p', { class: 'empty-state', text: 'برای ساختن برنامه، اول یک آدرس ذخیره کنید.' }) : null,
       r.blocks.length ? h('ul', { class: 'pl-list' }, r.blocks.map(b => {
         const p = places.find(x => x.id === b.placeId);

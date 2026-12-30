@@ -1,7 +1,7 @@
 // Opening a vendor in the Snappfood or Tapsi Food APP, not in a browser: people are logged in to the apps, not to the
 // websites. Android: an `intent:` link that names the app's package and carries the vendor's own https address, so the
 // app's link handler opens the vendor page; when the app is not installed, Chrome follows the browser fallback to the
-// website. Telegram's own WebView does not follow `intent:` links, so inside Telegram the link goes through Besrah's small
+// website. Telegram's own WebView does not follow `intent:` links, so inside Telegram the link goes through Jorin's small
 // «open» page in the real browser first (open/index.html), where the tap on «باز کردن در اپ» starts the intent.
 // iPhone: the plain https address (both apps take their own links there).
 export const APPS = Object.freeze({
@@ -29,12 +29,12 @@ export function androidIntent(provider, url) {
 
 export const platformOf = ua => (/Android/i.test(ua ?? '') ? 'android' : /iPhone|iPad|iPod/i.test(ua ?? '') ? 'ios' : 'desktop');
 
-/** Besrah's own «open in app» page for a vendor (used from inside Telegram). */
+/** Jorin's own «open in app» page for a vendor (used from inside Telegram). */
 export const bouncePage = (provider, url, base = './') => `${base}open/?p=${encodeURIComponent(provider)}&u=${encodeURIComponent(url)}`;
 
 /**
  * How to open a vendor from here. Returns { how, url }:
- * - 'telegram': open `url` (Besrah's page) in the real browser with Telegram.WebApp.openLink, which then starts the app;
+ * - 'telegram': open `url` (Jorin's page) in the real browser with Telegram.WebApp.openLink, which then starts the app;
  * - 'navigate': set location to `url` (an intent: link, or the https address that the app claims);
  * - 'tab': open the website in a new tab (desktop);
  * - null when the address is not a provider vendor address.
@@ -44,7 +44,7 @@ export function openPlan(provider, url, { ua = '', inTelegram = false, origin = 
   if (!safe) return null;
   const platform = platformOf(ua);
   if (platform === 'desktop') return { how: inTelegram ? 'telegram' : 'tab', url: safe };
-  if (inTelegram) return { how: 'telegram', url: platform === 'android' ? new URL(bouncePage(provider, safe, './'), origin || 'https://besrah.arklyn.ir/app/').href : safe };
+  if (inTelegram) return { how: 'telegram', url: platform === 'android' ? new URL(bouncePage(provider, safe, './'), origin || 'https://jorin.arklyn.ir/').href : safe };
   return { how: 'navigate', url: platform === 'android' ? androidIntent(provider, safe) : safe };
 }
 

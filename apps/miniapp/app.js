@@ -1,4 +1,4 @@
-// Besrah Mini App entry. Vanilla ES modules, no build step. The page is a super-app style home built from the
+// Jorin Mini App entry. Vanilla ES modules, no build step. The page is a super-app style home built from the
 // HM7 Commerce design system; all data comes from api/stations and api/next (schedule-based estimates).
 import { createApi } from './api.js';
 import { createSequencer } from './async.js';
@@ -39,7 +39,7 @@ import { createSnappInsights } from './snapp-insights.js';
 import { createSnappPay } from './snapppay.js';
 import { isSupported, lineLabel } from './format.js';
 
-const TITLES = { home: 'خانه', metro: 'بسراه', bus: 'اتوبوس', food: 'بسفود', trip: 'نقشه و مسیر', shop: 'بسپی', saved: 'ذخیره ها', services: 'سرویس ها', favourites: 'ایستگاه های من', settings: 'تنظیمات', profile: 'پروفایل', places: 'آدرس‌ها و برنامهٔ هفتگی', about: 'درباره' };
+const TITLES = { home: 'خانه', metro: 'مترو', bus: 'اتوبوس', food: 'جورین‌فود', trip: 'مسیر با جورین', shop: 'خرید با جورین', saved: 'ذخیره ها', services: 'سرویس ها', favourites: 'ایستگاه های من', settings: 'تنظیمات', profile: 'پروفایل', places: 'آدرس‌ها و برنامهٔ هفتگی', about: 'درباره' };
 const navigation = createNavigation();
 try { history.replaceState({ besrahRoute: 'home', besrahIndex: 0 }, ''); } catch { /* embedded browser */ }
 
@@ -58,7 +58,7 @@ const vault = await openVault(safeStorage, window.BesrahNative, () => {
 });
 const store = createStore(safeStorage, { vault });
 const serviceStore = createServiceStore(safeStorage);
-// Inside the Besrah Android app the phone talks to Snapp and Snapp Pay itself (snapp-device.js, snapppay-device.js); elsewhere through this app's server.
+// Inside the Jorin Android app the phone talks to Snapp and Snapp Pay itself (snapp-device.js, snapppay-device.js); elsewhere through this app's server.
 const api = (() => {
   const base = createApi();
   const native = window.BesrahNative;
@@ -171,7 +171,7 @@ function showRoute(view, options = {}, scroll = 0) {
   nav.dataset.active = activeNav(view);
   nav.querySelectorAll('[data-view]').forEach(button => button.setAttribute('aria-current', button.dataset.view === activeNav(view) ? 'page' : 'false'));
   window.scrollTo(0, scroll);
-  document.title = `${TITLES[view]} · Besrah`;
+  document.title = `${TITLES[view]} · جورین`;
   if (view === 'metro' && state.get().status === 'ready' && !views.metro.isUnified()) loadRecent();
   updateBack();
 }
@@ -328,7 +328,7 @@ const actions = {
     else if (action.id === 'open') openStation(action.station);
     else if (action.id === 'about') go('about');
   },
-  // «از بسراه بپرس»: the server understands the question (rules first, a model only when unclear); Besrah then opens
+  // «از جورین بپرس»: the server understands the question (rules first, a model only when unclear); Jorin then opens
   // the matching page with the person's own words. The reply is a fixed sentence built on the server.
   async ask(text) {
     const view = state.get().view;
@@ -336,7 +336,7 @@ const actions = {
     if (follow) {
       askSeq.cancel();
       let message;
-      if (follow.kind === 'missing') message = 'ابتدا غذا یا کالای موردنظر را از بسراه بپرسید؛ سپس می‌توانید نتیجه را تغییر دهید.';
+      if (follow.kind === 'missing') message = 'ابتدا غذا یا کالای موردنظر را از جورین بپرسید؛ سپس می‌توانید نتیجه را تغییر دهید.';
       else if (follow.kind === 'unsupported') message = 'مرتب‌سازی نزدیک‌ترین برای این جست‌وجوی کالا پشتیبانی نمی‌شود؛ از بخش خرید حضوری استفاده کنید.';
       else if (views[follow.view]?.refineAsk?.(follow.refinement)) {
         askSession.remember(view);
@@ -344,7 +344,7 @@ const actions = {
           ? 'نتایج همین جست‌وجو را بر اساس قیمت مرتب می‌کنم؛ هزینهٔ نهایی ممکن است متفاوت باشد.'
           : 'نتایج را بر اساس فاصله مرتب می‌کنم؛ اگر موقعیت در دسترس نباشد، جست‌وجوی عادی ادامه دارد.';
       } else message = 'این تغییر در حالت فعلی جست‌وجو قابل انجام نیست؛ ابتدا جست‌وجوی غذا یا کالا را باز کنید.';
-      return toast({ title: 'از بسراه بپرس', text: message, icon: 'ellipsis_bubble', tone: 'info', life: 4800 });
+      return toast({ title: 'از جورین بپرس', text: message, icon: 'ellipsis_bubble', tone: 'info', life: 4800 });
     }
     askSession.clear();
     // A slow answer first shows «در حال فهم پرسش…»; only the newest request may update the toast or navigate.
@@ -361,11 +361,11 @@ const actions = {
     if (outcome.stale) { waiting?.dismiss?.(); return; }
     const say = options => waiting?.update ? waiting.update(options) : toast(options);
     if (!outcome.ok) {
-      return say({ title: 'از بسراه بپرس', text: outcome.error?.kind === 'rate_limited' ? 'پرسش‌ها زیاد شد؛ چند ثانیه بعد دوباره بپرسید.' : 'الان نتوانستم پرسش را بفهمم؛ دوباره امتحان کنید.', icon: 'info_circle_fill', tone: 'warning', life: 4200 });
+      return say({ title: 'از جورین بپرس', text: outcome.error?.kind === 'rate_limited' ? 'پرسش‌ها زیاد شد؛ چند ثانیه بعد دوباره بپرسید.' : 'الان نتوانستم پرسش را بفهمم؛ دوباره امتحان کنید.', icon: 'info_circle_fill', tone: 'warning', life: 4200 });
     }
     const result = outcome.value;
     const route = askRoute(result);
-    say({ title: 'از بسراه بپرس', text: result.reply, icon: route.kind === 'none' ? 'questionmark_circle' : 'ellipsis_bubble', tone: 'info', life: route.kind === 'none' ? 6000 : 4200 });
+    say({ title: 'از جورین بپرس', text: result.reply, icon: route.kind === 'none' ? 'questionmark_circle' : 'ellipsis_bubble', tone: 'info', life: route.kind === 'none' ? 6000 : 4200 });
     if (route.kind === 'view') { go(route.view, route.options); askSession.remember(route.view); }
     else if (route.kind === 'station') openStation(route.name);
   },
@@ -378,9 +378,9 @@ const actions = {
   },
 };
 
-// Personal Snapp Pay. Login, refresh and barcode issuance use the Besrah server.
+// Personal Snapp Pay. Login, refresh and barcode issuance use the Jorin server.
 const snappPay = typeof api.snappPayLogin === 'function' ? createSnappPay({ api, store }) : null;
-// The person's own Snapp account (rating, debt, discount codes, past rides): memory only, shared by Profile, trip and بسخرید.
+// The person's own Snapp account (rating, debt, discount codes, past rides): memory only, shared by Profile, trip and خرید با جورین.
 const snappInsights = createSnappInsights({ api, store });
 store.subscribe?.(key => { if (key === 'snapp' && !store.snappSession?.()) snappInsights.clear(); });
 const ctx = { state, store, serviceStore, actions, api, sheet, snappPay, snappInsights };
@@ -397,9 +397,9 @@ views.favourites = createFavouritesView(ctx);
 views.about = createAboutView(ctx);
 views.profile = createProfileView(ctx);
 views.places = createPlacesView(ctx);
-// Besrah is one service with two tabs; both views get the same switcher under their header.
+// Jorin Transit is one service with two tabs; both views get the same switcher under their header.
 for (const id of ['metro']) {
-  views[id].el.querySelector('.metro-head')?.after(segmented({ tabs: TRANSPORT_TABS, active: id, label: 'بخش های بسراه', onSelect: tab => actions.swap(tab) }));
+  views[id].el.querySelector('.metro-head')?.after(segmented({ tabs: TRANSPORT_TABS, active: id, label: 'بخش های جورین', onSelect: tab => actions.swap(tab) }));
 }
 
 /* ── header: search + menu ── */
@@ -408,7 +408,7 @@ const search = createServiceSearch({
   onPick: actions.serviceAction, onAsk: text => actions.ask(text),
 });
 
-rotatePlaceholder({ input: $('#q'), phrases: ['جست وجو', 'مترو مشهد', 'خط های اتوبوس', 'مسیر مکان به مکان', 'سفارش غذا بسفود', 'مقایسه قیمت کالا'] });
+rotatePlaceholder({ input: $('#q'), phrases: ['جست وجو', 'مترو مشهد', 'خط های اتوبوس', 'مسیر مکان به مکان', 'غذا و کافه در جورین‌فود', 'مقایسه قیمت کالا'] });
 
 let menuApi = null;
 function paintMenu() {

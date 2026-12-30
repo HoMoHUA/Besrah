@@ -1,4 +1,4 @@
-/* Besrah Mini App — app-specific layout only.
+/* Jorin Mini App — app-specific layout only.
    Colour, material, motion and every control come from the HM7 Commerce bundle (cm-*, hm7-*) and skin.css;
    this file places things: the phone-width column, the hero, the lamp panel, rails, lists and the sheet. */
 
@@ -455,7 +455,7 @@ a, button { text-decoration: none !important; }
 /* The raised hub is already the selected affordance; a second magnified copy collides with it. */
 .app-nav[data-active="services"] .hm7-lens { visibility: hidden; }
 
-/* ── Besrah ride switch and static bus guide ── */
+/* ── Jorin ride switch and static bus guide ── */
 .ride-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
 .ride-tab { min-height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font: 800 15px var(--font-sans); cursor: pointer; }
 .ride-tab.is-active { background: var(--ink); color: var(--bg); }
@@ -468,7 +468,7 @@ a, button { text-decoration: none !important; }
 .bus-line__ref--express { background: #d97706; color: #fff; font-size: 13px; font-weight: 800; min-width: 72px; }
 .bus-note--express { color: #d97706; font-weight: 600; }
 
-/* BesFood View Styles — Integrated with Besrah Design System */
+/* Jorin Food View Styles — Integrated with Jorin Design System */
 .view--food { display: grid; gap: 14px; align-content: start; padding-bottom: 40px; }
 .food-controls { display: grid; gap: 12px; background: var(--surface); padding: 16px; border-radius: 20px; border: 1px solid var(--line); box-shadow: var(--shadow-card); }
 .control-group__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -753,7 +753,7 @@ a, button { text-decoration: none !important; }
 .brand-banner { min-height: 236px; }
 .brand-banner__copy { width: 62%; }
 
-/* Besfood search (R4): search box, filter chips, vendor cards with real menu lines, vendor menu page. */
+/* Jorin Food search (R4): search box, filter chips, vendor cards with real menu lines, vendor menu page. */
 .fd-search { position: sticky; top: 0; z-index: 4; padding: 4px 0 8px; background: var(--bg); }
 .fd-input { width: 100%; box-sizing: border-box; min-height: 48px; padding: 0 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 600 15px var(--font-sans); }
 .fd-input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -1042,7 +1042,7 @@ a, button { text-decoration: none !important; }
   .bus-eta-row__time.is-now { font-size: 13px; }
 }
 
-/* «از بسراه بپرس» in the header search: the asked text under the label, the bubble in the accent colour. */
+/* «از جورین بپرس» in the header search: the asked text under the label, the bubble in the accent colour. */
 .search-option--ask .hms { color: var(--accent); }
 .search-option--ask small { display: block; overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -1084,7 +1084,7 @@ a, button { text-decoration: none !important; }
 .snapp-best__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .snapp-best__actions .cm-btn { flex: 1 1 140px; }
 
-/* F6: Snapp Pay in Profile and بسپی */
+/* F6: Snapp Pay in Profile and خرید با جورین */
 .spay-link .fd-input { margin-top: 4px; text-align: left; letter-spacing: .04em; }
 .spay-link--compact { margin-bottom: 10px; }
 .spay-acct-box { margin: 0 0 10px; }
@@ -1115,7 +1115,7 @@ a, button { text-decoration: none !important; }
 .spay-branch { display: grid; gap: 6px; padding: 12px 14px; }
 .spay-branch__addr { margin: 0; font: 600 12.5px/1.8 var(--font-sans); color: var(--ink); }
 
-/* Provider pictures in Besfood (2026-11 rescan): vendor logo and item thumbnails, fixed sizes, no layout shift. */
+/* Provider pictures in Jorin Food (2026-11 rescan): vendor logo and item thumbnails, fixed sizes, no layout shift. */
 .fd-logo { flex: none; width: 40px; height: 40px; border-radius: 12px; object-fit: cover; background: var(--surface-2); }
 .fd-logo--lg { width: 56px; height: 56px; border-radius: 16px; }
 .fd-card__head:has(.fd-logo) { align-items: center; gap: 10px; }
@@ -1166,7 +1166,7 @@ a, button { text-decoration: none !important; }
 .spay-barcode__number { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .spay-barcode__time { margin: 0; color: var(--muted); font-size: .9rem; }
 
-/* Besrah map-first page: the map is the stage; metro and bus sit in a corner card that opens over it. */
+/* Jorin map-first page: the map is the stage; metro and bus sit in a corner card that opens over it. */
 .tp-map { --map-from: #0A5556; --map-to: #d66a34; --map-driver: #0891b2; --map-car: #5b6b73; --map-alt: #1f8a5b; }
 .tp-stage { position: relative; display: grid; gap: 8px; margin-block-end: 12px; }
 .tp-map--inline .tp-map__viewport canvas { height: min(52vh, 440px); }
@@ -1179,7 +1179,7 @@ a, button { text-decoration: none !important; }
 .tp-corner > summary span { font-size: .75rem; color: var(--muted); }
 .tp-corner__body { padding: 0 12px 12px; display: grid; gap: 8px; width: min(300px, 80vw); }
 
-/* Map-first Besrah page, full height like a ride app: the map fills the screen under the header, the actions float on it. */
+/* Map-first Jorin page, full height like a ride app: the map fills the screen under the header, the actions float on it. */
 .tp-map--inline .tp-map__viewport canvas { height: calc(100dvh - var(--safe-top, 0px) - var(--bottom-nav-h) - var(--safe-bottom) - 150px); min-height: 360px; max-height: none; }
 .tp-map--inline .tp-map__actions { position: absolute; inset-inline: 12px; inset-block-end: 12px; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; }
 .tp-map--inline .tp-map__actions [hidden] { display: none; }
@@ -1447,7 +1447,7 @@ body.is-navigating .app-nav, body.is-navigating .edge--bottom { display: none; }
 .tp-actions .tp-start { flex: 1 1 100%; min-height: 50px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; font-weight: 800; }
 .tp-actions .tp-start .hms { font-size: 20px; }
 .tp-actions .cm-btn--sm { flex: 1 1 auto; min-height: 44px; }
-/* Besfood item view: one dish per row, cheapest first */
+/* Jorin Food item view: one dish per row, cheapest first */
 .fd-dish { display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: start; padding: 12px; }
 .fd-dish .fd-thumb { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; }
 .fd-thumb--empty { display: block; width: 56px; height: 56px; border-radius: 12px; background: color-mix(in srgb, var(--line) 60%, transparent); }
@@ -1566,7 +1566,7 @@ html[data-theme="dark"] .pl-danger { color: #FDA29B; }
 .snapp-usual__sub { color: var(--muted, var(--ink)); font: 500 12.5px var(--font-sans); }
 .snapp-usual--high { border-color: color-mix(in srgb, var(--danger, #b3261e) 40%, var(--line)); }
 
-/* «همهٔ اسنپ» in بسخرید: one search across Snappfood, SnappMarket, SnappShop and Snapp Pay */
+/* «همهٔ اسنپ» in خرید با جورین: one search across Snappfood, SnappMarket, SnappShop and Snapp Pay */
 .snapp-super { display: grid; gap: 14px; }
 .snapp-super__group { display: grid; gap: 6px; }
 .snapp-super__title { margin: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font: 700 15px var(--font-sans); }
@@ -1951,7 +1951,7 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 .set-live-test { display: grid; gap: 6px; justify-items: start; margin-top: -4px; }
 .set-live-test .fd-note { margin: 0; }
 
-/* ── Besrah type: the step-by-step wizard (ui/profile-wizard.js) and the profile card ──
+/* ── Jorin type: the step-by-step wizard (ui/profile-wizard.js) and the profile card ──
    Axis markers use physical `right`: the plus pole sits at the right (start in this RTL app), and logical insets inside
    keyframes were resolved left-to-right by Chromium. */
 .pw-host { display: contents; }

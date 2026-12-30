@@ -1,6 +1,6 @@
-# Besrah account and billing sandbox
+# Jorin account and billing sandbox
 
-Profile editing, password rotation and revocation of other Besrah sessions use the existing account cookie. Revoking a Besrah session cannot remotely erase a provider token on a different device.
+Profile editing, password rotation and revocation of other Jorin sessions use the existing account cookie. Revoking a Jorin session cannot remotely erase a provider token on a different device.
 
 Use a separate non-production database. To exercise the sandbox, set BESRAH_BILLING_SANDBOX=1 and set BESRAH_MONTHLY_TOMAN, BESRAH_QUARTERLY_TOMAN and BESRAH_ANNUAL_TOMAN to positive integers up to 100000000. All three are required. No price defaults. Only verified phone accounts see test balances. NODE_ENV=production disables sandbox configuration. BESRAH_TRIAL_PREVIEW remains independent.
 
@@ -20,7 +20,7 @@ BESRAH_SANDBOX_DISCOUNT_PERCENT accepts a whole percentage from 0 to 99. The ser
 
 ## Recovery
 
-With the existing SMS settings enabled, a previously verified phone can recover a password from the sign-in form. The same six-digit template is used. Recovery challenges are independent of session verification. Each is valid for two minutes and up to five attempts, subject to the existing shared send window. A successful reset signs out all Besrah sessions and requires a fresh login. No recovery codes or challenge handles belong in access logs. Production requires a configured gateway and approved template. Trial preview remains separate. Account deletion currently deletes trial history, so keep public trials disabled pending an approved identity-retention policy.
+With the existing SMS settings enabled, a previously verified phone can recover a password from the sign-in form. The same six-digit template is used. Recovery challenges are independent of session verification. Each is valid for two minutes and up to five attempts, subject to the existing shared send window. A successful reset signs out all Jorin sessions and requires a fresh login. No recovery codes or challenge handles belong in access logs. Production requires a configured gateway and approved template. Trial preview remains separate. Account deletion currently deletes trial history, so keep public trials disabled pending an approved identity-retention policy.
 
 ## Private operations
 

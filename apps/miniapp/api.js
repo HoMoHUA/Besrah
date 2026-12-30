@@ -260,7 +260,7 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (data?.schemaVersion !== 1 || data.variant !== Number(variant) || !Array.isArray(data.stops) || !data.stops.every(okStop)) throw new ApiError('server');
       return data;
     },
-    // «از بسراه بپرس»: POST so the question never lands in a URL; the answer is checked against ask.js.
+    // «از جورین بپرس»: POST so the question never lands in a URL; the answer is checked against ask.js.
     async ask(q, signal) {
       const data = await post('api/ask', { q }, signal);
       if (!validAskResult(data)) throw new ApiError('server');
@@ -400,7 +400,7 @@ export function createApi({ fetch: fetchImpl = globalThis.fetch?.bind(globalThis
       if (data?.schemaVersion !== 1 || !Array.isArray(data.services) || (data.session && !validSnappSession(data.session))) throw new ApiError('server');
       return data;
     },
-    // Login, refresh and barcode issuance use the Besrah server. Account, search and the map use Snapp Pay directly.
+    // Login, refresh and barcode issuance use the Jorin server. Account, search and the map use Snapp Pay directly.
     async snappPayLogin(phone, signal) {
       const data = await post('api/snapppay/login', { phone }, signal);
       if (data?.status === 'sent' && typeof data.loginId === 'string') return data;

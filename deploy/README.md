@@ -1,4 +1,17 @@
-# Besrah runtime and n8n deployment
+# Jorin runtime and n8n deployment
+
+<a id="jorin-rollout"></a>
+## Jorin rollout
+
+[Brand decision](../brand/JORIN.md) · Primary **https://jorin.arklyn.ir/** · Existing sessions **https://besrah.arklyn.ir/**.
+
+1. Before promoting new links, back up the installed Nginx configuration, Core and app release, workflow/menu settings and account database consistently. Reconcile production-only changes with the release. Preserve the running data paths, secrets, bot identity, push keys, SMS templates' variable contract and enabled features.
+2. Provision DNS and valid TLS for the new host while retaining the old certificate/host. Extend the working virtual host to serve both names over HTTPS with the same app, same Core and account DB. Preserve the original Host and forwarded host on proxy requests. Keep HTTPS redirects on the **same host**. Never redirect besrah.arklyn.ir to jorin.arklyn.ir. The legacy redirect snippet is for n8n.gastora.ir only.
+3. The site template is a minimal bootstrap. Do **not** overwrite the installed TLS block with it. Mirror all installed endpoint snippets including account, trip, webpush, map, ask, intelligence, U12, Snapp/Tapsi and Snapp Pay. The generic /api/ location permits reads only. Verify nginx -t and compare the two hosts before publishing any links.
+4. In any existing BESRAH_ALLOWED_ORIGINS setting include both exact origins, preserving other reviewed entries. For these two hosts alone use `BESRAH_ALLOWED_ORIGINS=https://jorin.arklyn.ir,https://besrah.arklyn.ir`. Explicit configuration overrides defaults. Do not widen cookie scope to arklyn.ir or enable wildcard CORS. Keep both origins under trusted administration.
+5. On each host check the manifest, static modules, session endpoint, test-account sign-in, provider status, trial, saved services, search, route, food, shopping and notifications. Use staging fixtures without a real ride, order or charge. Reopen an existing PWA and upgrade an existing APK in place with the same signing certificate and a higher version code than the last distributed build. Check the original account and all three links. Test a fresh install and deep links for both hosts. Do not uninstall or clear site data.
+6. Only after both hosts pass, promote the new bot menu / workflow URLs, external SMS label, notifications and APK. Read back the Telegram menu and check old buttons. Existing users opening the new site may see a guest session. The guest profile’s previous-session link reopens the old host in the same browser without transferring credentials. Telegram, standalone PWA and browsers may use separate storage. Use the original client for continuity.
+7. Roll back on login loss, missing provider links, broken POST routes or certificate failures. Restore prior release/config and menu links, keep both hostnames reachable and preserve current databases and user state. Never restore a stale database over new user activity just to undo a display change. Retiring the old host requires a separate migration and validation.
 
 ## Metro timing core
 
@@ -38,13 +51,13 @@ For updates, gate replacement and restart on passing tests. Stage new runtime fi
 
 The local n8n process runs directly on the host and can reach the loopback timing API. Do not use Docker bridge addresses for this deployment.
 
-Before importing Besrah, create a consistent SQLite backup using the SQLite backup API. Operational backups containing credentials live outside Git under `/var/backups/besrah/`, with directory mode 0700 and file mode 0600. Verify `PRAGMA integrity_check` on the backup. Record hashes of existing workflow nodes/connections and active flags to prove unrelated workflows did not change.
+Before importing Jorin, create a consistent SQLite backup using the SQLite backup API. Operational backups containing credentials live outside Git under `/var/backups/besrah/`, with directory mode 0700 and file mode 0600. Verify `PRAGMA integrity_check` on the backup. Record hashes of existing workflow nodes/connections and active flags to prove unrelated workflows did not change.
 
-Import only the explicitly named Besrah workflow JSON files, never a directory containing unrelated workflows. Keep the production Telegram workflow inactive until a dedicated Telegram credential is configured on both its trigger and send nodes. Do not reuse another project's bot token, publish with a dummy credential, or restart the shared n8n service just to import an inactive workflow.
+Import only the explicitly named Jorin workflow JSON files, never a directory containing unrelated workflows. Keep the production Telegram workflow inactive until a dedicated Telegram credential is configured on both its trigger and send nodes. Do not reuse another project's bot token, publish with a dummy credential, or restart the shared n8n service just to import an inactive workflow.
 
 Manual smoke tests must stop before Telegram delivery and use clearly labeled synthetic update fixtures, not a real user's location. They exercise the real local core, not a simulated timing response. Running a one-off n8n CLI execution beside the existing server requires a separate task-runner broker port; do not steal the running instance's broker socket.
 
-## Verified installation
+## Historical installation record (before rebrand)
 
 - Product name: **بِسراه** / **Besrah**; Telegram handle `@Besrahbot`, bot ID `9195157620`.
 - Core: `besrah-core.service`, enabled, `127.0.0.1:3080`, compiled runtime under `/srv/besrah`.
@@ -57,7 +70,7 @@ The bot token is stored outside Git in `/etc/besrah/telegram.env` (directory 070
 
 ## Mini App and bot menu
 
-- Public URL: `https://besrah.arklyn.ir/` (own host, Let's Encrypt certificate managed by certbot, DNS A record to this server). The old `https://n8n.gastora.ir/besrah/...` mount only issues permanent redirects, so WebApp buttons in earlier bot messages keep working.
+- Target public URL: `https://jorin.arklyn.ir/`. Keep `https://besrah.arklyn.ir/` serving the same product. The old `https://n8n.gastora.ir/besrah/...` mount only issues permanent redirects, so WebApp buttons in earlier bot messages keep working.
 - Runtime: static files under `/srv/besrah/apps/miniapp`, served by the loopback-only core at `/app/`; nginx maps the host root to it.
 - Nginx files (installed copies live outside the repo):
   - `deploy/nginx-besrah-rate-limit.conf` → `/etc/nginx/conf.d/besrah-rate-limit.conf` (zone `besrah_api`, 5 req/s per IP, burst 20);
@@ -74,9 +87,9 @@ The bot token is stored outside Git in `/etc/besrah/telegram.env` (directory 070
 
 A healthy core and passing local/n8n tests do not prove Telegram delivery. Activation additionally requires:
 
-1. A dedicated Besrah Telegram bot and its real token, entered directly into n8n credentials rather than committed or pasted into a group chat.
+1. A dedicated Jorin Telegram bot and its real token, entered directly into n8n credentials rather than committed or pasted into a group chat.
 2. Read-only verification of the bot identity and existing webhook before changing it.
-3. The same credential selected on the Besrah Telegram Trigger and Send nodes.
+3. The same credential selected on the Jorin Telegram Trigger and Send nodes.
 4. Publishing the production workflow, followed by a real private-chat test for `/start`, a station name, and a shared location.
 5. Readback of webhook status and the actual delivered Telegram messages.
 

@@ -1,4 +1,4 @@
-// «از بسراه بپرس» in the Mini App: offered for questions in the header search, answers checked, and each answer opens
+// «از جورین بپرس» in the Mini App: offered for questions in the header search, answers checked, and each answer opens
 // an existing page with the person's own words (trip fields, food/shop presets, a metro station, a bus line).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -49,7 +49,7 @@ test('api: the question is POSTed (never in the URL) and the answer is validated
   await assert.rejects(createApi({ fetch: async () => ({ ok: true, status: 200, json: async () => ok('food', { evil: 1 }) }) }).ask('x y'), e => e.kind === 'server');
 });
 
-test('header search: «از بسراه بپرس» first for a question, last for a service name, alone when nothing matches', async t => {
+test('header search: «از جورین بپرس» first for a question, last for a service name, alone when nothing matches', async t => {
   richDom(t);
   const mk = tag => globalThis.document.createElement(tag);
   const input = mk('input'), popup = mk('div'), listbox = mk('div'), live = mk('div'), clearButton = mk('button'), host = mk('div');
@@ -60,7 +60,7 @@ test('header search: «از بسراه بپرس» first for a question, last for
   const type = async v => { input.value = v; await input.listeners.get('input')({ type: 'input', target: input }); };
   await type('از کوثر تا حرم چطوری برم');
   assert.equal(options()[0].attributes.id, 'ask-opt');
-  assert.match(options()[0].textContent, /از بسراه بپرس«از کوثر تا حرم چطوری برم»/);
+  assert.match(options()[0].textContent, /از جورین بپرس«از کوثر تا حرم چطوری برم»/);
   await type('مترو');
   assert.ok(options().length > 1 && options().at(-1).attributes.id === 'ask-opt', 'a service name keeps its service first');
   await type('ایرپاد');

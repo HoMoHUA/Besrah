@@ -25,7 +25,7 @@ test('home: the three services first, quick shortcuts not repeated from the bott
   const text = view.el.textContent;
   assert.match(text, /کجا می روید/); assert.match(text, /از موقعیت فعلی شما/);
   assert.doesNotMatch(text, /ذخیره ها|سلام!/, 'nothing repeated from the bottom bar, no greeting');
-  assert.match(text, /بسخرید/); assert.doesNotMatch(text, /رهیاب|مبدأ\n?مقصد/);
+  assert.match(text, /خرید با جورین/); assert.doesNotMatch(text, /رهیاب|مبدأ\n?مقصد/);
 });
 
 test('segmented tabs select once, ignore the active tab and move with the arrow keys', t => {

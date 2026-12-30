@@ -188,3 +188,15 @@ describe('model comparison and independence from the timetable', () => {
     expect(lines(dir)).toHaveLength(12);
   });
 });
+
+describe('Jorin hostname transition', () => {
+  it('accepts both app origins by default and rejects unrelated siblings', async () => {
+    const app = buildServer({ now: () => NOW, journeySource: realSource(), limiterClock: () => 1,
+      journeyBeta: betaOn({ feedbackDir: fresh() }) });
+    apps.push(app);
+    for (const [i, host] of ['jorin', 'besrah', 'unrelated'].entries()) {
+      const result = await post(app, timing(701 + i), { ...HEADERS, origin: 'https://' + host + '.arklyn.ir' });
+      expect(result.statusCode).toBe(host === 'unrelated' ? 403 : 201);
+    }
+  });
+});

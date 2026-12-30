@@ -28,7 +28,7 @@ const MASHHAD_CENTRE = { lat: 36.2970, lon: 59.6062 };
 const NOTES = {
   poi: 'مکان‌ها از نقشهٔ بازِ ایران (OpenStreetMap) و جست‌وجوی نشان پیدا شده‌اند؛ پس از انتخاب، نقشه همان نقطه را نشان می‌دهد تا بررسی کنید.',
   address: 'نقطهٔ نشانی پیدا شده تقریبی است؛ پیش از حرکت روی نقشهٔ مقصد بررسی کنید.',
-  coordinates: 'این نقطه همان مختصاتی است که وارد کردید؛ بسراه آن را تغییر نمی دهد و نام مکان را حدس نمی زند.',
+  coordinates: 'این نقطه همان مختصاتی است که وارد کردید؛ جورین آن را تغییر نمی دهد و نام مکان را حدس نمی زند.',
 } as const;
 function nearestStation(p: LatLon, stations: readonly StationGeo[]): { name: string; distanceM: number } | null {
   let best: { name: string; distanceM: number } | null = null;

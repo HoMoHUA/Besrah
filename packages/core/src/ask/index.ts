@@ -1,4 +1,4 @@
-// POST /app/api/ask — «از بسراه بپرس». Hybrid and fail-safe:
+// POST /app/api/ask — «از جورین بپرس». Hybrid and fail-safe:
 // 1. The rule parser (parse.ts) answers clear questions instantly, locally, with no model.
 // 2. Only an unclear question goes to the local model bridge (agy, OpenAI-compatible), with a hard time limit and a
 //    small in-flight cap; its JSON is validated (intent.ts) and may only copy the person's words.
@@ -19,7 +19,7 @@ const BUS_GUIDE = new URL('../../../../apps/miniapp/assets/bus-guide.json', impo
 
 export function systemPrompt(stations: readonly string[]): string {
   return [
-    'You map one request from users of Besrah, a city app for Mashhad (Iran), to JSON. The request is Persian, colloquial Persian or Finglish.',
+    'You map one request from users of Jorin, a city app for Mashhad (Iran), to JSON. The request is Persian, colloquial Persian or Finglish.',
     'Intents: "trip" = getting from one place to another; "food" = food, restaurants, cafes, sweets, bakery, flowers, grocery;',
     '"shop" = buying or pricing goods such as electronics; "metro_board" = next metro train or timetable at a station;',
     '"bus_eta" = a city bus line or bus stop; "unknown" = anything else (greetings, weather, jokes, other cities).',
