@@ -64,18 +64,26 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
   # Real HM7 runtime and Jorin app styles, including narrow devices and both motion preferences.
   page.evaluate('document.fonts.ready')
   assert page.evaluate("""()=> {
-    const names = ['map_badge_local','fork_knife','cart_mirroring']
+    const names = ['rah','food','kala']
+    const quick = document.querySelector('.hm-quick__ico .hms')
     return !!window.HM7 && document.fonts.check('18px HMSymbol') &&
       document.fonts.check('15px Estedad', 'جورین') && getComputedStyle(document.body).fontFamily.startsWith('Estedad') &&
       document.documentElement.scrollWidth <= 320 &&
       [...document.querySelectorAll('.hm-quick__label')].every(n => n.scrollWidth <= n.clientWidth) &&
       [...document.querySelectorAll('.sv-tile__art')].every((n,i)=>{
-        const s=getComputedStyle(n), glyph=n.querySelector('.hms-'+names[i])
+        const s=getComputedStyle(n), mark=n.querySelector('svg.service-logo')
         return s.boxShadow==='none' && s.borderWidth==='0px' && s.backgroundColor==='rgba(0, 0, 0, 0)' &&
-          glyph && getComputedStyle(glyph).backgroundColor==='rgba(0, 0, 0, 0)' &&
-          getComputedStyle(glyph).fontFamily.includes('HMSymbol') && getComputedStyle(glyph,'::before').content!=='none'
-      })
+          mark?.dataset.mark===names[i] && mark.getAttribute('aria-hidden')==='true' &&
+          mark.getBBox().width>60 && mark.getBBox().height>70 && !n.querySelector('.hms, img, rect') &&
+          getComputedStyle(mark.firstElementChild).fill!==getComputedStyle(mark.lastElementChild).fill
+      }) && quick && getComputedStyle(quick).fontFamily.includes('HMSymbol') && getComputedStyle(quick,'::before').content!=='none'
   }""")
+  page.locator('#q').focus()
+  assert page.locator('.search-option svg.service-logo--compact').evaluate_all("""marks => {
+    return marks.map(m => m.dataset.mark).join(',')==='rah,food,kala' &&
+    marks[0].querySelector('path').getAttribute('d').split('M').length===2
+  }""")
+  page.locator('#q').press('Escape')
   page.emulate_media(reduced_motion='no-preference')
   assert page.evaluate("""async()=>{
     const {loading}=await import('/ui/loading.js')
@@ -119,7 +127,7 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
     n.remove()
     return still
   })""")
-  print('PASS: HM7 service glyphs, narrow RTL layout, both loaders and reduced motion')
+  print('PASS: Jorin marks, HM7 controls, compact search, narrow RTL layout, both loaders and reduced motion')
   page.locator('#nav > button[data-view="profile"]').click()
   assert page.evaluate("""()=>[...document.querySelectorAll('#nav [data-view]')].every(tab=>{
     const selected=tab.dataset.view==='profile'

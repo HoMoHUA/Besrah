@@ -54,9 +54,13 @@
   --svc-food: var(--tile-food);
   --svc-pay: var(--tile-shop);
   --svc-daily: #FFE080;
-  --symbol-pin: #AEFFDF;
-  --symbol-fork: #FFE1B0;
-  --symbol-wheels: #EBDAFF;
+  --mark-rah: var(--jorin-mint);
+  --mark-pin: var(--jorin-apricot);
+  --mark-food: #FF8057;
+  --mark-food-dot: #FFCF4A;
+  --mark-kala: #C2ABFF;
+  --mark-kala-dot: var(--jorin-apricot);
+  --mark-small-dot: var(--jorin-apricot);
   --availability-bg: #294B48;
   --availability-ink: #D8E9DE;
   --reveal-core: #FFFFFF;
@@ -100,9 +104,13 @@
   --svc-food: #913C0B;
   --svc-pay: #51429E;
   --svc-daily: #805112;
-  --symbol-pin: #008C70;
-  --symbol-fork: #CD550E;
-  --symbol-wheels: #8760C7;
+  --mark-rah: #006C50;
+  --mark-pin: #EB530F;
+  --mark-food: #EB450D;
+  --mark-food-dot: #FFAB06;
+  --mark-kala: #6B2CC6;
+  --mark-kala-dot: #F99232;
+  --mark-small-dot: #D36C00;
   --availability-bg: #D8E6DB;
   --availability-ink: #234B43;
   --reveal-core: #3FAAA4;
@@ -165,35 +173,19 @@
 }
 :root[data-theme="dark"] .cm-bottom .hm7-lens__inner .hm7-tabs__item { color: var(--accent-hi); }
 
-/* The app and the offline kit share the same unframed HMSymbol glyphs.
-   Use one ink in small controls. At display sizes align the second ink
-   with the whitespace already in each glyph. Never cut or layer outlines. */
-.hms.service-logo {
-  width: 76px;
-  height: 76px;
-  font-size: 48px;
-  --hms-weight: 640;
-  color: var(--accent);
+/* Brand artwork has no frame, background or font dependency. The same rules
+   are used by the web app and the downloadable identity kit. */
+.service-logo { width: 76px; height: 76px; flex: none; pointer-events: none; }
+.hms.service-logo { font-size: 48px; --hms-weight: 640; color: var(--accent); }
+.service-logo[data-mark="rah"] { color: var(--mark-rah); --mark-dot: var(--mark-pin); }
+.service-logo[data-mark="food"] { color: var(--mark-food); --mark-dot: var(--mark-food-dot); }
+.service-logo[data-mark="kala"] { color: var(--mark-kala); --mark-dot: var(--mark-kala-dot); }
+.service-logo__dot { fill: var(--mark-dot); }
+.service-logo--compact:not([data-mark="rah"]) .service-logo__dot { fill: var(--mark-small-dot); }
+@media (prefers-contrast: more) {
+  .service-logo[data-mark] { color: var(--ink); }
+  .service-logo[data-mark] .service-logo__dot { fill: currentColor; }
 }
-.hms.service-logo--besrah {
-  color: var(--svc-besrah);
-  --symbol-ink: radial-gradient(ellipse 26% 42% at 50% 21%, var(--symbol-pin) 99%, currentColor 100%);
-}
-.hms.service-logo--food {
-  color: var(--svc-food);
-  --symbol-ink: linear-gradient(90deg, var(--symbol-fork) 50%, currentColor 50%);
-}
-.hms.service-logo--pay {
-  color: var(--svc-pay);
-  --symbol-ink: linear-gradient(180deg, currentColor 77%, var(--symbol-wheels) 77%);
-}
-@supports (background-clip: text) or (-webkit-background-clip: text) {
-  @media (forced-colors: none) {
-    :is(.sv-tile__art, .service-card, .svc) .service-logo::before {
-      background-image: var(--symbol-ink, linear-gradient(currentColor, currentColor));
-      -webkit-background-clip: text;
-      background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-  }
+@media (forced-colors: active) {
+  .service-logo[data-mark], .service-logo[data-mark] .service-logo__dot { fill: CanvasText; }
 }

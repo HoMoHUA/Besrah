@@ -22,6 +22,7 @@ if (tabs.length !== 5 || tabs.some(t => !symbols.includes(t.outline) || !symbols
 }
 const styles = [tokens, bundle, skin, read(app('loading.css')), read('kit.css')];
 const dom = data('text/javascript', read(app('ui/dom.js')));
+const markModule = data('text/javascript', read(app('ui/service-marks.js')));
 const loader = data('text/javascript', read(app('ui/loading.js')).replace("'./dom.js'", "'" + dom + "'"));
 const kit = read('kit.template.html').replaceAll('{{CSS}}', () => styles.join('\n'))
   .replaceAll('{{LOGO}}', uri('image/svg+xml', app('assets/logo.svg')))
@@ -29,10 +30,11 @@ const kit = read('kit.template.html').replaceAll('{{CSS}}', () => styles.join('\
   .replaceAll('{{REVERSE}}', uri('image/svg+xml', 'reverse.svg'))
   .replaceAll('{{MONO}}', uri('image/svg+xml', 'mono.svg'))
   .replaceAll('{{LANDSCAPE}}', uri('image/svg+xml', app('assets/hero-brand.svg')))
-  .replaceAll('{{SERVICES}}', () => JSON.stringify(SERVICES.map(({ id, title, symbol, hint }) => ({ id, title, symbol, hint }))))
+  .replaceAll('{{SERVICES}}', () => JSON.stringify(SERVICES.map(({ id, title, mark, symbol, hint }) => ({ id, title, mark, symbol, hint }))))
   .replaceAll('{{TABS}}', () => JSON.stringify(tabs))
   .replaceAll('{{SYMBOLS}}', () => JSON.stringify(symbols))
   .replaceAll('{{PALETTE}}', () => read('palette.json'))
+  .replaceAll('{{MARK_MODULE}}', markModule)
   .replaceAll('{{LOADER}}', loader)
   .replaceAll('{{SCRIPT}}', () => read('kit.js'))
   .replaceAll('{{LICENSES}}', () => ['estedad', 'nunito'].map(n => read(app('assets/fonts/' + n + '-OFL.txt'))).join('\n'));

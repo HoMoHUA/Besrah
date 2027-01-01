@@ -16,16 +16,26 @@
 <main id="top">
   <div class="kit-hero">
     <div class="text">
-      <div>راهنمای هویت جورین　/　ویرایش ۳</div>
+      <div>راهنمای هویت جورین　/　ویرایش ۴</div>
       <h1>جورین، <em>جورِ تو.</em></h1>
       <p>کِی راه بیفتم؟ چی بخورم؟ کجا به‌صرفه‌تره؟<br>با جورین، متناسب با وقت و بودجه‌ات انتخاب کن.</p>
     </div>
     <div class="art" aria-hidden="true"><img src="{{REVERSE}}" alt=""><span lang="en">Jorin　 /　 By Arklyn</span></div>
   </div>
   <section id="products">
-    <div class="kit-title"><b>۰۱</b><h2>سه سرویس، یک خانواده</h2><p>هر سرویس را لمس کنید تا نمونهٔ متن آن را ببینید.</p></div>
+    <div class="kit-title"><b>۰۱</b><h2>سه نشان از یک حرف</h2><p>یکی از نشان‌ها را لمس کنید تا فایل شفاف همان سرویس را بگیرید.</p></div>
     <div id="services" class="trio"></div>
     <div id="example" class="example" aria-live="polite"></div>
+    <div class="states mark-tools">
+      <div><h3 id="asset-title"></h3><p id="asset-note"></p></div>
+      <div class="mark-actions">
+        <label><input type="checkbox" id="mono">تک‌رنگ</label>
+        <label><input type="checkbox" id="compact">اندازهٔ کوچک</label>
+        <button type="button" id="svg-file">دریافت SVG</button>
+        <button type="button" id="png-file">دریافت PNG</button>
+      </div>
+    </div>
+    <small id="export-status" role="status"></small>
     <div class="states">
       <div><h3>نوار پایین</h3><p>روی هر بخش بزنید تا نماد توخالی آن پُر شود.</p></div>
       <div id="tabs" role="group" aria-label="آزمایش حالت نمادهای نوار پایین"></div>
@@ -119,6 +129,7 @@
 </footer>
 <script type="module">
 import { loadingMark } from '{{LOADER}}';
+import { serviceMark } from '{{MARK_MODULE}}';
 const services = {{SERVICES}};
 const tabs = {{TABS}};
 const symbols = {{SYMBOLS}};

@@ -44,7 +44,16 @@ h3 { font-size: 18px; font-weight: 800; }
 .svc[aria-pressed="true"] b { text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px; }
 .svc b { font-weight: 850; font-size: 19px; }
 .svc span { font-size: 14px; color: var(--muted); }
-.svc .service-logo { margin-bottom: 10px; width: 88px; height: 88px; font-size: 72px; }
+.svc .service-logo { margin-bottom: 10px; width: 116px; height: 116px; }
+#services.small-marks .service-logo { width: 44px; height: 44px; }
+.mono-marks .service-logo[data-mark] { color: var(--ink); }
+.mono-marks .service-logo[data-mark] .service-logo__dot { fill: currentColor; }
+.mark-tools > div:first-child { flex: 1 1 320px; }
+.mark-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.mark-actions label { display: flex; gap: 6px; align-items: center; font-size: 13px; min-height: 44px; }
+.mark-actions input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.mark-actions button { background: var(--accent); color: var(--on-accent); border-radius: 24px; min-height: 44px; padding-inline: 16px; font-size: 13px; font-weight: 730; }
+.mark-actions button + button { background: var(--accent-soft); color: var(--accent); }
 .example { display: flex; gap: 18px; align-items: center; padding: 20px 28px; background: var(--surface-2); border-radius: 20px; margin-top: 14px; }
 .states { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 20px; }
 .states p { font-size: 14px; }
@@ -58,7 +67,7 @@ h3 { font-size: 18px; font-weight: 800; }
 .scrub input { flex: 1; accent-color: var(--accent); min-height: 36px; margin: 0; }
 .scrub output { color: var(--muted); font-size: 12px; min-width: 96px; }
 .example b { font-size: 17px; font-weight: 800; }
-.example .hms { font-size: 26px; color: var(--accent); }
+.example .service-logo { width: 44px; height: 44px; }
 .example small { margin-inline-start: auto; }
 #identity .lockups { grid-template-columns: repeat(2,1fr); gap: 0; border-radius: 24px; overflow: hidden; }
 .lockups > div { display: grid; justify-items: center; padding-block: 20px; }
@@ -131,7 +140,8 @@ footer a { font-weight: 820; color: var(--accent); }
   .kit-hero h1 { font-size: 34px; margin-top: 38px; } .kit-hero p { font-size: 14px; }
   .duo, .layout, .voice { grid-template-columns: 1fr; }
   .svc { padding: 12px 1px; } .svc b { font-size: 14px; } .svc span { font-size: 11px; }
-  .svc .service-logo { width: min(18vw,76px); height: min(18vw,76px); font-size: min(15.5vw,64px); }
+  .svc .service-logo { width: min(23vw,94px); height: min(23vw,94px); }
+  .mark-actions { display: grid; width: 100%; grid-template-columns: 1fr 1fr; }
   #services { gap: 3px; } .example { padding: 16px; gap: 12px; } .example small { display: none; }
   .wordmark, .wordmark[lang="en"] { font-size: clamp(21px, 6.4vw, 32px); padding: .18em; }
   #results { grid-template-columns: repeat(auto-fill, minmax(106px,1fr)); }
@@ -142,7 +152,7 @@ footer a { font-weight: 820; color: var(--accent); }
   .swatches { gap: 6px; } .swatches button { font-size: 12px; }
 }
 @media print {
-  header { position: static; } nav, #theme, .sym-tools, #tags, .pick, #more, footer details, .motion button, .meter { display:none; }
+  header { position: static; } nav, #theme, .sym-tools, #tags, .pick, #more, footer details, .motion button, .meter, .mark-actions { display:none; }
   .kit-hero, .cm-card, .trio, .example, .swatches, .lockups { break-inside: avoid; }
   * { animation: none !important; print-color-adjust: exact; }
 }

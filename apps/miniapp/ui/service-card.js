@@ -1,8 +1,11 @@
 // Service branding and availability have one presentation across discovery and saved products.
 import { isLive } from '../services.js';
 import { h, icon } from './dom.js';
-// One symbol across Home, search, saved items and the catalogue. Text labels remain if the font fails.
-export const serviceLogo = service => icon(service.symbol, 'service-logo service-logo--' + service.id);
+import { serviceMark } from './service-marks.js';
+
+// Ask and other controls keep their native HM7 glyphs. Old clients without SVG keep their fallback.
+export const serviceLogo = (service, options) =>
+  serviceMark(service.mark, options) ?? icon(service.symbol, 'service-logo service-logo--' + service.id);
 export function serviceCard(service, { actions, serviceStore }) {
   const live = isLive(service);
   const heart = h('button', { class: 'service-save cm-icon-btn', type: 'button', 'aria-label': `ذخیره ${service.title}`, 'aria-pressed': String(serviceStore.has(service.id)), onClick: () => { serviceStore.toggle(service.id); paint(); } });

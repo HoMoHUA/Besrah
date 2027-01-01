@@ -19,6 +19,7 @@ test('home: the three services first, quick shortcuts not repeated from the bott
   assert.deepEqual(SERVICES.map(s => s.id), ['besrah', 'food', 'pay']);
   assert.deepEqual(tiles.map(tile => byClass(tile, 'sv-tile__sub').textContent), ['نقشه و مسیر', 'غذا و کافه', 'مقایسهٔ قیمت']);
   for (const [i, tile] of tiles.entries()) {
+    // In the DOM without SVG support the service retains its HM7 fallback.
     assert.ok(findAll(tile, n => n.className?.includes('hms-' + SERVICES[i].symbol)).length);
     assert.equal(findAll(tile, n => n.tagName?.toLowerCase() === 'img').length, 0);
   }

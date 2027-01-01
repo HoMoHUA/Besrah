@@ -13,7 +13,7 @@ export function createServiceSearch({ host, input, clearButton, popup, listbox, 
     clearButton.hidden = !input.value;
     const serviceOptions = found.map((s, i) => h('button', { type: 'button', class: 'search-option', role: 'option', tabindex: -1, id: `service-opt-${i}`, 'aria-selected': 'false', dataset: { service: s.id },
       onClick: () => { close(); input.blur(); input.value = ''; clearButton.hidden = true; onPick(s); } },
-      serviceLogo(s), h('span', { class: 'search-option__name' }, h('strong', { text: s.title }), h('small', { text: s.subtitle })), !isLive(s) && h('span', { class: 'cm-badge', text: 'به زودی' })));
+      serviceLogo(s, { compact: true }), h('span', { class: 'search-option__name' }, h('strong', { text: s.title }), h('small', { text: s.subtitle })), !isLive(s) && h('span', { class: 'cm-badge', text: 'به زودی' })));
     const text = input.value.trim();
     const askFirst = looksLikeQuestion(text) || !found.length;
     const askOption = onAsk && text.length >= 2 ? h('button', { type: 'button', class: 'search-option search-option--ask', role: 'option', tabindex: -1, id: 'ask-opt', 'aria-selected': 'false',

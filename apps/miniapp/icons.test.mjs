@@ -17,7 +17,7 @@ test('every static interface icon exists in the vendored font map', () => {
   assert.deepEqual(missing, []);
 });
 
-test('service symbols resolve in the same HM7 map as search, shortcuts and profile', async () => {
+test('service fallback symbols resolve in the same HM7 map as search, shortcuts and profile', async () => {
   const { SERVICES } = await import('./services.js');
   const read = file => readFileSync(new URL(file, root), 'utf8');
   const css = read('vendor/hm7/components/bundle.css');
@@ -46,4 +46,36 @@ test('canvas POIs and the destination flag use real HMSymbol codepoints', () => 
   const points = read('ui/map-picker.js').match(/0xF[\da-f]{4}\b/gi);
   assert.ok(points.length >= 26);
   for (const point of points) assert.ok(mapped.has(Number(point)), point);
+});
+
+test('custom Jorin marks share the hook and only the road has compact cutouts', async t => {
+  const { installFoodDom } = await import('./test-support/food-dom.mjs');
+  installFoodDom(t);
+  document.createElementNS = (namespace, tag) => {
+    assert.equal(namespace, 'http://www.w3.org/2000/svg');
+    return document.createElement(tag);
+  };
+  const { SERVICES } = await import('./services.js');
+  const { serviceLogo } = await import('./ui/service-card.js');
+  const outlines = [];
+  for (const service of SERVICES) {
+    const svg = serviceLogo(service);
+    assert.equal(svg.tagName, 'svg');
+    assert.equal(svg.getAttribute('data-mark'), service.mark);
+    assert.equal(svg.getAttribute('aria-hidden'), 'true');
+    assert.equal(svg.getAttribute('focusable'), 'false');
+    assert.equal(svg.getAttribute('viewBox'), '0 0 100 100');
+    assert.equal(svg.getAttribute('fill-rule'), 'evenodd');
+    assert.deepEqual(svg.children.map(c => c.tagName), ['path', service.mark === 'rah' ? 'path' : 'circle']);
+    const d = svg.children[0].getAttribute('d');
+    const compact = serviceLogo(service, { compact: true }).children[0].getAttribute('d');
+    assert.match(d, /^M17\.64 68\.36A9 9/);
+    if (service.mark === 'rah') {
+      assert.ok(d.startsWith(compact));
+      assert.equal(d.slice(compact.length).split('M').length - 1, 4);
+    } else assert.equal(compact, d);
+    outlines.push(d);
+  }
+  assert.equal(new Set(outlines).size, 3);
+  assert.ok(serviceLogo({ id: 'ask', symbol: 'wand_and_stars' }).className.includes('hms-wand_and_stars'));
 });

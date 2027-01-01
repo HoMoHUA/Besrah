@@ -25,21 +25,94 @@ const examples = {
   food: ['چه غذایی می‌خواهید؟', 'نام غذا را جست‌وجو کنید و سقف قیمت را انتخاب کنید.'],
   pay: ['قیمت کدام کالا را می‌خواهید؟', 'قیمت ثبت‌شده و زمان بررسی هر فروشنده را کنار هم ببینید.'],
 };
+const productNames = { rah: 'Rah', food: 'Food', kala: 'Kala' };
+const rationale = {
+  rah: 'ساقهٔ J فلش مسیر است و نقطه، مقصد. در اندازهٔ کوچک، خط‌چین حذف می‌شود.',
+  food: 'انتهای J سه دندانهٔ چنگال دارد. نقطهٔ طلایی بالای قوس می‌ماند.',
+  kala: 'دستهٔ ساک از بالای نقطه تا سرِ J می‌رسد. قوس حرف، بدنهٔ ساک است.',
+};
+let selected;
+function drawMark(s) {
+  return serviceMark(s.mark, { compact: $('#compact').checked });
+}
 for (const s of services) {
   const button = el('button');
   button.className = 'svc';
-  button.append(glyph(s.symbol, 'service-logo service-logo--' + s.id), el('b', s.title), el('span', s.hint));
+  button.append(drawMark(s), el('b', s.title), el('span', s.hint));
   button.onclick = () => {
     for (const b of $('#services').children) b.setAttribute('aria-pressed', String(b === button));
     const [title, sub] = examples[s.id];
-    const group = el('div'), key = el('small', s.symbol);
+    selected = s;
+    $('#asset-title').textContent = 'نشان ' + s.title;
+    $('#asset-note').textContent = rationale[s.mark];
+    $('#export-status').textContent = '';
+    const group = el('div'), key = el('small', 'Jorin ' + productNames[s.mark]);
     key.dir = 'ltr';
     group.append(el('b', title), el('p', sub));
-    $('#example').replaceChildren(glyph(s.symbol), group, key);
+    $('#example').replaceChildren(serviceMark(s.mark, { compact: true }), group, key);
   };
   $('#services').append(button);
 }
 $('#services button').click();
+
+$('#mono').onchange = () => $('#products').classList.toggle('mono-marks', $('#mono').checked);
+$('#compact').onchange = () => {
+  $('#services').classList.toggle('small-marks', $('#compact').checked);
+  Array.from($('#services').children).forEach((button, i) => button.firstChild.replaceWith(drawMark(services[i])));
+};
+
+// Resolve the theme colours on the actual rendered mark. Exports contain no
+// stylesheet, external resources, scripts or references to the rest of the kit.
+function standaloneMark() {
+  const source = $('#services [aria-pressed="true"] svg');
+  const svg = source.cloneNode(true);
+  const size = $('#compact').checked ? 44 : 1024;
+  for (const attr of ['aria-hidden', 'class', 'focusable', 'data-mark', 'fill']) svg.removeAttribute(attr);
+  svg.setAttribute('width', size);
+  svg.setAttribute('height', size);
+  svg.setAttribute('role', 'img');
+  Array.from(svg.children).forEach((part, i) => {
+    part.removeAttribute('class');
+    part.setAttribute('fill', getComputedStyle(source.children[i]).fill);
+  });
+  const title = document.createElementNS(svg.namespaceURI, 'title');
+  title.textContent = selected.title;
+  svg.prepend(title);
+  return new XMLSerializer().serializeToString(svg);
+}
+function downloadMark(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = el('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+async function exportMark(format) {
+  const mode = ($('#mono').checked ? 'mono-' : '') + root.dataset.theme;
+  const name = 'Jorin-' + productNames[selected.mark] + '-' + mode + ($('#compact').checked ? '-small' : '');
+  const source = new Blob([standaloneMark()], { type: 'image/svg+xml;charset=utf-8' });
+  $('#export-status').textContent = '';
+  if (format === 'svg') return downloadMark(source, name + '.svg');
+  const url = URL.createObjectURL(source);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const canvas = el('canvas');
+    canvas.width = canvas.height = img.naturalWidth;
+    canvas.getContext('2d').drawImage(img, 0, 0);
+    const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!png) throw Error('PNG');
+    downloadMark(png, name + '.png');
+  } catch {
+    $('#export-status').textContent = 'ذخیرهٔ PNG در این مرورگر ممکن نشد. نسخهٔ SVG را بگیرید.';
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+$('#svg-file').onclick = () => exportMark('svg');
+$('#png-file').onclick = () => exportMark('png');
 
 // The active and inactive pairs come from the real navigation bar.
 for (const item of tabs) {

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
 const assets = new URL('./assets/', import.meta.url);
-// Historical URLs remain for cached clients. Current product icons come from HMSymbol.
+// Historical URLs remain for cached clients. Current product marks are drawn in ui/service-marks.js.
 const services = ['rail', 'caravan', 'rahyab', 'savar', 'food', 'pay', 'besrah'];
 const allowedTags = new Set([
   'svg', 'title', 'desc', 'defs', 'g', 'linearGradient', 'radialGradient',

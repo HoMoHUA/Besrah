@@ -48,7 +48,7 @@ for (const theme of ['light', 'dark']) {
       contrast('on-accent', color);
       contrast(color, 'bg');
     }
-    for (const fg of ['symbol-pin', 'symbol-fork', 'symbol-wheels']) {
+    for (const fg of ['mark-rah', 'mark-pin', 'mark-food', 'mark-kala', 'mark-small-dot']) {
       for (const bg of ['surface', 'bg']) contrast(fg, bg, 3);
     }
     contrast('accent', 'accent-soft');

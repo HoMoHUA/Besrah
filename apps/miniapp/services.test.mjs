@@ -4,6 +4,7 @@ import { SERVICES, homeLayout, isLive, filterServices } from './services.js';
 
 test('Jorin keeps all three live services and their saved IDs', () => {
   assert.deepEqual(SERVICES.map(s => s.id), ['besrah', 'food', 'pay']);
+  assert.deepEqual(SERVICES.map(s => s.mark), ['rah', 'food', 'kala']);
   assert.deepEqual(SERVICES.filter(isLive).map(s => s.id), ['besrah', 'food', 'pay']);
   const besrah = SERVICES[0];
   assert.equal(besrah.title, 'جورین‌راه');
