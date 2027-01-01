@@ -3,16 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#061C1D">
+<meta name="theme-color" content="#062A2B">
 <meta name="color-scheme" content="dark light">
 <title>جورین | دستیار مسیر، غذا و خرید</title>
 <meta name="description" content="مسیر، غذا و خرید در مشهد؛ جورین، جورِ تو.">
+<link rel="icon" href="assets/icon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="preload" href="vendor/hm7/fonts/AzarMehr-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/estedad-arabic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="vendor/hm7/tokens.css">
-<link rel="stylesheet" href="skin.css">
 <link rel="stylesheet" href="vendor/hm7/components/bundle.css">
+<link rel="stylesheet" href="skin.css">
+<link rel="stylesheet" href="loading.css">
 <link rel="stylesheet" href="app.css">
 <script src="assets/telegram-web-app.js"></script>
 <script src="theme-boot.js"></script>
@@ -20,7 +23,10 @@
 <script type="module" src="app.js"></script>
 </head>
 <body class="cm-page">
-<div class="boot" id="boot" aria-hidden="true"><img class="boot__logo" src="assets/logo.svg" width="64" height="64" alt=""><span class="boot__bar"><span></span></span></div>
+<div class="boot" id="boot" aria-hidden="true">
+  <svg class="jr-loader" width="76" height="76" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none"><rect width="100" height="100" rx="23" fill="#062A2B"/><path d="M28 58L37 67C48 78 66 72 68 55L71 26" stroke="#69F2C1" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/><circle class="jr-dot" cx="30" cy="36" r="10" fill="#FFB55B"/></svg>
+  <strong>جورین، جورِ تو.</strong>
+</div>
 <a class="skip-link" href="#main">رفتن به محتوا</a>
 <div class="app" id="app">
   <div class="app-top" id="app-top">
@@ -31,7 +37,7 @@
         <label class="cm-search cm-inset app-search__field" for="q">
           <i class="hms hms-magnifyingglass" aria-hidden="true"></i>
           <input id="q" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false"
-            role="combobox" aria-expanded="false" aria-controls="suggest-list" aria-autocomplete="list" aria-label="جست وجو در سرویس های جورین" placeholder="جست وجو">
+            role="combobox" aria-expanded="false" aria-controls="suggest-list" aria-autocomplete="list" aria-label="جست‌وجو در سرویس‌های جورین" placeholder="جست‌وجو">
           <button class="cm-qty__b search-clear" id="q-clear" type="button" hidden aria-label="پاک کردن جست وجو"><i class="hms hms-xmark_circle_fill" aria-hidden="true"></i></button>
         </label>
         <div class="cm-menu app-suggest" id="suggest" hidden>

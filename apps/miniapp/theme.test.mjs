@@ -4,11 +4,11 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 
 const source = readFileSync(new URL('./theme-boot.js', import.meta.url), 'utf8');
-function boot({ pref, tg, light = false, throwingStorage = false } = {}) {
+function boot({ pref, settings, tg, light = false, throwingStorage = false } = {}) {
   const attrs = {}, meta = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
   const sandbox = {
     document: { documentElement: { style: {}, setAttribute: (k, v) => { attrs[k] = v; } }, querySelector: s => (s === 'meta[name="theme-color"]' ? meta : null) },
-    localStorage: throwingStorage ? { getItem() { throw new Error('denied'); } } : { getItem: k => (k === 'besrah:theme' ? pref ?? null : null) },
+    localStorage: throwingStorage ? { getItem() { throw new Error('denied'); } } : { getItem: k => (k === 'besrah:theme' ? pref ?? null : k === 'besrah:settings:v1' ? settings : null) },
     matchMedia: q => ({ matches: q.includes('light') ? light : false }),
     Telegram: tg ? { WebApp: tg } : undefined,
   };
@@ -60,4 +60,9 @@ test('apply() can be called again when Telegram reports a theme change', () => {
   assert.equal(sandbox.BesrahTheme.apply(), 'light');
   assert.equal(attrs['data-theme'], 'light');
   assert.equal(sandbox.BesrahTheme.apply('dark'), 'dark');
+});
+
+test('a saved motion preference applies before first paint even with no app modules', () => {
+  assert.equal(boot({ settings: '{"motion":"reduce"}' }).attrs['data-motion'], 'reduce');
+  assert.equal(boot({ settings: '{' }).attrs['data-motion'], undefined);
 });

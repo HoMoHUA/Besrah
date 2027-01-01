@@ -476,7 +476,7 @@ export function snappUsualBlock(usual, nowToman = null) {
     (cmp || range) && h('p', { class: 'snapp-usual__sub', text: [cmp, range].filter(Boolean).join(' ') }));
 }
 
-// ── One search across Snapp's services (Snappfood, SnappMarket, SnappShop, Snapp Pay), in خرید با جورین ──
+// ── One search across Snapp's services (Snappfood, SnappMarket, SnappShop, Snapp Pay), in جورین‌کالا ──
 const VENTURE_ORDER = ['FOOD', 'EXPRESS', 'SHOP', 'PAY'];
 /** Results grouped by service, cheapest first in each; ads are marked, never hidden. */
 export function snappSuperResults(data, { onOpen, query = '' } = {}) {

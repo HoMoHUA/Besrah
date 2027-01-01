@@ -6,11 +6,11 @@ test('Jorin keeps all three live services and their saved IDs', () => {
   assert.deepEqual(SERVICES.map(s => s.id), ['besrah', 'food', 'pay']);
   assert.deepEqual(SERVICES.filter(isLive).map(s => s.id), ['besrah', 'food', 'pay']);
   const besrah = SERVICES[0];
-  assert.equal(besrah.title, 'مسیر با جورین');
+  assert.equal(besrah.title, 'جورین‌راه');
   assert.deepEqual(besrah.action, { type: 'view', view: 'trip' }, 'Jorin opens on the map page');
   for (const service of SERVICES) {
-    assert.ok(service.subtitle && service.blurb && service.logo);
-    assert.match(service.logo, /^assets\/services\/[a-z]+\.svg$/);
+    assert.ok(service.subtitle && service.blurb && service.symbol && service.hint);
+    assert.match(service.symbol, /^[a-z0-9_]+$/);
     if (!isLive(service)) { assert.equal(service.status, 'soon'); assert.equal(service.action, undefined); }
   }
   assert.equal(new Set(SERVICES.map(s => s.title)).size, SERVICES.length);
@@ -29,7 +29,7 @@ test('home lays out every product once, not only products marked live', () => {
 });
 
 test('global search matches product names and categories, never station records', () => {
-  assert.deepEqual(filterServices('مسیر با جورین').map(s => s.id), ['besrah']);
+  assert.deepEqual(filterServices('جورین‌راه').map(s => s.id), ['besrah']);
   assert.deepEqual(filterServices('مترو').map(s => s.id), ['besrah']);
   assert.deepEqual(filterServices('اتوبوس').map(s => s.id), ['besrah']);
   assert.deepEqual(filterServices('  جورین‌فود ').map(s => s.id), ['food']);
@@ -40,9 +40,9 @@ test('global search matches product names and categories, never station records'
 
 test('Jorin names and previous searches lead to the same views and saved IDs', () => {
   for (const [title, view, id, ...aliases] of [
-    ['مسیر با جورین', 'trip', 'besrah', 'بِسراه'],
+    ['جورین‌راه', 'trip', 'besrah', 'بِسراه', 'مسیر با جورین', 'جورین راه', 'Jorin Rah'],
     ['جورین‌فود', 'food', 'food', 'بسفود', 'جورین فود', 'Jorin Food'],
-    ['خرید با جورین', 'shop', 'pay', 'بسخرید', 'بسپی'],
+    ['جورین‌کالا', 'shop', 'pay', 'بسخرید', 'بسپی', 'خرید با جورین', 'جورین کالا', 'Jorin Kala'],
   ]) {
     for (const query of [title, ...aliases]) {
       const result = filterServices(query);

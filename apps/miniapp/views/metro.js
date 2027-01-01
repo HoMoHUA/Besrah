@@ -67,7 +67,7 @@ export function createMetroView(ctx) {
   const methodDetail = h('details', { class: 'metro-method-detail metro-detail' }, h('summary', { text: 'منبع زمان ها و محدودیت داده' }));
   root.append(h('header', { class: 'metro-head' },
     backButton('بازگشت از مترو', () => actions.back()),
-    h('img', { src: 'assets/services/rail.svg', alt: '', width: 36, height: 36 }),
+    icon('tram_fill', 'transit-symbol'),
     h('h1', { text: 'مترو' }), access),
     h('p', { class: 'metro-model-note', text: 'برآورد از برنامه حرکت؛ نه موقعیت زنده قطار' }), optinNote,
     createRideTabs('metro', actions), legacy, unifiedHost, methodDetail);

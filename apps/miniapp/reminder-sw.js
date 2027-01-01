@@ -10,23 +10,21 @@ const VERSION = 'besrah-shell-v1';
 // Left out on purpose: the 6 MB food catalogue and the 512px icon (fetched when needed and cached on success).
 // asset-allowlist.test.mjs fails if a module reachable from app.js is missing here.
 const SHELL = ['./', 'offline.html', 'offline.css', 'manifest.webmanifest', 'theme-boot.js', 'reminders.js',
-  'assets/telegram-web-app.js', 'vendor/hm7/tokens.css', 'skin.css', 'vendor/hm7/components/bundle.css', 'app.css',
+  'assets/telegram-web-app.js', 'vendor/hm7/tokens.css', 'vendor/hm7/components/bundle.css', 'skin.css', 'loading.css', 'app.css',
   'vendor/hm7/components/bundle.js',
   'app.js', 'navigation.js', 'service-store.js', 'state.js', 'tg.js', 'logic.js', 'search.js', 'ask.js', 'store.js', 'session-vault.js', 'async.js',
   'api.js', 'format.js', 'route.js', 'hero.js', 'services.js', 'journey.js', 'bus-data.js', 'bus-paths.js', 'bus-sources.js',
-  'ui/dom.js', 'ui/hm7.js', 'ui/toast.js', 'ui/libs.js', 'ui/polyline.js', 'ui/nav.js', 'ui/app-link.js', 'ui/places.js', 'ui/routine.js', 'ui/assistant.js', 'views/places.js', 'vendor/libs/anime.js', 'vendor/libs/auto-animate.js', 'vendor/libs/bottom-sheet.js', 'ui/searchbox.js', 'ui/sheet.js', 'ui/board.js', 'ui/planner.js', 'ui/station.js',
+  'ui/dom.js', 'ui/loading.js', 'ui/hm7.js', 'ui/toast.js', 'ui/libs.js', 'ui/polyline.js', 'ui/nav.js', 'ui/app-link.js', 'ui/places.js', 'ui/routine.js', 'ui/assistant.js', 'views/places.js', 'vendor/libs/anime.js', 'vendor/libs/auto-animate.js', 'vendor/libs/bottom-sheet.js', 'ui/searchbox.js', 'ui/sheet.js', 'ui/board.js', 'ui/planner.js', 'ui/station.js',
   'ui/carousel.js', 'ui/service-search.js', 'ui/segmented.js', 'ui/service-card.js', 'ui/ride-tabs.js', 'ui/tracker.js',
   'ui/rotating-placeholder.js', 'ui/map-picker.js', 'ui/snapp-link.js', 'ui/tapsi-link.js', 'ui/ride-brand.js', 'ui/tapsi-ride.js', 'ui/ride-together.js', 'ui/ride-picker.js', 'ui/device-care.js', 'ui/profile-wizard.js', 'ui/phone-login.js', 'ui/open-url.js', 'ui/route-choice.js', 'ui/vendor-open.js', 'ui/price-steps.js', 'ui/ride-status.js', 'ui/bus-stop.js', 'snapp-search.js', 'snapp-insights.js', 'persian.js', 'snapp-device.js', 'snapppay.js', 'snapppay-device.js', 'snapppay-instore.js', 'ui/snapppay-link.js', 'ui/otp.js', 'ui/snapppay-cards.js',
   'views/home.js', 'views/stations.js', 'views/services.js', 'views/favourites.js', 'views/about.js', 'views/metro.js',
   'views/bus.js', 'views/food.js', 'views/trip.js', 'views/shop.js', 'views/profile.js', 'views/settings.js',
   'views/saved.js',
-  'vendor/hm7/fonts/AzarMehr-Regular.woff2', 'vendor/hm7/fonts/AzarMehr-Medium.woff2',
-  'vendor/hm7/fonts/AzarMehr-SemiBold.woff2', 'vendor/hm7/fonts/AzarMehr-Bold.woff2',
-  'vendor/hm7/fonts/AzarMehr-ExtraBold.woff2', 'vendor/hm7/fonts/AzarMehr-Black.woff2', 'vendor/hm7/fonts/HMSymbol.woff2',
+  'assets/fonts/estedad-arabic-wght-normal.woff2', 'assets/fonts/nunito-latin-wght-normal.woff2',
+  'vendor/hm7/fonts/HMSymbol.woff2',
   'vendor/hm7/fonts/JetBrainsMono-Regular.woff2', 'vendor/hm7/fonts/JetBrainsMono-Bold.woff2',
-  'assets/logo.svg', 'assets/icon-192.png', 'assets/hero-brand.svg', 'assets/hero-metro.svg', 'assets/bus-guide.json',
-  'assets/services/besrah.svg', 'assets/services/food.svg', 'assets/services/pay.svg', 'assets/services/rail.svg',
-  'assets/services/caravan.svg', 'assets/services/rahyab.svg', 'assets/services/savar.svg',
+  'assets/logo.svg', 'assets/icon-16.png', 'assets/icon-32.png', 'assets/icon-64.png', 'assets/icon-180.png',
+  'assets/icon-192.png', 'assets/hero-brand.svg', 'assets/hero-metro.svg', 'assets/bus-guide.json',
   'assets/brands/snapp.png', 'assets/brands/tapsi.png', 'assets/brands/metro-mashhad.png', 'assets/brands/bus-mashhad.png'];
 const NETWORK_TIMEOUT_MS = 4000;
 

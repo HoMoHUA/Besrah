@@ -1,4 +1,4 @@
-// Snapp Pay results in خرید با جورین (F6): an online product, a shop, and an in-store branch near the person with how to get there.
+// Snapp Pay results in جورین‌کالا (F6): an online product, a shop, and an in-store branch near the person with how to get there.
 import { h } from './dom.js';
 import { fa } from '../format.js';
 import { installmentSplit, affordable } from '../snapppay.js';

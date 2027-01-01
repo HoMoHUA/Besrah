@@ -1,0 +1,32 @@
+/* Static by default, including users who turned off motion inside the app. */
+.jr-wait { display: flex; align-items: center; justify-content: center; gap: 12px; padding-block: 10px; color: var(--ink); font: 650 14px/1.7 var(--font-sans); }
+.jr-loader { display: block; flex: none; }
+.jr-loader--route { width: 60px; height: 60px; }
+.jr-dot { transform-origin: 30px 36px; }
+.jr-approach { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduce"]) .jr-loader:not(.jr-loader--route) .jr-dot { animation: jr-bob 1.2s ease-in-out 4; }
+  :root:not([data-motion="reduce"]) .jr-loader--route .jr-line { stroke-dasharray: 100; animation: jr-trace 1.6s ease-in-out 3; }
+  :root:not([data-motion="reduce"]) .jr-loader--route .jr-approach { stroke-dasharray: 100; animation: jr-join 1.6s linear 3; }
+  :root:not([data-motion="reduce"]) .jr-loader--route .jr-dot { animation: jr-arrive 1.6s ease-out 3; }
+}
+@keyframes jr-bob {
+  0%, 70%, 100% { transform: none; }
+  36% { transform: translateY(-7px) scale(.88); }
+}
+@keyframes jr-trace {
+  0%, 5% { stroke-dashoffset: 100; opacity: 0; }
+  9% { opacity: 1; }
+  62%, 100% { stroke-dashoffset: 0; opacity: 1; }
+}
+@keyframes jr-join {
+  0%, 62% { stroke-dashoffset: 100; opacity: 0; }
+  63%, 78% { opacity: 1; }
+  76% { stroke-dashoffset: 0; }
+  86%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes jr-arrive {
+  0%, 69% { transform: scale(.78); opacity: .55; }
+  77% { transform: scale(1.16); opacity: 1; }
+  89%, 100% { transform: none; opacity: 1; }
+}

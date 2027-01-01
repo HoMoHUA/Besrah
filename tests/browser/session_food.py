@@ -60,7 +60,42 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
   page.goto(new+'?example=1#test')
   assert not isolated.cookies(new)
   page.locator('.sv-tile__name').first.wait_for()
-  assert page.locator('.sv-tile__name').all_text_contents()==['مسیر با جورین','جورین‌فود','خرید با جورین']
+  assert page.locator('.sv-tile__name').all_text_contents()==['جورین‌راه','جورین‌فود','جورین‌کالا']
+  # Real HM7 runtime and Jorin app styles, including narrow devices and both motion preferences.
+  page.evaluate('document.fonts.ready')
+  assert page.evaluate("""()=> {
+    const names = ['route_plan','fork_knife','bag']
+    return !!window.HM7 && document.fonts.check('18px HMSymbol') &&
+      document.fonts.check('15px Estedad', 'جورین') && getComputedStyle(document.body).fontFamily.startsWith('Estedad') &&
+      document.documentElement.scrollWidth <= 320 &&
+      [...document.querySelectorAll('.hm-quick__label')].every(n => n.scrollWidth <= n.clientWidth) &&
+      [...document.querySelectorAll('.sv-tile__art')].every((n,i)=>{
+        const s=getComputedStyle(n), glyph=n.querySelector('.hms-'+names[i])
+        return s.boxShadow==='none' && s.borderWidth==='0px' && s.backgroundColor==='rgba(0, 0, 0, 0)' &&
+          glyph && getComputedStyle(glyph).fontFamily.includes('HMSymbol') && getComputedStyle(glyph,'::before').content!=='none'
+      })
+  }""")
+  page.emulate_media(reduced_motion='no-preference')
+  assert page.evaluate("""async()=>{
+    const {loading}=await import('/ui/loading.js')
+    const a=loading('در حال بررسی'), b=loading('در حال محاسبه',true)
+    document.body.append(a,b)
+    const motion=(n,s)=>getComputedStyle(n.querySelector(s)).animationName
+    const ok=motion(a,'.jr-dot')==='jr-bob' && !a.querySelector('.jr-approach') &&
+      motion(b,'.jr-line')==='jr-trace' && motion(b,'.jr-dot')==='jr-arrive' &&
+      b.querySelector('.jr-approach').getAttribute('d').endsWith('30 36')
+    document.documentElement.dataset.motion='reduce'
+    const still=!a.getAnimations({subtree:true}).length && !b.getAnimations({subtree:true}).length
+    document.documentElement.dataset.motion='auto'
+    return ok && still
+  }""")
+  page.emulate_media(reduced_motion='reduce')
+  assert page.evaluate("""()=>[...document.querySelectorAll('.jr-wait')].every(n=>{
+    const still=!n.getAnimations({subtree:true}).length
+    n.remove()
+    return still
+  })""")
+  print('PASS: HM7 service glyphs, narrow RTL layout, both loaders and reduced motion')
   page.locator('#nav > button[data-view="profile"]').click()
   page.get_by_role('link',name='ادامه با ورود قبلی').click()
   page.wait_for_url(old)
@@ -73,6 +108,31 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
     return [s.snappLink().phoneHint,s.tapsiLink().phoneHint,s.snappPayLink().phoneHint,createServiceStore(localStorage).all()]
   }""")==['1234','5678','8765',['besrah','food','pay']]
   print('PASS: Jorin and previous host isolated, saved IDs and all three provider sessions preserved')
+  page.emulate_media(reduced_motion='no-preference')
+  # Real trip sheet and station selection. Hold the route request, then release an error.
+  page.evaluate("""async()=>{
+    const {createTripView}=await import('/views/trip.js')
+    const stations=[{name:'اول',lines:[1],lat:36.3,lon:59.6},{name:'دوم',lines:[1],lat:36.31,lon:59.63}]
+    const api={trip:()=>new Promise((_,reject)=>{window.finishTrip=()=>reject(Error('fixture'))})}
+    const view=createTripView({api,actions:{go(){}},state:{get:()=>({stations})}})
+    document.body.dataset.view='trip'
+    document.querySelector('#panel').replaceChildren(view.el)
+    view.onShow({fromText:'اول'})
+    const fields=view.el.querySelectorAll('.tp-station')
+    for(const [i,st] of stations.entries()){
+      fields[i].value='1:'+st.name
+      fields[i].dispatchEvent(new Event('change'))
+    }
+  }""")
+  page.locator('.tp-bsheet__head .jr-loader--route').wait_for()
+  page.wait_for_function("""()=> {
+    const rect=document.querySelector('.jr-loader--route').getBoundingClientRect()
+    return rect.top>0 && rect.bottom<document.querySelector('#nav').getBoundingClientRect().top
+  }""")
+  page.evaluate('finishTrip()')
+  page.locator('.tp-out [role="alert"]').wait_for()
+  assert page.locator('.tp-wait .jr-loader').count()==0
+  print('PASS: route animation visible above folded result sheet and removed on response')
  p.goto(url)
  p.evaluate("""async()=>{const {createFoodView}=await import('/views/food.js');const base={name:'شمال',id:'s:aaa',provider:'snappfood',matched:[],rating:4,category:'غذا',openSnapshot:{},capturedAt:new Date().toISOString()};const item=name=>({name,priceState:'known',priceToman:1,finalPriceToman:1});const api={foodSearch:async()=>({vendors:[base],total:1}),foodVendor:async()=>({...base,menu:[{category:'غذاها',items:[item('پیتزا قارچ'),item('پیتزا مرغ')]},{category:'سرد',items:[item('نوشابه')]}],itemCount:3})};const actions={markView:(_,t)=>history.replaceState(t,''),pushView:(_,t)=>history.pushState(t,''),viewToken:()=>history.state,back:()=>history.back()};window.v=createFoodView({api,actions});onpopstate=e=>v.applyViewToken(e.state);document.body.replaceChildren(v.el);v.onShow()}""")
  p.get_by_text('منو و جزئیات',exact=True).click()
@@ -88,7 +148,7 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  print('PASS: menu, category, search, back/forward')
  p.goto(url)
  p.route("**/api/bus/stops/tile/**",lambda r:r.fulfill(json={"s":[[123,"اتوبوس نمونه",36.3,59.58]]}))
- for css in ['vendor/hm7/tokens.css','skin.css','vendor/hm7/components/bundle.css','app.css']:
+ for css in ['vendor/hm7/tokens.css','vendor/hm7/components/bundle.css','skin.css','loading.css','app.css']:
   p.add_style_tag(url=url+css)
  p.add_style_tag(content='canvas {width:360px!important;height:400px!important;display:block} .tp-map__viewport {height:400px!important}')
  p.evaluate("""async()=>{

@@ -1,22 +1,23 @@
 # Jorin Mini App — multi-service discovery
 
-The HM7 Commerce runtime stays vendored and unmodified. This is a vanilla ES-module frontend with a strict same-origin CSP, local fonts and hand-drawn SVG service branding. No external CDN, added framework or build dependency.
+The HM7 Commerce runtime stays vendored and unmodified. This is a vanilla ES-module frontend with a strict same-origin CSP, local fonts and HMSymbol service icons. No external CDN, added framework or build dependency.
 
 ## Product boundaries
 
-[Brand and compatibility](../../brand/JORIN.md). The live tiles are مسیر با جورین (trip), جورین‌فود (food) and خرید با جورین (shop). Keep the saved IDs in services.js stable. The header offers «از جورین بپرس» and service search. Station search stays within transit. Primary tabs are home, saved, services, settings and profile. Preserve in-view history, focus, back and forward navigation.
+[Brand and compatibility](../../brand/JORIN.md). The live tiles are جورین‌راه (trip), جورین‌فود (food) and جورین‌کالا (shop). Keep the saved IDs in services.js stable. The header offers «از جورین بپرس» and service search. Station search stays within transit. Primary tabs are home, saved, services, settings and profile. Preserve in-view history, focus, back and forward navigation.
 
 ## Code map
 
-- `services.js`: one service registry; names, SVG paths, copy, status and actions.
+- `services.js`: one service registry; names, HMSymbol names, copy, status and actions.
 - `navigation.js`: pure indexed history; nested views map to the services tab.
 - `service-store.js`: separate versioned product-saves store. `store.js`: original station data/preferences, unchanged.
 - `views/home.js`, `views/services.js`, `views/saved.js`: product discovery.
 - `views/metro.js`: metro workspace wrapping the existing stations view and hero state helpers.
 - `views/settings.js`: original theme/sound/haptic controls. `views/about.js`: product/privacy disclosure.
-- `ui/service-card.js`: shared cards and vector branding; no per-render subscriptions.
-- `assets/services/{rail,caravan,rahyab,savar}.svg`: original service illustrations. `assets/hero-brand.svg`: city illustration with no rail focus.
-- `app.css`, `skin.css`: app layout and brand skin. `vendor/hm7/**`: do not edit.
+- `ui/service-card.js`: shared cards and HMSymbol rendering; no per-render subscriptions.
+- `assets/services/{rail,caravan,rahyab,savar}.svg`: legacy art kept for old client URLs only. `assets/hero-brand.svg`: city illustration with no rail focus.
+- `ui/loading.js`, `loading.css`: shared wait indicator and the Jorin Rah route trace.
+- `app.css`, `skin.css`: app layout and [Jorin design system](../../brand/DESIGN-SYSTEM.md). `vendor/hm7/**`: do not edit.
 - Server asset allowlist: `packages/core/src/miniapp.ts`. Every new module/SVG must be registered.
 
 ## Device-only storage and privacy

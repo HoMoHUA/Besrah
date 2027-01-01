@@ -14,18 +14,23 @@ test('home: the three services first, quick shortcuts not repeated from the bott
   const calls = [];
   const view = createHomeView({ api: { homeSuggestions: async () => ({ cards: [], note: '' }) }, store: { suggestLocation: () => false },
     actions: { go: (v, o) => calls.push(['go', v, o]), serviceAction: s => calls.push(['service', s.id]), heroAction: a => calls.push(['hero', a.id]), openStation: n => calls.push(['station', n]) } });
-  const tiles = findAll(view.el, n => n.className === 'sv-tile');
+  const tiles = findAll(view.el, n => n.className?.split(' ').includes('sv-tile'));
   assert.deepEqual(tiles.map(n => n.dataset.service), ['besrah', 'food', 'pay']);
   assert.deepEqual(SERVICES.map(s => s.id), ['besrah', 'food', 'pay']);
+  assert.deepEqual(tiles.map(tile => byClass(tile, 'sv-tile__sub').textContent), ['نقشه و مسیر', 'غذا و کافه', 'مقایسهٔ قیمت']);
+  for (const [i, tile] of tiles.entries()) {
+    assert.ok(findAll(tile, n => n.className?.includes('hms-' + SERVICES[i].symbol)).length);
+    assert.equal(findAll(tile, n => n.tagName?.toLowerCase() === 'img').length, 0);
+  }
   tiles.forEach(click); click(byClass(view.el, 'rt-card'));
-  findAll(view.el, n => n.className === 'hm-quick').forEach(click);
+  findAll(view.el, n => n.className?.split(' ').includes('hm-quick')).forEach(click);
   assert.deepEqual(calls, [['service', 'besrah'], ['service', 'food'], ['service', 'pay'], ['go', 'trip', { focus: 'to' }],
     ['go', 'metro', undefined], ['go', 'bus', undefined], ['hero', 'locate'], ['go', 'services', undefined]]);
   assert.deepEqual(view.el.children.map(n => n.className).filter(Boolean).slice(0, 4), ['lv-host', 'sv-panel', 'hm-quicks', 'hm-banners'], 'services come first');
   const text = view.el.textContent;
-  assert.match(text, /کجا می روید/); assert.match(text, /از موقعیت فعلی شما/);
+  assert.match(text, /کجا می‌روید/); assert.match(text, /از موقعیت فعلی شما/);
   assert.doesNotMatch(text, /ذخیره ها|سلام!/, 'nothing repeated from the bottom bar, no greeting');
-  assert.match(text, /خرید با جورین/); assert.doesNotMatch(text, /رهیاب|مبدأ\n?مقصد/);
+  assert.match(text, /جورین‌کالا/); assert.doesNotMatch(text, /رهیاب|مبدأ\n?مقصد/);
 });
 
 test('segmented tabs select once, ignore the active tab and move with the arrow keys', t => {

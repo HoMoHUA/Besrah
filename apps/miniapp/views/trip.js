@@ -3,6 +3,7 @@
 // Rahyab: door-to-door trip between two real places. Metro legs come from the timetable model, walk and car legs from a routing
 // service, the two station-entry constants are labelled assumptions. A leg nobody measured is shown as unknown, never as a number.
 // Location is read only after an explicit tap and goes only to this app's server (which asks the routing service for the route).
+import { loading, skeletonCards } from '../ui/loading.js';
 import { openOutside } from '../ui/open-url.js';
 import { persianPlaces } from '../persian.js';
 import { h, backButton, icon } from '../ui/dom.js';
@@ -209,6 +210,8 @@ export function createTripView(ctx) {
   const S = { step: 'from', gps: true, from: null, to: null, result: null, status: 'idle', locating: 'idle', pick: { from: { q: '', status: 'idle', places: [] }, to: { q: '', status: 'idle', places: [] } } };
   let timers = { from: 0, to: 0 }, controllers = { from: null, to: null }, tripController = null;
   const el = h('div', { class: 'view view--trip', dataset: { view: 'trip' } });
+  // A collapsed sheet can hide the results below the two address rows. Keep the route status in its header.
+  const routeWait = h('div', { class: 'tp-wait', hidden: true });
   const form = h('div', { class: 'tp-form' }), out = h('div', { class: 'tp-out', 'aria-live': 'polite' });
   animateList(out);
 
@@ -901,7 +904,13 @@ export function createTripView(ctx) {
 
   function drawOut() {
     queueMicrotask(() => map?.redraw?.());
-    if (S.status === 'loading') { setOut(h('div', { class: 'fd-skeleton', 'aria-busy': 'true', 'aria-label': 'در حال محاسبه' }, [0, 1].map(() => h('div', { class: 'cm-skel fd-skeleton__card' })))); return; }
+    routeWait.hidden = S.status !== 'loading';
+    if (S.status === 'loading') {
+      routeWait.replaceChildren(loading(S.from ? 'در حال محاسبهٔ مسیر…' : 'در حال دریافت موقعیت…', true));
+      setOut(skeletonCards(2));
+      return;
+    }
+    routeWait.replaceChildren();
     if (S.status === 'needorigin') { setOut(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'موقعیت شما در دسترس نبود. مبدأ را جست وجو کنید یا ایستگاه را از فهرست بالا انتخاب کنید.' }))); return; }
     if (S.status === 'outside') { setOut(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'مسیریابی فقط برای محدودهٔ مشهد است.' }))); return; }
     if (S.status === 'busy') { setOut(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'درخواست ها زیاد است؛ چند ثانیه بعد دوباره تلاش کنید.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => plan() }, 'تلاش دوباره'))); return; }
@@ -1181,7 +1190,7 @@ export function createTripView(ctx) {
   const stepHint = h('h2', { class: 'tp-step-hint', role: 'status' });
   const backToFrom = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => setStep('from') }, 'تغییر مبدأ');
   const backToTo = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => setStep('to') }, 'تغییر مقصد');
-  const swapBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm', 'tp-swap'], 'aria-label': 'جابه جایی مبدأ و مقصد', onClick: () => { [S.from, S.to] = [S.to, S.from]; S.gps = !S.from && S.gps; S.result = null; S.status = 'idle'; drawChosen(); drawOut(); drawSubmit(); drawOrigin(); map.redraw(); } }, '⇅ جابه جایی');
+  const swapBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm', 'tp-swap'], 'aria-label': 'جابه جایی مبدأ و مقصد', onClick: () => { [S.from, S.to] = [S.to, S.from]; S.gps = !S.from && S.gps; S.result = null; S.status = 'idle'; drawChosen(); drawOut(); drawSubmit(); drawOrigin(); map.redraw(); } }, icon('swap'), 'جابه‌جایی');
   const summary = h('section', { class: 'tp-summary', 'aria-label': 'مبدأ و مقصد' },
     h('div', { class: 'tp-summary__row' }, h('i', { class: 'tp-dot tp-dot--from', 'aria-hidden': 'true' }), chosenCopy.from, backToFrom),
     h('div', { class: 'tp-summary__row' }, h('i', { class: 'tp-dot tp-dot--to', 'aria-hidden': 'true' }), chosenCopy.to, backToTo),
@@ -1260,7 +1269,7 @@ export function createTripView(ctx) {
   // fully open. Until the element is defined (or if the module fails) CSS keeps it a plain scrolling card.
   const sheet_ = h('bottom-sheet', { class: 'tp-bsheet', 'nested-scroll': '', tabindex: '-1', 'aria-label': 'مبدأ، مقصد و گزینه‌های سفر' },
     h('div', { slot: 'snap', class: 'tp-snap tp-snap--top top' }), h('div', { slot: 'snap', class: 'tp-snap tp-snap--mid initial' }), h('div', { slot: 'snap', class: 'tp-snap tp-snap--low' }),
-    h('div', { slot: 'header', class: 'tp-bsheet__head' }, grip, stepHint, addrBox, placeSlotsHead, stepActions), sheetBody);
+    h('div', { slot: 'header', class: 'tp-bsheet__head' }, grip, stepHint, addrBox, placeSlotsHead, stepActions, routeWait), sheetBody);
   registerBottomSheet();
   // Snap indices run from the bottom (0) to the top; the sheet reports where the finger left it.
   const SNAP_LOW = 0, SNAP_MID = 1, SNAP_TOP = 2;
@@ -1275,7 +1284,7 @@ export function createTripView(ctx) {
     // On this page the app's own header (logo + search pill) is hidden; this header takes its place in the same style.
     h('header', { class: ['metro-head', 'cm-frost', 'cm-header', 'tp-head'] },
       backButton('بازگشت', () => actions.back()),
-      h('div', null, h('h1', null, 'نقشه و مسیر')),
+      h('div', null, h('h1', null, 'جورین‌راه')),
       // The doors to the Mashhad metro and bus sections, right at the top of Besrah.
       h('nav', { class: 'tp-head-links', 'aria-label': 'بخش‌های جورین' },
         h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('metro') }, icon('tram_fill'), h('span', { text: 'مترو' })),

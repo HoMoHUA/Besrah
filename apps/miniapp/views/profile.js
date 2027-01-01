@@ -179,7 +179,9 @@ export function createProfileView(ctx) {
   }
 
   const chip = (label, pressed, onClick) => h('button', { type: 'button', class: ['cm-chip', 'fd-chip'], 'aria-pressed': String(pressed), onClick }, label);
-  const card = (id, title, ...kids) => h('section', { class: 'cm-card about-card', 'aria-labelledby': id }, h('h2', { class: 'about-card__title', id, text: title }), ...kids);
+  const symbols = { 'pf-wallet': 'wallet', 'pf-sandbox': 'wallet', 'pf-access': 'star_rosette' };
+  const card = (id, title, ...kids) => h('section', { class: 'cm-card about-card', 'aria-labelledby': id },
+    h('h2', { class: 'about-card__title', id }, symbols[id] && icon(symbols[id]), title), ...kids);
   const note = text => h('p', { class: 'fd-note', text });
 
   let awaitingPhone = null;
@@ -416,13 +418,13 @@ export function createProfileView(ctx) {
       note('فقط مواردی که خودتان با دکمهٔ ذخیره انتخاب کرده‌اید، روی همین دستگاه نگه داشته می‌شوند. ذخیرهٔ خودکار تاریخچه وجود ندارد.'),
       items.length ? h('div', { class: 'fd-results' }, items.map(item => h('div', { class: 'cm-card about-card' },
         h('p', { class: 'pf-label', text: item.title }),
-        h('p', { class: 'fd-note', text: item.kind === 'food' ? 'فروشگاه در جورین‌فود' : 'کالا در «خرید با جورین»' }),
+        h('p', { class: 'fd-note', text: item.kind === 'food' ? 'فروشگاه در جورین‌فود' : 'کالا در «جورین‌کالا»' }),
         h('div', { class: 'fd-actions' },
           h('button', { type:'button', class:['cm-btn','cm-btn--ghost','cm-btn--sm'],
             onClick:()=>actions.go(item.kind === 'food' ? 'food' : 'shop', { q:item.title, ...(item.vertical ? {vertical:item.vertical} : {}) }) }, 'پیدا کردن'),
           h('button', { type:'button', class:['cm-btn','cm-btn--ghost','cm-btn--sm'],
             onClick:()=>{store.removeSavedChoice?.(item.kind,item.id);draw();} }, 'حذف'))))) :
-        note('هنوز فروشگاه یا کالایی ذخیره نکرده‌اید. در جورین‌فود و «خرید با جورین» می‌توانید یک مورد را ذخیره کنید.'),
+        note('هنوز فروشگاه یا کالایی ذخیره نکرده‌اید. در جورین‌فود و «جورین‌کالا» می‌توانید یک مورد را ذخیره کنید.'),
       items.length ? h('button', {type:'button',class:['cm-btn','cm-btn--ghost','cm-btn--sm'],
         onClick:()=>{store.clearSavedChoices?.();draw();}}, 'پاک کردن تمام ذخیره‌ها') : null);
   }

@@ -1,7 +1,8 @@
 // Service branding and availability have one presentation across discovery and saved products.
 import { isLive } from '../services.js';
 import { h, icon } from './dom.js';
-export const serviceLogo = (service, className = '') => h('img', { class: ['service-logo', className], src: service.logo, alt: '', width: 120, height: 120 });
+// One symbol across Home, search, saved items and the catalogue. Text labels remain if the font fails.
+export const serviceLogo = service => icon(service.symbol, 'service-logo service-logo--' + service.id);
 export function serviceCard(service, { actions, serviceStore }) {
   const live = isLive(service);
   const heart = h('button', { class: 'service-save cm-icon-btn', type: 'button', 'aria-label': `ذخیره ${service.title}`, 'aria-pressed': String(serviceStore.has(service.id)), onClick: () => { serviceStore.toggle(service.id); paint(); } });

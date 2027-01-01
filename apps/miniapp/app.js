@@ -31,7 +31,7 @@ import { createShopView } from './views/shop.js';
 import { segmented, TRANSPORT_TABS } from './ui/segmented.js';
 import { createSettingsView } from './views/settings.js';
 import { createSavedView } from './views/saved.js';
-import { isLive } from './services.js';
+import { isLive, SERVICES } from './services.js';
 import { askRoute, createAskSession } from './ask.js';
 import { withDeviceSnapp } from './snapp-device.js';
 import { withDeviceSnappPay } from './snapppay-device.js';
@@ -39,7 +39,7 @@ import { createSnappInsights } from './snapp-insights.js';
 import { createSnappPay } from './snapppay.js';
 import { isSupported, lineLabel } from './format.js';
 
-const TITLES = { home: 'خانه', metro: 'مترو', bus: 'اتوبوس', food: 'جورین‌فود', trip: 'مسیر با جورین', shop: 'خرید با جورین', saved: 'ذخیره ها', services: 'سرویس ها', favourites: 'ایستگاه های من', settings: 'تنظیمات', profile: 'پروفایل', places: 'آدرس‌ها و برنامهٔ هفتگی', about: 'درباره' };
+const TITLES = { home: 'خانه', metro: 'مترو', bus: 'اتوبوس', ...Object.fromEntries(SERVICES.filter(isLive).map(s => [s.action.view, s.title])), saved: 'ذخیره ها', services: 'سرویس ها', favourites: 'ایستگاه های من', settings: 'تنظیمات', profile: 'پروفایل', places: 'آدرس‌ها و برنامهٔ هفتگی', about: 'درباره' };
 const navigation = createNavigation();
 try { history.replaceState({ besrahRoute: 'home', besrahIndex: 0 }, ''); } catch { /* embedded browser */ }
 
@@ -380,7 +380,7 @@ const actions = {
 
 // Personal Snapp Pay. Login, refresh and barcode issuance use the Jorin server.
 const snappPay = typeof api.snappPayLogin === 'function' ? createSnappPay({ api, store }) : null;
-// The person's own Snapp account (rating, debt, discount codes, past rides): memory only, shared by Profile, trip and خرید با جورین.
+// The person's own Snapp account (rating, debt, discount codes, past rides): memory only, shared by Profile, trip and جورین‌کالا.
 const snappInsights = createSnappInsights({ api, store });
 store.subscribe?.(key => { if (key === 'snapp' && !store.snappSession?.()) snappInsights.clear(); });
 const ctx = { state, store, serviceStore, actions, api, sheet, snappPay, snappInsights };
@@ -408,7 +408,7 @@ const search = createServiceSearch({
   onPick: actions.serviceAction, onAsk: text => actions.ask(text),
 });
 
-rotatePlaceholder({ input: $('#q'), phrases: ['جست وجو', 'مترو مشهد', 'خط های اتوبوس', 'مسیر مکان به مکان', 'غذا و کافه در جورین‌فود', 'مقایسه قیمت کالا'] });
+rotatePlaceholder({ input: $('#q'), phrases: ['جست‌وجو', 'مترو مشهد', 'خط‌های اتوبوس', 'جورین‌راه', 'غذا و کافه', 'جورین‌کالا'] });
 
 let menuApi = null;
 function paintMenu() {

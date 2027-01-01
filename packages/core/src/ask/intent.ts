@@ -57,7 +57,7 @@ export function replyFor(a: AskAnswer): string {
   switch (a.intent) {
     case 'trip': return p.from ? `مسیر «${p.from}» تا «${p.to}» را باز می‌کنم؛ مکان دقیق را از فهرست انتخاب کنید.` : `مسیر تا «${p.to}» را باز می‌کنم؛ مقصد دقیق را از فهرست انتخاب کنید.`;
     case 'food': return `${p.q ? `«${p.q}»` : VERTICAL_FA[p.vertical ?? 'meals']}${p.near ? ' نزدیک شما' : ''}${budget} را در جورین‌فود جست‌وجو می‌کنم.`;
-    case 'shop': return `«${p.q}»${budget} را در «خرید با جورین» مقایسه می‌کنم.`;
+    case 'shop': return `«${p.q}»${budget} را در «جورین‌کالا» مقایسه می‌کنم.`;
     case 'metro_board': return p.station ? `تابلوی ایستگاه ${p.station} را باز می‌کنم.` : 'بخش مترو را باز می‌کنم.';
     case 'bus_eta': return p.line ? `خط ${faDigits(p.line)} اتوبوس را باز می‌کنم؛ روی ایستگاه بزنید تا زمان رسیدن را ببینید.` : p.stop ? `ایستگاه «${p.stop}» را در راهنمای اتوبوس پیدا می‌کنم.` : 'راهنمای اتوبوس را باز می‌کنم.';
     default: return 'متوجه نشدم دنبال چه هستید. مثلاً بپرسید: «از کوثر تا حرم»، «پیتزا نزدیک من» یا «قطار بعدی شریعتی».';

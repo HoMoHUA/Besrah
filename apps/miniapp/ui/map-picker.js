@@ -632,7 +632,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     ctx.font = `700 12px ${family}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const w = ctx.measureText(text).width + 14, hgt = 22;
     ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x - w / 2, y - hgt / 2, w, hgt, 6); else ctx.rect(x - w / 2, y - hgt / 2, w, hgt);
-    ctx.fillStyle = color('--ink') || '#132d2e'; ctx.fill();
+    ctx.fillStyle = color('--ink') || '#073c3b'; ctx.fill();
     ctx.fillStyle = color('--surface') || '#fff'; ctx.fillText(text, x, y + 0.5);
     ctx.restore();
   }

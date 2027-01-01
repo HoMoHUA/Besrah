@@ -2,11 +2,11 @@
 // Service IDs are persisted in saved items. Keep legacy search terms while changing display names.
 import { normalize } from './logic.js';
 export const SERVICES = [
-  { id: 'besrah', title: 'مسیر با جورین', subtitle: 'نقشه، مسیر، مترو و اتوبوس', status: 'live', logo: 'assets/services/besrah.svg', keywords: 'بسراه مسیر جورین Jorin Besrah نقشه مترو اتوبوس ریل خط ایستگاه رفت و آمد مسیر مسیریابی مبدأ مقصد خودرو پیاده نشانی اسنپ تاکسی',
+  { id: 'besrah', title: 'جورین‌راه', hint: 'نقشه و مسیر', subtitle: 'نقشه، مسیر، مترو و اتوبوس', status: 'live', symbol: 'route_plan', keywords: 'جورین راه مسیر با جورین Jorin Rah بسراه مسیر جورین Jorin Besrah نقشه مترو اتوبوس ریل خط ایستگاه رفت و آمد مسیر مسیریابی مبدأ مقصد خودرو پیاده نشانی اسنپ تاکسی',
     blurb: 'نقشه و مسیر مکان به مکان در همهٔ ایران با خودرو، پیاده و اسنپ؛ مترو و اتوبوس مشهد هم در همان صفحه است.', action: { type: 'view', view: 'trip' } },
-  { id: 'food', title: 'جورین‌فود', subtitle: 'غذا، کافه و فروشگاه', status: 'live', logo: 'assets/services/food.svg', keywords: 'بسفود Besfood Jorin Food غذا رستوران اسنپ تپسی منو کافه فست فود شیرینی قنادی کیک گل فروشی سوپرمارکت نانوایی',
+  { id: 'food', title: 'جورین‌فود', hint: 'غذا و کافه', subtitle: 'غذا، کافه و فروشگاه', status: 'live', symbol: 'fork_knife', keywords: 'بسفود Besfood Jorin Food غذا رستوران اسنپ تپسی منو کافه فست فود شیرینی قنادی کیک گل فروشی سوپرمارکت نانوایی',
     blurb: 'جست‌وجوی دسته‌بندی‌شدهٔ رستوران، کافه، شیرینی، گل و خرید روزمره در مشهد با قیمت ثبت‌شده و لینک فروشنده.', action: { type: 'view', view: 'food' } },
-  { id: 'pay', title: 'خرید با جورین', subtitle: 'جست‌وجو و مقایسه کالا', status: 'live', logo: 'assets/services/pay.svg', keywords: 'بسخرید بسپی خرید جورین Jorin خرید کالا قیمت مقایسه فروشنده هدفون ساعت پاوربانک خرید اقتصادی',
+  { id: 'pay', title: 'جورین‌کالا', hint: 'مقایسهٔ قیمت', subtitle: 'جست‌وجو و مقایسه کالا', status: 'live', symbol: 'bag', keywords: 'جورین کالا خرید با جورین جورین خرید Jorin Kala بسخرید بسپی خرید جورین Jorin خرید کالا قیمت مقایسه فروشنده هدفون ساعت پاوربانک خرید اقتصادی',
     blurb: 'قیمت ثبت‌شدهٔ کالاها را مقایسه کنید و شرایط خرید اقساطی اسنپ‌پی را ببینید.', action: { type: 'view', view: 'shop' } },
 ];
 export const isLive = service => service?.status === 'live';
