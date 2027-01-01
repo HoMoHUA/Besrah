@@ -59,3 +59,79 @@
   72% { opacity: .72; transform: scale(1.15); }
   93%, 100% { opacity: 0; transform: scale(2.35); }
 }
+
+/* Service waits end on the approved artwork. No timers or delayed results. */
+.jr-whole, .jr-crumb, .jr-pen { opacity: 0; }
+.jr-fork { transform-origin: 49px 65px; }
+.jr-morsel { transform-origin: 26.5px 34px; }
+.jr-sack { transform-origin: 49px 80px; }
+.jr-item { transform-origin: 26px 38.3px; }
+.jr-handle { transform-origin: 44px 24px; }
+.jr-pen { stroke-dasharray: 100 125; }
+.jr-crumb { --dx: -5px; --dy: -12px; }
+.jr-crumb--small { --dx: 8px; --dy: -6px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduce"]) .jr-loader--kala { animation: jr-reset 4.8s ease-in-out; }
+  .jr-loader--food, .jr-loader--kala {
+    --jr-beat: 2.4s cubic-bezier(.39, 0, .25, 1) 2;
+  }
+  :root:not([data-motion="reduce"]) .jr-fork { animation: jr-dip var(--jr-beat); }
+  :root:not([data-motion="reduce"]) .jr-morsel { animation: jr-nibble var(--jr-beat); }
+  :root:not([data-motion="reduce"]) .jr-whole { animation: jr-bite var(--jr-beat); }
+  :root:not([data-motion="reduce"]) .jr-crumb { animation: jr-sprinkle var(--jr-beat); }
+  :root:not([data-motion="reduce"]) .jr-pen { animation: jr-ink var(--jr-beat); }
+  :root:not([data-motion="reduce"]) .jr-bag { animation: jr-bag-fill var(--jr-beat); }
+  :root:not([data-motion="reduce"]) .jr-item { animation: jr-drop var(--jr-beat); }
+  :root:not([data-motion="reduce"]) .jr-handle { animation: jr-lift var(--jr-beat); }
+  :root:not([data-motion="reduce"]) .jr-sack { animation: jr-settle var(--jr-beat); }
+}
+@keyframes jr-dip {
+  0%, 10%, 79%, 100% { transform: none; }
+  23% { transform: translate(1px, -2px) rotate(5deg); }
+  43%, 46% { transform: translate(-4px, 10px) rotate(-26deg); }
+  66% { transform: translateY(-2px) rotate(4deg); }
+}
+@keyframes jr-nibble {
+  0%, 33%, 71%, 100% { transform: none; }
+  15% { transform: scale(1.12); }
+  45% { transform: translate(-2px, 2px) scale(.92); }
+  55% { transform: translateY(-2px) scale(1.07); }
+}
+@keyframes jr-bite {
+  0%, 45%, 100% { opacity: 0; }
+  9%, 43% { opacity: 1; }
+}
+@keyframes jr-sprinkle {
+  0%, 45% { opacity: 0; transform: none; }
+  48% { opacity: 1; }
+  59%, 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); }
+}
+@keyframes jr-ink {
+  0%, 6% { stroke-dashoffset: 100; opacity: 0; }
+  9% { opacity: 1; }
+  41% { stroke-dashoffset: 0; opacity: 1; }
+  47%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes jr-bag-fill {
+  0%, 37% { opacity: .14; }
+  42%, 100% { opacity: 1; }
+}
+@keyframes jr-drop {
+  0%, 22% { opacity: 0; transform: translateY(-23px) scale(.6); }
+  28% { opacity: 1; animation-timing-function: ease-in; }
+  47% { transform: translateY(3px) scale(1.07,.91); }
+  55% { transform: translateY(-2px); }
+  63%, 100% { transform: none; }
+}
+@keyframes jr-lift {
+  0%, 49% { transform: scaleY(.08); opacity: 0; }
+  54% { opacity: 1; }
+  68% { transform: scaleY(1.14); }
+  77%, 100% { transform: none; }
+}
+@keyframes jr-settle {
+  0%, 46%, 85%, 100% { transform: none; }
+  51% { transform: translateY(2px) scale(1.02,.96); }
+  69% { transform: translateY(-3px) rotate(4deg); }
+  77% { transform: rotate(-1.5deg); }
+}

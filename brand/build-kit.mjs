@@ -23,7 +23,9 @@ if (tabs.length !== 5 || tabs.some(t => !symbols.includes(t.outline) || !symbols
 const styles = [tokens, bundle, skin, read(app('loading.css')), read('kit.css')];
 const dom = data('text/javascript', read(app('ui/dom.js')));
 const markModule = data('text/javascript', read(app('ui/service-marks.js')));
-const loader = data('text/javascript', read(app('ui/loading.js')).replace("'./dom.js'", "'" + dom + "'"));
+const loader = data('text/javascript', read(app('ui/loading.js'))
+  .replace("'./dom.js'", "'" + dom + "'")
+  .replace("'./service-marks.js'", "'" + markModule + "'"));
 const kit = read('kit.template.html').replaceAll('{{CSS}}', () => styles.join('\n'))
   .replaceAll('{{LOGO}}', uri('image/svg+xml', app('assets/logo.svg')))
   .replaceAll('{{MARK}}', uri('image/svg+xml', 'mark.svg'))

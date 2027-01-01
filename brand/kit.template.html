@@ -16,7 +16,7 @@
 <main id="top">
   <div class="kit-hero">
     <div class="text">
-      <div>راهنمای هویت جورین　/　ویرایش ۵</div>
+      <div>راهنمای هویت جورین　/　ویرایش ۶</div>
       <h1>جورین، <em>جورِ تو.</em></h1>
       <p>کِی راه بیفتم؟ چی بخورم؟ کجا به‌صرفه‌تره؟<br>با جورین، متناسب با وقت و بودجه‌ات انتخاب کن.</p>
     </div>
@@ -57,18 +57,20 @@
     </div>
   </section>
   <section id="motion">
-    <div class="kit-title"><b>۰۳</b><h2>دو حرکت برای دو انتظار</h2><p>با «پخش دوباره» حرکت واقعی برنامه را امتحان کنید.</p></div>
-    <div class="duo">
-      <article class="cm-card motion"><div class="player"></div><div><h3>انتظار عمومی</h3><p>نقطه در هر ۱٫۲ ثانیه یک بار بالا می‌رود و آرام به جای خودش برمی‌گردد.</p><button type="button" class="cm-btn cm-btn--sm">پخش دوباره</button></div></article>
-      <article class="cm-card motion"><div class="player"></div><div><h3>محاسبهٔ مسیر</h3><p>نشانگر روی قوس J حرکت می‌کند و به نقطهٔ نارنجی می‌رسد. هر دور ۲٫۴ ثانیه است.</p><button type="button" class="cm-btn cm-btn--sm">پخش دوباره</button></div></article>
+    <div class="kit-title"><b>۰۳</b><h2>حرکت نشان‌ها</h2><p>حرکت‌ها را جداگانه یا هم‌زمان ببینید.</p></div>
+    <div class="duo waits">
+      <article class="cm-card motion" data-kind="food"><div class="player"></div><div><h3>جورین‌فود</h3><p>چنگال به لقمه می‌رسد و جای گاز روی نقطه می‌ماند.</p><button type="button" class="cm-btn cm-btn--sm" aria-label="پخش دوبارهٔ فود">پخش دوباره</button></div></article>
+      <article class="cm-card motion" data-kind="kala"><div class="player"></div><div><h3>جورین‌کالا</h3><p>قوس ساک شکل می‌گیرد، نقطه می‌نشیند و دسته بالا می‌آید.</p><button type="button" class="cm-btn cm-btn--sm" aria-label="پخش دوبارهٔ کالا">پخش دوباره</button></div></article>
+      <article class="cm-card motion" data-kind="general"><div class="player"></div><div><h3>انتظار عمومی</h3><p>نقطه در هر ۱٫۲ ثانیه بالا می‌رود و به جای خود برمی‌گردد.</p><button type="button" class="cm-btn cm-btn--sm" aria-label="پخش دوبارهٔ انتظار عمومی">پخش دوباره</button></div></article>
+      <article class="cm-card motion" data-kind="route"><div class="player"></div><div><h3>جورین‌راه</h3><p>نشانگر روی قوس J حرکت می‌کند و به نقطهٔ مقصد می‌رسد.</p><button type="button" class="cm-btn cm-btn--sm" aria-label="پخش دوبارهٔ راه">پخش دوباره</button></div></article>
     </div>
     <div id="keyframes" class="states">
-      <div><h3>مسیر را آهسته بررسی کنید</h3><p>یک لحظه را انتخاب کنید تا حرکت همان‌جا بایستد.</p></div>
+      <button id="play-all" class="cm-btn cm-btn--sm" type="button">پخش هم‌زمان</button>
       <div class="scrub">
-        <div id="stops" role="group" aria-label="لحظه‌های مسیر">
-          <button data-ms="120">شروع</button><button data-ms="840">پیچ</button><button data-ms="1728">رسیدن</button><button data-ms="2080">نشان</button>
+        <div id="stops" role="group" aria-label="لحظه‌های حرکت">
+          <button data-ms="120">شروع</button><button data-ms="840">قوس</button><button data-ms="1080">گاز</button><button data-ms="1632">دسته</button><button data-ms="1728">رسیدن</button><button data-ms="2080">پایان</button>
         </div>
-        <label><input type="range" id="seek" min="0" max="2399" value="0" aria-label="زمان مسیر بر حسب میلی‌ثانیه"><output id="time" for="seek"></output></label>
+        <label><input type="range" id="seek" min="0" max="2399" value="0" aria-label="زمان حرکت بر حسب میلی‌ثانیه"><output id="time" for="seek"></output></label>
       </div>
     </div>
     <label class="meter"><input id="reduce" type="checkbox">کاهش حرکت <span id="system"></span></label>

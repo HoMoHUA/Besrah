@@ -299,7 +299,7 @@ export function createFoodView(ctx) {
   }
 
   function results() {
-    if (S.status === 'loading') return loadingCards('در حال جست‌وجوی غذا و فروشگاه…');
+    if (S.status === 'loading') return loadingCards('در حال جست‌وجوی غذا و فروشگاه…', 'food');
     if (S.status === 'error') return h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'جست وجو انجام نشد؛ اتصال را بررسی کنید.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => run(true) }, 'تلاش دوباره'));
     if (S.status === 'unavailable') return h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'فهرست غذا اکنون در دسترس نیست.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => run(true) }, 'تلاش دوباره'));
     if (itemView()) return itemResults();
@@ -391,7 +391,7 @@ export function createFoodView(ctx) {
       if (actions.viewToken?.() === token && token) return actions.back();
       vendorRequest?.abort(); vendorRequest = null; S.detail = null; draw();
     });
-    if (d.status === 'loading') return h('div', { class: 'fd-detail' }, back, loading('در حال دریافت منو…'), h('div', { class: 'cm-skel fd-skeleton__card' }));
+    if (d.status === 'loading') return h('div', { class: 'fd-detail' }, back, loading('در حال دریافت منو…', 'food'), h('div', { class: 'cm-skel fd-skeleton__card' }));
     if (d.status === 'error') return h('div', { class: 'fd-detail' }, back, h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'منوی این فروشگاه دریافت نشد.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => openVendor(d.id, true) }, 'تلاش دوباره')));
     const v = d.data;
     const words = d.filter.split(/[\s،,؛/]+/).map(normalize).filter(Boolean);

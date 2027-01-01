@@ -1,6 +1,7 @@
 // Keep the boot mark independent of module loading. The in-app version uses the same geometry.
 // SVG nodes are decorative. Announce the operation once, never the individual animation frames.
 import { h } from './dom.js';
+import { serviceMark } from './service-marks.js';
 
 function shape(name, attributes) {
   const el = document.createElementNS('http://www.w3.org/2000/svg', name);
@@ -8,8 +9,10 @@ function shape(name, attributes) {
   return el;
 }
 
-export function loadingMark(route = false) {
+export function loadingMark(kind = false) {
   if (!document.createElementNS) return h('img', { class: 'jr-loader', src: 'assets/logo.svg', alt: '' });
+  if (kind === 'food' || kind === 'kala') return serviceMark(kind, { waiting: true });
+  const route = kind === true || kind === 'route';
   const svg = shape('svg', { class: route ? 'jr-loader jr-loader--route' : 'jr-loader',
     'aria-hidden': 'true', viewBox: '0 0 100 100', fill: 'none', width: 48, height: 48 });
   const line = { d: 'M71 26L68 55C66 72 48 78 37 67L28 58', stroke: '#69F2C1',
@@ -40,8 +43,8 @@ export function loadingMark(route = false) {
   return svg;
 }
 
-export function loading(label, route = false) {
-  return h('div', { class: 'jr-wait', role: 'status' }, loadingMark(route), h('span', { text: label }));
+export function loading(label, kind = false) {
+  return h('div', { class: 'jr-wait', role: 'status' }, loadingMark(kind), h('span', { text: label }));
 }
 
 // Leave the status outside the busy region so assistive technology can announce it immediately.
@@ -50,6 +53,6 @@ export function skeletonCards(count) {
     Array.from({ length: count }, () => h('div', { class: 'cm-skel fd-skeleton__card' })));
 }
 
-export function loadingCards(label) {
-  return h('div', { class: 'fd-skeleton' }, loading(label), skeletonCards(3));
+export function loadingCards(label, kind) {
+  return h('div', { class: 'fd-skeleton' }, loading(label, kind), skeletonCards(3));
 }

@@ -214,38 +214,53 @@ $('#copy').onclick = () => copy($('#code').value, $('#notice'));
 updateWeight();
 render();
 
-const routePlayer = document.querySelectorAll('.player')[1];
-function playRoute() {
-  routePlayer.replaceChildren(loadingMark(true));
+const stage = $('.waits');
+const cards = [...stage.querySelectorAll('.motion')];
+const preference = matchMedia('(prefers-reduced-motion: reduce)');
+function play(card) {
+  card.querySelector('.player').replaceChildren(loadingMark(card.dataset.kind));
+}
+function resetTime() {
   $('#seek').value = 0;
   $('#time').value = '';
   for (const stop of $('#stops').children) stop.setAttribute('aria-pressed', 'false');
 }
-const preference = matchMedia('(prefers-reduced-motion: reduce)');
+function playAll() {
+  cards.forEach(play);
+  resetTime();
+}
 function preferenceChanged() {
   $('#system').textContent = preference.matches ? '· کاهش حرکت در دستگاه فعال است.' : '';
   root.dataset.motion = $('#reduce').checked || preference.matches ? 'reduce' : 'auto';
   $('#keyframes').hidden = root.dataset.motion === 'reduce' || !Element.prototype.getAnimations;
-  // A manually paused Web Animation may retain its timeline across a preference change.
-  if (routePlayer.firstChild) playRoute();
+  if (stage.querySelector('svg')) playAll();
 }
 $('#reduce').onchange = preferenceChanged;
 preference.addEventListener?.('change', preferenceChanged);
 preferenceChanged();
-document.querySelectorAll('.motion').forEach((card, index) => {
-  const play = index === 1 ? playRoute : () => card.querySelector('.player').replaceChildren(loadingMark());
-  card.querySelector('button').onclick = play;
-  if ('IntersectionObserver' in window) {
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(e => e.isIntersecting)) { play(); observer.disconnect(); }
-    }, { threshold: .2 });
-    observer.observe(card);
-  } else play();
-});
-// Scrub the app's actual CSS animation, even after the two passes have ended.
+let observer;
+function start() {
+  observer?.disconnect();
+  playAll();
+}
+$('#play-all').onclick = start;
+for (const card of cards) {
+  card.querySelector('button').onclick = () => {
+    if (!stage.querySelector('svg')) return start();
+    play(card);
+    resetTime();
+  };
+}
+if ('IntersectionObserver' in window) {
+  observer = new IntersectionObserver(entries => {
+    if (entries.some(e => e.isIntersecting)) start();
+  }, { threshold: .15 });
+  observer.observe(stage);
+} else start();
+// Compare all four real loaders at the same instant, including after their last frame.
 function seek(ms) {
-  if (!routePlayer.getAnimations({ subtree: true }).length) playRoute();
-  for (const animation of routePlayer.getAnimations({ subtree: true })) {
+  if (cards.some(card => !card.querySelector('.player').getAnimations({ subtree: true }).length)) start();
+  for (const animation of cards.flatMap(card => card.querySelector('.player').getAnimations({ subtree: true }))) {
     animation.pause();
     animation.currentTime = ms;
   }

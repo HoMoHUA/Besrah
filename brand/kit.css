@@ -156,3 +156,20 @@ footer a { font-weight: 820; color: var(--accent); }
   .kit-hero, .cm-card, .trio, .example, .swatches, .lockups { break-inside: avoid; }
   * { animation: none !important; print-color-adjust: exact; }
 }
+.waits .player { aspect-ratio: 1; width: 100%; }
+.waits .jr-loader { display: block; }
+.waits [data-kind="general"] .player { padding: 13%; }
+.waits .motion .jr-loader { width: 100%; height: auto; }
+:root[data-motion="reduce"] .motion button { display: none; }
+#keyframes[hidden] { display: none; }
+#play-all { min-height: 44px; }
+@media(max-width:670px) {
+  .waits { grid-template-columns: 1fr 1fr; gap: 9px; }
+  .waits .motion { display: flex; flex-direction: column; gap: 3px; padding: 9px 4px; text-align: center; }
+  .waits .player { width: min(85%, 98px); }
+  .waits .motion h3 { font-size: 15px; }
+  .waits .motion p { display: none; }
+  .waits .motion .cm-btn { margin-top: 3px; font-size: 12px; padding-inline: 8px; }
+  #stops button { font-size: 11px; }
+  #play-all { width: 100%; }
+}

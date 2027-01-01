@@ -27,10 +27,11 @@ const dashes = [
   'M68.14 63.8q1.47-3.19 1.84-8.03a1.8 1.8 0 0 0-3.58-.35q-.36 4.18-1.59 7a1.8 1.8 0 0 0 3.33 1.38Z',
 ].join('');
 
+const bag = hook(stem);
 const marks = {
   rah: { body: hook(arrow), detail: dashes, dot: { d: pin } },
   food: { body: hook(fork), dot: { d: bite }, compactDot: { d: compactBite } },
-  kala: { body: hook(stem) + handle, dot: { cx: 26, cy: 38.3, r: 10.8 } },
+  kala: { body: bag + handle, dot: { cx: 26, cy: 38.3, r: 10.8 } },
 };
 
 function shape(name, attrs) {
@@ -39,13 +40,34 @@ function shape(name, attrs) {
   return node;
 }
 
-export function serviceMark(key, { compact = false } = {}) {
+export function serviceMark(key, { compact = false, waiting = false } = {}) {
   if (!Object.prototype.hasOwnProperty.call(marks, key) || !document.createElementNS) return null;
   const { body, detail, dot, compactDot } = marks[key];
   const svg = shape('svg', {
     class: compact ? 'service-logo service-logo--compact' : 'service-logo', 'data-mark': key, 'aria-hidden': 'true', focusable: 'false',
     viewBox: '0 0 100 100', 'fill-rule': 'evenodd', fill: 'currentColor', width: 76, height: 76,
   });
+  if (waiting && (key === 'food' || key === 'kala')) {
+    svg.setAttribute('class', 'service-logo jr-loader jr-loader--' + key);
+    if (key === 'food') {
+      const morsel = shape('g', { class: 'jr-morsel service-logo__dot' });
+      morsel.append(shape('path', dot),
+        shape('circle', { class: 'jr-whole', cx: 26.5, cy: 34, r: 13.2 }),
+        shape('circle', { class: 'jr-crumb', cx: 34, cy: 25, r: 2.4 }),
+        shape('circle', { class: 'jr-crumb jr-crumb--small', cx: 36, cy: 29, r: 1.6 }));
+      svg.append(morsel, shape('path', { class: 'jr-fork', d: body }));
+    } else {
+      // The temporary pen follows the centre of the hook. The resting paths are the original artwork.
+      const sack = shape('g', { class: 'jr-sack' });
+      sack.append(shape('path', { class: 'jr-bag', d: bag }),
+        shape('path', { class: 'jr-pen', d: 'M24 62L32.64 70.64C45.15 83.15 66.08 75.14 67.96 55.9L70.16 33.9',
+          pathLength: 100, stroke: 'currentColor', 'stroke-width': 18, 'stroke-linecap': 'round', fill: 'none' }),
+        shape('circle', { ...dot, class: 'service-logo__dot jr-item' }),
+        shape('path', { class: 'jr-handle', d: handle }));
+      svg.append(sack);
+    }
+    return svg;
+  }
   const outline = compact || !detail ? body : body + detail;
   const accent = compact && compactDot ? compactDot : dot;
   svg.append(shape('path', { d: outline }),

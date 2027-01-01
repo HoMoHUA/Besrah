@@ -216,7 +216,7 @@ export function createShopView(ctx) {
   function superResults() {
     const q = S.q.trim();
     if (q.length < 2) return h('div', { class: 'empty-state' }, h('p', { text: 'نام غذا یا کالا را بنویسید؛ یک‌جا در اسنپ‌فود، اسنپ‌مارکت، اسنپ‌شاپ و اسنپ‌پی می‌گردیم و ارزان‌ترین‌ها را جدا نشان می‌دهیم.' }));
-    if (S.sup.status === 'loading') return loadingCards('در حال جست‌وجو در اسنپ');
+    if (S.sup.status === 'loading') return loadingCards('در حال جست‌وجو در اسنپ', 'kala');
     if (S.sup.status === 'error') return h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: S.sup.message }), h('button', { type: 'button', class: 'cm-btn', onClick: () => runSuper() }, 'تلاش دوباره'));
     if (S.sup.status !== 'ok') return null;
     return h('div', null, S.sup.approx ? h('p', { class: 'fd-note', text: 'موقعیت شما خوانده نشد؛ نتیجه برای مرکز مشهد است.' }) : null, snappSuperResults(S.sup.data, { onOpen: openLink, query: S.sup.q }));
@@ -271,7 +271,7 @@ export function createShopView(ctx) {
   }
 
   function results() {
-    if (S.status === 'loading') return loadingCards('در حال مقایسهٔ قیمت‌ها…');
+    if (S.status === 'loading') return loadingCards('در حال مقایسهٔ قیمت‌ها…', 'kala');
     if (S.status === 'error' || S.status === 'unavailable') return h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: S.status === 'error' ? 'جست وجو انجام نشد؛ اتصال را بررسی کنید.' : 'فهرست کالا اکنون در دسترس نیست.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => run(true) }, 'تلاش دوباره'));
     if (!S.products.length) return h('div', { class: 'empty-state' }, h('p', { text: 'کالایی پیدا نشد. این فهرست فعلاً چند کالای منتخب دارد؛ عبارت دیگری بنویسید یا سقف قیمت را بالاتر ببرید.' }));
     return h('div', { class: 'fd-results' }, h('p', { class: 'fd-count', role: 'status', text: `${fa(S.total)} کالا${S.q.trim() ? ` برای «${S.q.trim()}»` : ''}` }), snapshotNote(), ...S.products.map(productCard),
@@ -300,7 +300,7 @@ export function createShopView(ctx) {
 
   function detailView() {
     const d = S.detail, back = backLink('بازگشت به نتایج', () => { S.detail = null; draw(); });
-    if (d.status === 'loading') return h('div', { class: 'fd-detail' }, back, loading('در حال دریافت پیشنهادهای فروشنده‌ها…'), h('div', { class: 'cm-skel fd-skeleton__card' }));
+    if (d.status === 'loading') return h('div', { class: 'fd-detail' }, back, loading('در حال دریافت پیشنهادهای فروشنده‌ها…', 'kala'), h('div', { class: 'cm-skel fd-skeleton__card' }));
     if (d.status === 'error') return h('div', { class: 'fd-detail' }, back, h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'جزئیات این کالا دریافت نشد.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => openProduct(d.id) }, 'تلاش دوباره')));
     const p = d.data;
     return h('div', { class: 'fd-detail' }, back,
@@ -336,7 +336,7 @@ export function createShopView(ctx) {
     if (!linked()) return linkPrompt();
     const sp = S.spay;
     if (!S.q.trim()) return h('div', { class: 'empty-state' }, h('p', { text: 'نام کالا را بنویسید؛ مثلاً «کفش ورزشی» یا «ساعت». نتیجه از جست‌وجوی خود اسنپ‌پی می‌آید.' }));
-    if (sp.status === 'loading') return loadingCards('در حال جست‌وجو در اسنپ‌پی');
+    if (sp.status === 'loading') return loadingCards('در حال جست‌وجو در اسنپ‌پی', 'kala');
     if (sp.status === 'error') return h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: sp.message }), h('button', { type: 'button', class: 'cm-btn', onClick: () => runSnappPay(true) }, 'تلاش دوباره'));
     if (!sp.products.length && !sp.stores.length) return h('div', { class: 'empty-state' }, h('p', { text: 'در اسنپ‌پی چیزی پیدا نشد؛ عبارت دیگری بنویسید.' }));
     return h('div', { class: 'fd-results' },
@@ -364,7 +364,7 @@ export function createShopView(ctx) {
     const locate = h('div', { class: 'fd-actions' }, h('button', { type: 'button', class: 'cm-btn', disabled: n.status === 'locating' || n.status === 'loading' ? 'true' : null, onClick: locateAndRunNear }, n.at ? 'به‌روزرسانی موقعیت' : 'فروشگاه‌های حضوری نزدیک من'));
     if (n.status === 'locating') return h('div', null, locate, h('p', { class: 'tp-status', role: 'status', text: 'در حال خواندن موقعیت…' }));
     if (!n.at) return h('div', { class: 'empty-state' }, h('p', { text: 'خرید حضوری با اسنپ‌پی پیش‌پرداخت ندارد؛ بارکد پرداخت را به صندوقدار نشان می‌دهید. برای دیدن نزدیک‌ترین فروشگاه‌ها موقعیت‌تان را بدهید؛ موقعیت فقط برای همین جست‌وجو خوانده می‌شود.' }), n.message ? h('p', { class: 'fd-note', role: 'status', text: n.message }) : null, locate);
-    if (n.status === 'loading') return h('div', null, locate, loadingCards('در حال یافتن فروشگاه‌های حضوری'));
+    if (n.status === 'loading') return h('div', null, locate, loadingCards('در حال یافتن فروشگاه‌های حضوری', 'kala'));
     if (n.status === 'error') return h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: n.message }), locate);
     if (!n.items.length) return h('div', null, locate, h('div', { class: 'empty-state' }, h('p', { text: S.q.trim() ? `فروشگاه حضوری «${S.q.trim()}» در اسنپ‌پی پیدا نشد.` : 'فروشگاه حضوری‌ای در این اطراف پیدا نشد.' })));
     return h('div', { class: 'fd-results' }, locate,
