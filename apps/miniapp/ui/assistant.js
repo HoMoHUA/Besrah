@@ -65,7 +65,7 @@ export function createAssistant({api,store,actions,vendorId}) {
   const send=h('button',{class:'cm-btn',type:'submit'},'بپرس');
   const panel=h('details',{class:'bi-panel cm-card'});
   const handle=()=> conversationId ? {conversationId,expectedRevision:revision} : {};
-  const wait = active => { busy=active; send.disabled=active; question.disabled=active; feed.setAttribute('aria-busy',String(active)); };
+  const wait = active => { panel.dataset.busy=String(active); busy=active; send.disabled=active; question.disabled=active; feed.setAttribute('aria-busy',String(active)); };
   function reset(notify=false) {
     ++seq; ctrl?.abort(); clearTimeout(expires);
     if(notify && conversationId) api.assistantPost('forget',{schemaVersion:2,...handle()}).catch(()=>{});
@@ -208,7 +208,8 @@ export function createAssistant({api,store,actions,vendorId}) {
       status=cfg;
       const form=h('form',{class:'bi-form',onSubmit:e=>{e.preventDefault();submit(question.value);}},question,send);
       panel.replaceChildren(...[
-        h('summary',{},icon('wand_and_stars'),vendorId?'از این منو بپرس':'از جورین بپرس'),
+        h('summary',{}, h('span',{class:'jr-guide','aria-hidden':'true'},icon('wand_and_stars')),
+          h('span',{},vendorId?'از این منو بپرس':'از جورین بپرس'),icon('chevron_left','jr-chevron')),
         cfg.allowed?form:note('برای استفاده از دستیار، وضعیت اشتراک را بررسی کنید.'),
         !cfg.allowed && cfg.tariffToman ? note('تعرفهٔ پیشنهادی · ماهانه '+money(cfg.tariffToman.monthly)+'، سه‌ماهه '+money(cfg.tariffToman.quarterly)+'، سالانه '+money(cfg.tariffToman.annual)+' · فروش هنوز فعال نیست.'):null,
         !cfg.allowed?btn('حساب و اشتراک',()=>actions.go('profile')):null,

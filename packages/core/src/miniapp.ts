@@ -42,6 +42,8 @@ export const MINIAPP_ASSETS: ReadonlyArray<readonly [route: string, file: string
   ['/app/views/food.js', 'views/food.js'],
   ['/app/views/trip.js', 'views/trip.js'],
   ['/app/views/shop.js', 'views/shop.js'],
+  ['/app/views/peyk.js', 'views/peyk.js'],
+  ['/app/views/basket.js', 'views/basket.js'],
   ['/app/views/profile.js', 'views/profile.js'],
   ['/app/bus-data.js', 'bus-data.js'],
   ['/app/bus-paths.js', 'bus-paths.js'],

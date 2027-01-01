@@ -1,5 +1,5 @@
 // Global search is intentionally product-only; station search belongs to the metro product.
-import { filterServices, isLive } from '../services.js';
+import { CATALOG, filterServices, isLive } from '../services.js';
 import { h } from './dom.js';
 import { looksLikeQuestion } from '../ask.js';
 import { serviceLogo } from './service-card.js';
@@ -9,7 +9,7 @@ export function createServiceSearch({ host, input, clearButton, popup, listbox, 
   let options = [], active = -1;
   const close = () => { popup.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); active = -1; };
   function run() {
-    const found = filterServices(input.value);
+    const found = filterServices(input.value, input.value.trim() ? CATALOG : undefined);
     clearButton.hidden = !input.value;
     const serviceOptions = found.map((s, i) => h('button', { type: 'button', class: 'search-option', role: 'option', tabindex: -1, id: `service-opt-${i}`, 'aria-selected': 'false', dataset: { service: s.id },
       onClick: () => { close(); input.blur(); input.value = ''; clearButton.hidden = true; onPick(s); } },

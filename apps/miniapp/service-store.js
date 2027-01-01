@@ -1,5 +1,5 @@
 // Product identifiers only, in an isolated versioned key. Never station names or coordinates.
-import { SERVICES } from './services.js';
+import { CATALOG as SERVICES } from './services.js';
 export const SERVICE_KEY = 'besrah:services:v1';
 // Earlier builds saved the transport cards separately; they are now one Besrah service.
 const LEGACY = { metro: 'besrah', bus: 'besrah', route: 'besrah' };

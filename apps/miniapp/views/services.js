@@ -1,4 +1,4 @@
-import { SERVICES, isLive } from '../services.js';
+import { CATALOG as SERVICES, isLive } from '../services.js';
 import { h } from '../ui/dom.js';
 import { serviceCard, serviceLogo } from '../ui/service-card.js';
 export function roadmapList() {
