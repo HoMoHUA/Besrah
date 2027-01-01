@@ -3,6 +3,8 @@
 // questions instantly and without any model. Numbers (budgets, line numbers) are ONLY ever read from the person's own
 // words here; the language model is never trusted with a number.
 
+import { pizzaProduct } from '../food/pizza.js';
+
 export const INTENTS = ['trip', 'food', 'shop', 'metro_board', 'bus_eta', 'unknown'] as const;
 export type Intent = typeof INTENTS[number];
 export const VERTICALS = ['meals', 'restaurant', 'fast_food', 'cafe', 'sweets', 'bakery', 'flowers', 'grocery', 'produce', 'protein', 'nuts'] as const;
@@ -176,6 +178,13 @@ export function findStation(text: string, stations: readonly string[]): string |
 const lineNumber = (toks: string[]) => toks.find(x => /^\d{1,3}(\.\d)?$/.test(x));
 
 function foodParams(t: string): AskParams | null {
+  // Products such as flour or cheese must keep their name, even when written without a space.
+  // Leave the vertical open so a grocery or bakery listing is not restricted to fast food.
+  const explicit = pizzaProduct(t);
+  if (explicit) {
+    const budget = statedBudget(amounts(t)[0]);
+    return { q: explicit, ...(budget ? {budget} : {}), ...(nearby(t) ? {near:true} : {}) };
+  }
   const hits = FOOD.filter(([w]) => hasStem(t, w));
   const finglish = Object.entries(FINGLISH).filter(([k]) => hasWord(t, k)).map(([, v]) => FOOD.find(([w]) => w === v)).filter(Boolean) as Array<[string, Vertical, boolean]>;
   const all = [...hits, ...finglish];

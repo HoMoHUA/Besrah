@@ -73,12 +73,11 @@ export function advance(prior: FoodState, message: string, params: AskParams, li
       const title = normalizeFa(part.slice(match?.[0].length ?? 0).split(/ (?:با بودجه|زیر|تا |برای |می خوام|میخوام|حداکثر)/)[0]);
       if (title && !/^(?:نفر|هزار|میلیون|برای|زیر|تا)( |$)/.test(title)) parsed.push({q:title,quantity:match ? count(match[1]) : 1});
     }
-    const ingredient = t.match(/(?:خمیر|پنیر|سس|نان|پودر) پیتزا/)?.[0];
     const direct = t.startsWith('جستجو ') ? t.slice(6).trim().split(/ (?:زیر|تا |برای )/)[0] : undefined;
     // Keep an explicit menu qualifier. A generic pizza should not satisfy «پیتزا پپرونی».
     const suffix = params.q && t.startsWith(params.q+' ') ? t.slice(params.q.length+1)
       .split(/(?:^| )(?:زیر|تا|برای|نفری|با بودجه|می خوام|میخوام|حداکثر|نزدیک|اسنپ|تپسی|ارزون|ارزان|پیدا|خوب|با کیفیت|کمتر از|از|\d+)(?: |$)/)[0].trim() : '';
-    const term = ingredient ?? direct ?? (suffix ? params.q+' '+suffix : params.q);
+    const term = direct ?? (suffix ? params.q+' '+suffix : params.q);
     if (term && term.length>60) return {state:prior, ask:'نام کوتاه‌تری برای غذا بنویسید.'};
     if (parsed.length > 6 || parsed.some(l => l.quantity < 1 || l.quantity > 12 || l.q.length > 60)) {
       return {state:prior, ask:'حداکثر شش قلم و ۱۲ عدد از هر قلم قابل بررسی است.'};

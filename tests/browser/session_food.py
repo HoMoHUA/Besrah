@@ -1,4 +1,5 @@
 from playwright.sync_api import sync_playwright
+from navigation_smoke import check_navigation
 from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 import tempfile,threading,os
 os.chdir("apps/miniapp")
@@ -175,6 +176,11 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  atexit.register(core.terminate)
  address=next(line.strip()[6:] for line in core.stdout if line.startswith('READY '))
  ctx.close()
+ guest_browser=pw.chromium.launch(headless=True)
+ try:
+  check_navigation(guest_browser,address+'/app/')
+ finally:
+  guest_browser.close()
  ctx=pw.chromium.launch_persistent_context(tmp,has_touch=True,headless=True,viewport={'width':390,'height':800})
  login=ctx.request.post(address+'/app/api/account/phone/login',data={'phone':'09120000000','password':'Test-only-4937'})
  assert login.ok,login.status
