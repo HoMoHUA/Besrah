@@ -41,6 +41,21 @@ for (const s of services) {
 }
 $('#services button').click();
 
+// The active and inactive pairs come from the real navigation bar.
+for (const item of tabs) {
+  const tab = el('button');
+  tab.append(glyph(item.outline), el('span', item.title));
+  tab.onclick = () => {
+    Array.from($('#tabs').children).forEach((button, index) => {
+      const active = button === tab;
+      button.setAttribute('aria-pressed', String(active));
+      button.firstChild.className = 'hms hms-' + (active ? tabs[index].filled : tabs[index].outline);
+    });
+  };
+  $('#tabs').append(tab);
+}
+$('#tabs button').click();
+
 async function copy(text, notice) {
   notice.textContent = text;
   try {
@@ -56,7 +71,8 @@ async function copy(text, notice) {
 }
 const groups = {
   'جورین': [...services.map(s => s.symbol), 'tram_fill','bus_fill','location_north_up_right_circle_fill',
-    'square_grid_2x2','wand_and_stars','wallet','star_rosette','house','heart','gearshape','person_crop_circle_fill'],
+    'wand_and_stars','wallet','star_rosette','swap','plus','minus','xmark','arrow_left',
+    ...tabs.flatMap(t => [t.outline, t.filled])],
   'راه': /^(route|map|road|location|mappin|arrow|car_|bus_|tram|traffic|train|figure_walk|compass|flag|taxi|swap)/,
   'فود': /fork_knife|cup|food|tea_|cake|water|gift|flame|leaf|apple|takeout|restaurant/,
   'کالا': /bag|cart|price|package|tag|barcode|cube|box|store|shop|sale|percent|shipping/,
@@ -78,7 +94,8 @@ const keys = [
   ['زمان ساعت انتظار', /^(clock|time|hourglass|alarm)/], ['قفل ورود امنیت رمز', /^(lock|key_|shield|password)/],
   ['جستجو جست و جو ذره بین سرچ', /magnifyingglass/], ['برگشت بازگشت فلش پیکان جهت', /^(arrow_|chevron_)/],
   ['تایید تأیید تیک', /^checkmark/], ['بستن حذف ضربدر', /^(xmark|trash)/],
-  ['سرویس خدمات شبکه بیشتر', /^(square_grid|ellipsis)/],
+  ['سرویس خدمات شبکه بیشتر', /^(square_(fill_)?grid|ellipsis)/],
+  ['بزرگنمایی کوچک‌نمایی زوم', /^(plus|minus)$/],
 ];
 const fold = s => s.toLowerCase().trim().replace(/^hms-/, '').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\s_‌-]+/g,'');
 const query = $('#query'), results = $('#results');
@@ -124,16 +141,26 @@ $('#copy').onclick = () => copy($('#code').value, $('#notice'));
 updateWeight();
 render();
 
+const routePlayer = document.querySelectorAll('.player')[1];
+function playRoute() {
+  routePlayer.replaceChildren(loadingMark(true));
+  $('#seek').value = 0;
+  $('#time').value = '';
+  for (const stop of $('#stops').children) stop.setAttribute('aria-pressed', 'false');
+}
 const preference = matchMedia('(prefers-reduced-motion: reduce)');
 function preferenceChanged() {
   $('#system').textContent = preference.matches ? '· کاهش حرکت در دستگاه فعال است.' : '';
   root.dataset.motion = $('#reduce').checked || preference.matches ? 'reduce' : 'auto';
+  $('#keyframes').hidden = root.dataset.motion === 'reduce' || !Element.prototype.getAnimations;
+  // A manually paused Web Animation may retain its timeline across a preference change.
+  if (routePlayer.firstChild) playRoute();
 }
 $('#reduce').onchange = preferenceChanged;
 preference.addEventListener?.('change', preferenceChanged);
 preferenceChanged();
 document.querySelectorAll('.motion').forEach((card, index) => {
-  const play = () => card.querySelector('.player').replaceChildren(loadingMark(index === 1));
+  const play = index === 1 ? playRoute : () => card.querySelector('.player').replaceChildren(loadingMark());
   card.querySelector('button').onclick = play;
   if ('IntersectionObserver' in window) {
     const observer = new IntersectionObserver(entries => {
@@ -142,6 +169,19 @@ document.querySelectorAll('.motion').forEach((card, index) => {
     observer.observe(card);
   } else play();
 });
+// Scrub the app's actual CSS animation, even after the two passes have ended.
+function seek(ms) {
+  if (!routePlayer.getAnimations({ subtree: true }).length) playRoute();
+  for (const animation of routePlayer.getAnimations({ subtree: true })) {
+    animation.pause();
+    animation.currentTime = ms;
+  }
+  $('#seek').value = ms;
+  $('#time').value = number(ms) + ' میلی‌ثانیه';
+  for (const stop of $('#stops').children) stop.setAttribute('aria-pressed', String(+stop.dataset.ms === ms));
+}
+$('#seek').oninput = e => seek(+e.target.value);
+for (const stop of $('#stops').children) stop.onclick = () => seek(+stop.dataset.ms);
 const colorNames = { ink: 'مرکب', night: 'سبز شب', mint: 'نعنایی', apricot: 'زردآلویی', paper: 'کاغذ', action: 'سبز دکمه' };
 for (const [name, color] of Object.entries(palette)) {
   const btn = el('button'), value = el('bdi', color);

@@ -44,8 +44,19 @@ h3 { font-size: 18px; font-weight: 800; }
 .svc[aria-pressed="true"] b { text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px; }
 .svc b { font-weight: 850; font-size: 19px; }
 .svc span { font-size: 14px; color: var(--muted); }
-.svc .service-logo { margin-bottom: 10px; width: 88px; height: 88px; font-size: 50px; }
+.svc .service-logo { margin-bottom: 10px; width: 88px; height: 88px; font-size: 72px; }
 .example { display: flex; gap: 18px; align-items: center; padding: 20px 28px; background: var(--surface-2); border-radius: 20px; margin-top: 14px; }
+.states { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 20px; }
+.states p { font-size: 14px; }
+#tabs, .scrub { margin-inline-start: auto; flex: 1 1 334px; max-width: 480px; min-width: 0; }
+#tabs, #stops { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 4px; border-radius: 40px; background: var(--surface); }
+#tabs button, #stops button { min-height: 44px; font: 680 12px/1.6 var(--font-sans); border-radius: 30px; color: var(--muted); }
+#tabs button { display: grid; justify-items: center; gap: 5px; padding-block: 8px; font-size: clamp(11px, 2.5vw, 13px); }
+#tabs .hms { font-size: 22px; }
+#tabs button[aria-pressed="true"], #stops button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); --hms-weight: 600; }
+.scrub label { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.scrub input { flex: 1; accent-color: var(--accent); min-height: 36px; margin: 0; }
+.scrub output { color: var(--muted); font-size: 12px; min-width: 96px; }
 .example b { font-size: 17px; font-weight: 800; }
 .example .hms { font-size: 26px; color: var(--accent); }
 .example small { margin-inline-start: auto; }
@@ -112,7 +123,7 @@ footer a { font-weight: 820; color: var(--accent); }
   .kit-title p { flex-basis: 100%; } .kit-title { gap: 6px 12px; }
 }
 @media(max-width:670px) {
-  header { min-height: 66px; gap: 8px; white-space: nowrap; } nav a:not([href="#symbols"]) { display:none; } nav a { font-size:12px; }
+  header { min-height: 66px; gap: 8px; white-space: nowrap; } nav { gap: 9px; } nav a:not([href="#symbols"]):not([href="#motion"]) { display:none; } nav a { font-size:12px; }
   .kit-hero { border-radius: 25px; grid-template-columns: 1fr; min-height: 245px; }
   .kit-hero .text { padding: 28px 18px; } .kit-hero .text > div { font-size: 11.5px; }
   .kit-hero .art { width: 34%; height: 96px; top: 2px; left: -4px; }
@@ -120,12 +131,13 @@ footer a { font-weight: 820; color: var(--accent); }
   .kit-hero h1 { font-size: 34px; margin-top: 38px; } .kit-hero p { font-size: 14px; }
   .duo, .layout, .voice { grid-template-columns: 1fr; }
   .svc { padding: 12px 1px; } .svc b { font-size: 14px; } .svc span { font-size: 11px; }
-  .svc .service-logo { width: min(18vw,76px); height: min(18vw,76px); font-size: min(11vw,44px); }
+  .svc .service-logo { width: min(18vw,76px); height: min(18vw,76px); font-size: min(15.5vw,64px); }
   #services { gap: 3px; } .example { padding: 16px; gap: 12px; } .example small { display: none; }
   .wordmark, .wordmark[lang="en"] { font-size: clamp(21px, 6.4vw, 32px); padding: .18em; }
   #results { grid-template-columns: repeat(auto-fill, minmax(106px,1fr)); }
   .kit-id { font-size: 23px; } .kit-id img { width: 36px; height:36px; }
-  .motion { grid-template-columns: 72px 1fr; }
+  .motion { grid-template-columns: 82px 1fr; }
+  .states { gap: 8px; }
   #theme { padding: 0 9px; font-size: 12px; } #tags button { padding: 0 12px; }
   .swatches { gap: 6px; } .swatches button { font-size: 12px; }
 }

@@ -36,10 +36,10 @@ for (const theme of ['light', 'dark']) {
     const tokens = { ...base, ...declarations(`:root[data-theme="${theme}"]`) };
     const value = name => tokens[name]?.replace(/^var\(--([\w-]+)\)$/, (_, key) => value(key));
     assert.equal(value('bg'), theme === 'light' ? palette.paper : palette.night);
-    function contrast(fg, bg) {
+    function contrast(fg, bg, minimum = 4.5) {
       const a = luminance(value(fg)), b = luminance(value(bg));
       const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-      assert.ok(ratio >= 4.5, `${fg} on ${bg}: ${ratio.toFixed(2)}`);
+      assert.ok(ratio >= minimum, `${fg} on ${bg}: ${ratio.toFixed(2)}`);
     }
     for (const bg of ['bg', 'surface', 'surface-2', 'chip']) {
       for (const fg of ['ink', 'muted', 'subtle', 'accent', 'sale', 'warning', 'success']) contrast(fg, bg);
@@ -47,6 +47,9 @@ for (const theme of ['light', 'dark']) {
     for (const color of ['accent', 'accent-hi', 'svc-besrah', 'svc-food', 'svc-pay', 'svc-daily']) {
       contrast('on-accent', color);
       contrast(color, 'bg');
+    }
+    for (const fg of ['symbol-pin', 'symbol-fork', 'symbol-wheels']) {
+      for (const bg of ['surface', 'bg']) contrast(fg, bg, 3);
     }
     contrast('accent', 'accent-soft');
     contrast('availability-ink', 'availability-bg');

@@ -10,13 +10,13 @@
 <body class="cm-page">
 <header>
   <a href="#top" class="kit-id" dir="ltr" aria-label="جورین"><img src="{{LOGO}}" alt="">Jorin</a>
-  <nav aria-label="بخش‌های راهنما"><a href="#products">سرویس‌ها</a><a href="#symbols">جست‌وجوی نماد</a><a href="#motion">حرکت</a><a href="#identity">نشان</a><a href="#color">رنگ و خط</a></nav>
+  <nav aria-label="بخش‌های راهنما"><a href="#products">سرویس‌ها</a><a href="#symbols">نمادها</a><a href="#motion">حرکت J</a><a href="#identity">نشان</a><a href="#color">رنگ و خط</a></nav>
   <button id="theme" type="button" aria-pressed="false">حالت تیره</button>
 </header>
 <main id="top">
   <div class="kit-hero">
     <div class="text">
-      <div>راهنمای هویت جورین　/　ویرایش ۲</div>
+      <div>راهنمای هویت جورین　/　ویرایش ۳</div>
       <h1>جورین، <em>جورِ تو.</em></h1>
       <p>کِی راه بیفتم؟ چی بخورم؟ کجا به‌صرفه‌تره؟<br>با جورین، متناسب با وقت و بودجه‌ات انتخاب کن.</p>
     </div>
@@ -26,6 +26,10 @@
     <div class="kit-title"><b>۰۱</b><h2>سه سرویس، یک خانواده</h2><p>هر سرویس را لمس کنید تا نمونهٔ متن آن را ببینید.</p></div>
     <div id="services" class="trio"></div>
     <div id="example" class="example" aria-live="polite"></div>
+    <div class="states">
+      <div><h3>نوار پایین</h3><p>روی هر بخش بزنید تا نماد توخالی آن پُر شود.</p></div>
+      <div id="tabs" role="group" aria-label="آزمایش حالت نمادهای نوار پایین"></div>
+    </div>
   </section>
   <section id="symbols">
     <div class="kit-title"><b>۰۲</b><h2>جست‌وجو در <bdi lang="en">HMSymbol</bdi></h2><p>اول نماد را پیدا کنید، بعد اندازه و وزنش را روی همان فونت بسنجید.</p></div>
@@ -36,7 +40,7 @@
         <label>اندازه <select id="size" aria-label="اندازه بر حسب پیکسل"><option>16</option><option>24</option><option selected>32</option><option>44</option><option>56</option></select></label>
       </div>
       <div id="tags" role="group" aria-label="گروه نماد"></div>
-      <div class="pick"><i id="preview" class="hms hms-route_plan" aria-hidden="true"></i><input readonly id="code" aria-label="کد نماد" dir="ltr" value="icon('route_plan')"><button id="copy">کپی کد</button><small id="notice" role="status"></small></div>
+      <div class="pick"><i id="preview" class="hms hms-map_badge_local" aria-hidden="true"></i><input readonly id="code" aria-label="کد نماد" dir="ltr" value="icon('map_badge_local')"><button id="copy">کپی کد</button><small id="notice" role="status"></small></div>
       <small id="count" role="status"></small>
       <div id="results"></div><button id="more" type="button">نمادهای بیشتر</button>
       <p><small>جست‌وجوی انگلیسی کل فهرست را پوشش می‌دهد. برای کاربردهای رایج جورین، کلیدواژهٔ فارسی هم تعریف شده است.</small></p>
@@ -46,7 +50,16 @@
     <div class="kit-title"><b>۰۳</b><h2>دو حرکت برای دو انتظار</h2><p>با «پخش دوباره» حرکت واقعی برنامه را امتحان کنید.</p></div>
     <div class="duo">
       <article class="cm-card motion"><div class="player"></div><div><h3>انتظار عمومی</h3><p>نقطه در هر ۱٫۲ ثانیه یک بار بالا می‌رود و آرام به جای خودش برمی‌گردد.</p><button type="button" class="cm-btn cm-btn--sm">پخش دوباره</button></div></article>
-      <article class="cm-card motion"><div class="player"></div><div><h3>محاسبهٔ مسیر</h3><p>مسیر در ۱٫۶ ثانیه از بالای J تا نقطهٔ مقصد پر می‌شود. در پایان، خود نشان باقی می‌ماند.</p><button type="button" class="cm-btn cm-btn--sm">پخش دوباره</button></div></article>
+      <article class="cm-card motion"><div class="player"></div><div><h3>محاسبهٔ مسیر</h3><p>نشانگر روی قوس J حرکت می‌کند و به نقطهٔ نارنجی می‌رسد. هر دور ۲٫۴ ثانیه است.</p><button type="button" class="cm-btn cm-btn--sm">پخش دوباره</button></div></article>
+    </div>
+    <div id="keyframes" class="states">
+      <div><h3>مسیر را آهسته بررسی کنید</h3><p>یک لحظه را انتخاب کنید تا حرکت همان‌جا بایستد.</p></div>
+      <div class="scrub">
+        <div id="stops" role="group" aria-label="لحظه‌های مسیر">
+          <button data-ms="120">شروع</button><button data-ms="840">پیچ</button><button data-ms="1728">رسیدن</button><button data-ms="2080">نشان</button>
+        </div>
+        <label><input type="range" id="seek" min="0" max="2399" value="0" aria-label="زمان مسیر بر حسب میلی‌ثانیه"><output id="time" for="seek"></output></label>
+      </div>
     </div>
     <label class="meter"><input id="reduce" type="checkbox">کاهش حرکت <span id="system"></span></label>
     <small>با رسیدن پاسخ برنامه، حرکت همان لحظه تمام می‌شود. اگر پاسخ طول بکشد، بعد از ۴٫۸ ثانیه نشان ثابت و متن وضعیت باقی می‌مانند.</small>
@@ -88,7 +101,7 @@
     <div class="trio voice">
       <article class="cm-card"><i class="hms hms-location_up" aria-hidden="true"></i><h3>موقعیت در دسترس نیست</h3><p>نام مبدأ را بنویسید یا آن را روی نقشه انتخاب کنید.</p></article>
       <article class="cm-card"><i class="hms hms-fork_knife" aria-hidden="true"></i><h3>غذایی پیدا نشد</h3><p>با این سقف قیمت، غذایی در این دسته پیدا نکردیم. دسته‌های دیگر را هم ببینید.</p></article>
-      <article class="cm-card"><i class="hms hms-bag" aria-hidden="true"></i><h3>قیمت ثبت‌شده</h3><p>۲۴۰٬۰۰۰ تومان · امروز، ۱۱:۳۰<br>قیمت نهایی و هزینهٔ ارسال را در صفحهٔ فروشنده ببینید.</p></article>
+      <article class="cm-card"><i class="hms hms-cart_mirroring" aria-hidden="true"></i><h3>قیمت ثبت‌شده</h3><p>۲۴۰٬۰۰۰ تومان · امروز، ۱۱:۳۰<br>قیمت نهایی و هزینهٔ ارسال را در صفحهٔ فروشنده ببینید.</p></article>
     </div>
   </section>
   <section>
@@ -107,6 +120,7 @@
 <script type="module">
 import { loadingMark } from '{{LOADER}}';
 const services = {{SERVICES}};
+const tabs = {{TABS}};
 const symbols = {{SYMBOLS}};
 const palette = {{PALETTE}};
 {{SCRIPT}}

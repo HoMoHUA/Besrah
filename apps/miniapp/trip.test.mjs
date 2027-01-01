@@ -658,3 +658,39 @@ test('a long address wraps inside the summary card (two lines at most) and the c
   assert.match(css, /\.view--trip \.tp-summary \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
   assert.match(css, /\.view--trip \.tp-summary__row \.tp-chosen \{[^}]*-webkit-line-clamp: 2/);
 });
+
+test('leaving during GPS lookup clears the wait and ignores a late position', async t => {
+  let deliver;
+  const { view, requests } = setup(t, { browser: ok => { deliver = ok; } });
+  await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');
+  const pending = button(view.el, 'مسیر را پیدا کن').dispatch('click');
+  await flushView();
+  const header = byClass(view.el, 'tp-wait');
+  assert.match(header.textContent, /دریافت موقعیت/);
+  view.onHide();
+  assert.equal(header.children.length, 0);
+  deliver({ coords: gps });
+  await pending;
+  assert.equal(requests.filter(r => r.url === 'api/trip').length, 0);
+  assert.equal(button(view.el, 'مسیر را پیدا کن').disabled, false);
+});
+
+test('the same J survives the handoff from GPS to the route request', async t => {
+  let deliver, finish;
+  const { view } = setup(t, { browser: ok => { deliver = ok; } }, url =>
+    url === 'api/trip' ? new Promise(resolve => { finish = resolve; }) : null);
+  await choose(view, 'مقصد', 'غدیر', 'ایستگاه غدیر');
+  const pending = button(view.el, 'مسیر را پیدا کن').dispatch('click');
+  await flushView();
+  const header = byClass(view.el, 'tp-wait'), mark = byClass(header, 'jr-loader');
+  assert.ok(mark);
+  deliver({ coords: gps });
+  await flushView();
+  assert.equal(byClass(header, 'jr-loader'), mark);
+  assert.match(header.textContent, /محاسبهٔ مسیر/);
+  assert.match(header.textContent, /موقعیت من.*ایستگاه غدیر/);
+  finish(new Response(JSON.stringify(reply())));
+  await pending;
+  assert.equal(header.children.length, 0);
+  view.onHide();
+});

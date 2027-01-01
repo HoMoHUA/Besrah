@@ -64,7 +64,7 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
   # Real HM7 runtime and Jorin app styles, including narrow devices and both motion preferences.
   page.evaluate('document.fonts.ready')
   assert page.evaluate("""()=> {
-    const names = ['route_plan','fork_knife','bag']
+    const names = ['map_badge_local','fork_knife','cart_mirroring']
     return !!window.HM7 && document.fonts.check('18px HMSymbol') &&
       document.fonts.check('15px Estedad', 'جورین') && getComputedStyle(document.body).fontFamily.startsWith('Estedad') &&
       document.documentElement.scrollWidth <= 320 &&
@@ -72,7 +72,8 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
       [...document.querySelectorAll('.sv-tile__art')].every((n,i)=>{
         const s=getComputedStyle(n), glyph=n.querySelector('.hms-'+names[i])
         return s.boxShadow==='none' && s.borderWidth==='0px' && s.backgroundColor==='rgba(0, 0, 0, 0)' &&
-          glyph && getComputedStyle(glyph).fontFamily.includes('HMSymbol') && getComputedStyle(glyph,'::before').content!=='none'
+          glyph && getComputedStyle(glyph).backgroundColor==='rgba(0, 0, 0, 0)' &&
+          getComputedStyle(glyph).fontFamily.includes('HMSymbol') && getComputedStyle(glyph,'::before').content!=='none'
       })
   }""")
   page.emulate_media(reduced_motion='no-preference')
@@ -82,8 +83,31 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
     document.body.append(a,b)
     const motion=(n,s)=>getComputedStyle(n.querySelector(s)).animationName
     const ok=motion(a,'.jr-dot')==='jr-bob' && !a.querySelector('.jr-approach') &&
+      motion(b,'.jr-cursor')==='jr-travel' && motion(b,'.jr-ripple')==='jr-pulse' &&
       motion(b,'.jr-line')==='jr-trace' && motion(b,'.jr-dot')==='jr-arrive' &&
       b.querySelector('.jr-approach').getAttribute('d').endsWith('30 36')
+    // Sample the actual CSS keyframes. The marker must stay on the growing stroke,
+    // including the temporary bridge from the end of the J to the orange dot.
+    const animations=b.getAnimations({subtree:true})
+    const sample=ms=>animations.forEach(a=>{ a.pause(); a.currentTime=ms })
+    const offset=node=>parseFloat(getComputedStyle(node).strokeDashoffset)
+    const cursor=b.querySelector('.jr-cursor path'), line=b.querySelector('.jr-line'), gap=b.querySelector('.jr-approach')
+    const point=(p,ratio)=>p.getPointAtLength(p.getTotalLength()*ratio)
+    const dist=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y)
+    for(const ms of [360,840,1230,1450,1600]){
+      sample(ms)
+      const stroke=ms<1296 ? line : gap
+      const head=point(cursor,-offset(cursor)/cursor.pathLength.baseVal)
+      if(dist(head,point(stroke,1-offset(stroke)/100))>.12) return false
+      if(ms===840 && Math.abs(offset(line)-50)>2) return false
+    }
+    sample(1728)
+    const dot=b.querySelector('.jr-dot')
+    if(dist(point(cursor,1),{x:dot.cx.baseVal.value,y:dot.cy.baseVal.value})>.01 ||
+       parseFloat(getComputedStyle(b.querySelector('.jr-ripple')).opacity)<.5) return false
+    sample(4800)
+    if(offset(line)!==0 || getComputedStyle(gap).opacity!=='0' ||
+       getComputedStyle(b.querySelector('.jr-cursor')).opacity!=='0' || getComputedStyle(dot).transform!=='none') return false
     document.documentElement.dataset.motion='reduce'
     const still=!a.getAnimations({subtree:true}).length && !b.getAnimations({subtree:true}).length
     document.documentElement.dataset.motion='auto'
@@ -97,6 +121,12 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
   })""")
   print('PASS: HM7 service glyphs, narrow RTL layout, both loaders and reduced motion')
   page.locator('#nav > button[data-view="profile"]').click()
+  assert page.evaluate("""()=>[...document.querySelectorAll('#nav [data-view]')].every(tab=>{
+    const selected=tab.dataset.view==='profile'
+    const shown=[...tab.querySelectorAll('.hms')].filter(i=>getComputedStyle(i).display!=='none')
+    return shown.length===1 && shown[0].classList.contains(selected?'nav-filled':'nav-outline') &&
+      getComputedStyle(shown[0],'::before').content!=='none'
+  })""")
   page.get_by_role('link',name='ادامه با ورود قبلی').click()
   page.wait_for_url(old)
   assert page.evaluate('document.referrer')==''
@@ -114,7 +144,7 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
     const {createTripView}=await import('/views/trip.js')
     const stations=[{name:'اول',lines:[1],lat:36.3,lon:59.6},{name:'دوم',lines:[1],lat:36.31,lon:59.63}]
     const api={trip:()=>new Promise((_,reject)=>{window.finishTrip=()=>reject(Error('fixture'))})}
-    const view=createTripView({api,actions:{go(){}},state:{get:()=>({stations})}})
+    const view=window.testTrip=createTripView({api,actions:{go(){}},state:{get:()=>({stations})}})
     document.body.dataset.view='trip'
     document.querySelector('#panel').replaceChildren(view.el)
     view.onShow({fromText:'اول'})
@@ -129,10 +159,23 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
     const rect=document.querySelector('.jr-loader--route').getBoundingClientRect()
     return rect.top>0 && rect.bottom<document.querySelector('#nav').getBoundingClientRect().top
   }""")
+  assert page.locator('.tp-wait__points bdi').all_text_contents()==['ایستگاه اول','ایستگاه دوم']
+  assert page.locator('.tp-wait .hms-arrow_left').count()==1
+  # Return to the address step before the server replies. A late error cannot restore the old wait.
+  page.evaluate("() => { testTrip.applyViewToken('to'); finishTrip() }")
+  assert page.locator('.tp-wait .jr-loader').count()==0
+  assert page.locator('.tp-out [role="alert"]').count()==0
+  page.evaluate("testTrip.applyViewToken('done')")
+  page.locator('.tp-wait .jr-loader').wait_for()
   page.evaluate('finishTrip()')
   page.locator('.tp-out [role="alert"]').wait_for()
   assert page.locator('.tp-wait .jr-loader').count()==0
-  print('PASS: route animation visible above folded result sheet and removed on response')
+  page.locator('.tp-out [role="alert"] button').evaluate('button=>button.click()')
+  page.locator('.tp-wait .jr-loader').wait_for()
+  page.evaluate("testTrip.onHide()")
+  assert page.locator('.tp-wait .jr-loader').count()==0
+  assert not page.locator('.tp-submit').is_disabled()
+  print('PASS: route animation above folded sheet, back, late response, retry and hide')
  p.goto(url)
  p.evaluate("""async()=>{const {createFoodView}=await import('/views/food.js');const base={name:'شمال',id:'s:aaa',provider:'snappfood',matched:[],rating:4,category:'غذا',openSnapshot:{},capturedAt:new Date().toISOString()};const item=name=>({name,priceState:'known',priceToman:1,finalPriceToman:1});const api={foodSearch:async()=>({vendors:[base],total:1}),foodVendor:async()=>({...base,menu:[{category:'غذاها',items:[item('پیتزا قارچ'),item('پیتزا مرغ')]},{category:'سرد',items:[item('نوشابه')]}],itemCount:3})};const actions={markView:(_,t)=>history.replaceState(t,''),pushView:(_,t)=>history.pushState(t,''),viewToken:()=>history.state,back:()=>history.back()};window.v=createFoodView({api,actions});onpopstate=e=>v.applyViewToken(e.state);document.body.replaceChildren(v.el);v.onShow()}""")
  p.get_by_text('منو و جزئیات',exact=True).click()

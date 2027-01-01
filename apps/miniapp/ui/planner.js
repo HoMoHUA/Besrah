@@ -247,7 +247,7 @@ export function createPlanner({ api, state, controller: supplied, storage, searc
   }
   if (embedded) {
     pickerInput = h('input', { id: 'journey-station-query', type: 'text', inputmode: 'search', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'journey-station-options', 'aria-autocomplete': 'list', placeholder: 'نام ایستگاه را بنویسید' });
-    const clear = h('button', { type: 'button', class: 'search-clear cm-icon-btn', hidden: true, 'aria-label': 'پاک کردن جست وجو', text: '×' });
+    const clear = h('button', { type: 'button', class: 'search-clear cm-icon-btn', hidden: true, 'aria-label': 'پاک کردن جست وجو' }, icon('xmark'));
     const listbox = h('div', { id: 'journey-station-options', role: 'listbox', 'aria-label': 'ایستگاه های خط انتخاب شده' });
     const popup = h('div', { class: 'cm-menu app-suggest metro-suggest', hidden: true }, listbox);
     const live = h('p', { class: 'cm-sr', role: 'status', 'aria-live': 'polite' });

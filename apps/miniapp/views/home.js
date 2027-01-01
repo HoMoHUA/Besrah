@@ -29,7 +29,7 @@ const INTENTS = [
   ['coffee', 'کافه', 'cup_fill'],
   ['sweets', 'شیرینی', 'star_fill'],
   ['gift', 'گل و هدیه', 'gift_fill'],
-  ['essentials', 'خرید روزمره', 'cart'],
+  ['essentials', 'خرید روزمره', 'cart_mirroring'],
 ];
 
 import { createAssistant } from '../ui/assistant.js';

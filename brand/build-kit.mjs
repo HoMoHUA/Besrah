@@ -15,8 +15,12 @@ if (!symbols.length || SERVICES.some(s => !symbols.includes(s.symbol))) throw Er
 const tokens = read(hm7 + 'tokens.css').replace(/@font-face.+/g, line =>
   line.includes('"HMSymbol"') ? line.replace('fonts/HMSymbol.woff2', uri('font/woff2', hm7 + 'fonts/HMSymbol.woff2')) : '');
 const skin = read(app('skin.css')).replace(/assets\/fonts\/[a-z0-9-]+\.woff2/g, path => uri('font/woff2', app(path)));
-const styles = [tokens, bundle, skin, read(app('loading.css')),
-  read(app('app.css')).split('\n').filter(line => /^\.(hms\.)?service-logo/.test(line)).join('\n'), read('kit.css')];
+const tabs = [...read(app('index.html')).matchAll(/hms-(\w+) nav-outline".*?hms-(\w+) nav-filled".*?<\/i>([^<]+)<\/button>/g)]
+  .map(([, outline, filled, title]) => ({ outline, filled, title }));
+if (tabs.length !== 5 || tabs.some(t => !symbols.includes(t.outline) || !symbols.includes(t.filled))) {
+  throw Error('HM7 tab pairs missing');
+}
+const styles = [tokens, bundle, skin, read(app('loading.css')), read('kit.css')];
 const dom = data('text/javascript', read(app('ui/dom.js')));
 const loader = data('text/javascript', read(app('ui/loading.js')).replace("'./dom.js'", "'" + dom + "'"));
 const kit = read('kit.template.html').replaceAll('{{CSS}}', () => styles.join('\n'))
@@ -26,6 +30,7 @@ const kit = read('kit.template.html').replaceAll('{{CSS}}', () => styles.join('\
   .replaceAll('{{MONO}}', uri('image/svg+xml', 'mono.svg'))
   .replaceAll('{{LANDSCAPE}}', uri('image/svg+xml', app('assets/hero-brand.svg')))
   .replaceAll('{{SERVICES}}', () => JSON.stringify(SERVICES.map(({ id, title, symbol, hint }) => ({ id, title, symbol, hint }))))
+  .replaceAll('{{TABS}}', () => JSON.stringify(tabs))
   .replaceAll('{{SYMBOLS}}', () => JSON.stringify(symbols))
   .replaceAll('{{PALETTE}}', () => read('palette.json'))
   .replaceAll('{{LOADER}}', loader)

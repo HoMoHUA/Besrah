@@ -884,9 +884,9 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
     for (const [key, tile] of cache) if (tile === false) cache.delete(key);
     schedule();
   } }, 'بارگذاری دوبارهٔ نقشه');
-  const zoomControl = (delta, text, title) => h('button', {
+  const zoomControl = (delta, title) => h('button', {
     type: 'button', class: 'cm-icon-btn', 'aria-label': title, onClick: () => changeZoom(delta)
-  }, text);
+  }, icon(delta > 0 ? 'plus' : 'minus'));
   const locateBtn = onLocate ? h('button', { type: 'button', class: ['cm-icon-btn', 'tp-map__locate'], 'aria-label': 'موقعیت من', onClick: () => onLocate() },
     icon('location_north_up_right_circle_fill')) : null;
   const credit = h('a', { class: 'tp-map__credit', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener noreferrer' }, '© مشارکت‌کنندگان اُپن‌استریت‌مپ');
@@ -896,7 +896,7 @@ export function createMapPicker({ label, start = DEFAULT_POINT, other, onPick, o
       h('button', { type: 'button', class: 'cm-icon-btn', 'aria-label': 'بستن نقشه', onClick: onClose }, icon('xmark'))),
     inline ? null : h('p', { class: 'fd-note', text: 'نقشه را جابه‌جا کنید تا نشانگر روی نقطهٔ دلخواه قرار بگیرد.' }),
     h('div', { class: 'tp-map__viewport' }, canvas, h('span', { class: 'tp-map__shadow', 'aria-hidden': 'true' }), h('span', { class: 'tp-map__pin', 'aria-hidden': 'true' }), overlay,
-      h('div', { class: 'tp-map__zoom' }, locateBtn, zoomControl(1, '+', 'بزرگ‌نمایی'), zoomControl(-1, '−', 'کوچک‌نمایی')),
+      h('div', { class: 'tp-map__zoom' }, locateBtn, zoomControl(1, 'بزرگ‌نمایی'), zoomControl(-1, 'کوچک‌نمایی')),
       inline ? status : null, inline ? credit : null, inline ? actionsRow : null),
     inline ? null : credit, inline ? null : status, inline ? null : actionsRow);
   movingEl = el;

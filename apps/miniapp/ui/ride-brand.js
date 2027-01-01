@@ -65,5 +65,5 @@ function defaultOpen(url) {
 /** «از … به …» in one quiet line over a request sheet: names only, never coordinates. */
 export function routeLine(fromName, toName) {
   return h('p', { class: 'ride-route' }, h('i', { class: 'tp-dot tp-dot--from', 'aria-hidden': 'true' }), h('span', { text: fromName || 'مبدأ' }),
-    h('span', { class: 'ride-route__to', 'aria-hidden': 'true', text: '←' }), h('i', { class: 'tp-dot tp-dot--to', 'aria-hidden': 'true' }), h('span', { text: toName || 'مقصد' }));
+    icon('arrow_left', 'ride-route__to'), h('i', { class: 'tp-dot tp-dot--to', 'aria-hidden': 'true' }), h('span', { text: toName || 'مقصد' }));
 }

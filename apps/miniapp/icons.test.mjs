@@ -22,8 +22,12 @@ test('service symbols resolve in the same HM7 map as search, shortcuts and profi
   const read = file => readFileSync(new URL(file, root), 'utf8');
   const css = read('vendor/hm7/components/bundle.css');
   const map = new Set([...css.matchAll(/\.hms-(\w+)::before/g)].map(m => m[1]));
-  assert.deepEqual(SERVICES.map(s => s.symbol), ['route_plan', 'fork_knife', 'bag']);
-  for (const symbol of [...SERVICES.map(s => s.symbol), 'tram_fill', 'bus_fill', 'wallet', 'star_rosette',
+  assert.deepEqual(SERVICES.map(s => s.symbol), ['map_badge_local', 'fork_knife', 'cart_mirroring']);
+  const tabs = read('index.html').match(/<nav[^>]+id="nav"[\s\S]*?<\/nav>/)[0];
+  const states = [...tabs.matchAll(/hms-(\w+) nav-(outline|filled)/g)];
+  assert.equal(states.filter(m => m[2] === 'outline').length, 5);
+  assert.equal(states.filter(m => m[2] === 'filled').length, 5);
+  for (const symbol of [...states.map(m => m[1]), ...SERVICES.map(s => s.symbol), 'plus', 'minus', 'xmark', 'arrow_left', 'tram_fill', 'bus_fill', 'wallet', 'star_rosette',
     'location_north_up_right_circle_fill', 'square_grid_2x2', 'wand_and_stars', 'swap']) {
     assert.ok(map.has(symbol), symbol);
   }
@@ -32,4 +36,14 @@ test('service symbols resolve in the same HM7 map as search, shortcuts and profi
     assert.doesNotMatch(read(path), /assets\/services\//, path);
   }
   assert.ok(read('reminder-sw.js').includes('vendor/hm7/fonts/HMSymbol.woff2'));
+});
+
+test('canvas POIs and the destination flag use real HMSymbol codepoints', () => {
+  const read = file => readFileSync(new URL(file, root), 'utf8');
+  const mapped = new Set([...read('vendor/hm7/components/bundle.css').matchAll(
+    /\.hms-\w+::before\s*\{\s*content:\s*"\\([\da-f]+)"/gi
+  )].map(m => parseInt(m[1], 16)));
+  const points = read('ui/map-picker.js').match(/0xF[\da-f]{4}\b/gi);
+  assert.ok(points.length >= 26);
+  for (const point of points) assert.ok(mapped.has(Number(point)), point);
 });

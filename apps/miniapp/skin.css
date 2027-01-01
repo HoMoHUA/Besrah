@@ -54,6 +54,9 @@
   --svc-food: var(--tile-food);
   --svc-pay: var(--tile-shop);
   --svc-daily: #FFE080;
+  --symbol-pin: #AEFFDF;
+  --symbol-fork: #FFE1B0;
+  --symbol-wheels: #EBDAFF;
   --availability-bg: #294B48;
   --availability-ink: #D8E9DE;
   --reveal-core: #FFFFFF;
@@ -97,6 +100,9 @@
   --svc-food: #913C0B;
   --svc-pay: #51429E;
   --svc-daily: #805112;
+  --symbol-pin: #008C70;
+  --symbol-fork: #CD550E;
+  --symbol-wheels: #8760C7;
   --availability-bg: #D8E6DB;
   --availability-ink: #234B43;
   --reveal-core: #3FAAA4;
@@ -158,3 +164,36 @@
   box-shadow: inset 0 0 0 1.25px rgba(var(--accent-rgb), .38), inset 0 2px 8px rgba(255, 255, 255, .06), 0 6px 14px -6px rgba(0, 0, 0, .65);
 }
 :root[data-theme="dark"] .cm-bottom .hm7-lens__inner .hm7-tabs__item { color: var(--accent-hi); }
+
+/* The app and the offline kit share the same unframed HMSymbol glyphs.
+   Use one ink in small controls. At display sizes align the second ink
+   with the whitespace already in each glyph. Never cut or layer outlines. */
+.hms.service-logo {
+  width: 76px;
+  height: 76px;
+  font-size: 48px;
+  --hms-weight: 640;
+  color: var(--accent);
+}
+.hms.service-logo--besrah {
+  color: var(--svc-besrah);
+  --symbol-ink: radial-gradient(ellipse 26% 42% at 50% 21%, var(--symbol-pin) 99%, currentColor 100%);
+}
+.hms.service-logo--food {
+  color: var(--svc-food);
+  --symbol-ink: linear-gradient(90deg, var(--symbol-fork) 50%, currentColor 50%);
+}
+.hms.service-logo--pay {
+  color: var(--svc-pay);
+  --symbol-ink: linear-gradient(180deg, currentColor 77%, var(--symbol-wheels) 77%);
+}
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  @media (forced-colors: none) {
+    :is(.sv-tile__art, .service-card, .svc) .service-logo::before {
+      background-image: var(--symbol-ink, linear-gradient(currentColor, currentColor));
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+  }
+}
