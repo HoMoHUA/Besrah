@@ -9,10 +9,13 @@ const hook = tip =>
 const arrow = 'L61 35H56.6C52.7 35 50.7 30.4 53.5 27.6L68.8 12.2Q72 9 75.2 12.5L89 27.9C91.5 30.7 89.5 35 86 35H79.1';
 const pin = 'M26 19C19.1 19 13.5 24.5 13.5 31.6C13.5 38.2 19.4 43.7 24 48.2Q26 50.1 28 48.2C32.6 43.7 38.5 38.2 38.5 31.6C38.5 24.5 32.9 19 26 19Z' +
   'M20.3 31.5a5.7 5.7 0 1 0 11.4 0a5.7 5.7 0 1 0 -11.4 0Z';
-const fork = 'L60 45C60.8 37.7 54.2 37.2 55.2 26.4' +
-  'L56.4 13.4A3.45 3.45 0 0 1 63.3 14L62 27A2.5 2.5 0 0 0 67 27.5' +
-  'L68.4 12.5A3.45 3.45 0 0 1 75.3 13.2L73.8 28.2A2.5 2.5 0 0 0 78.8 28.7' +
-  'L80.1 15.7A3.45 3.45 0 0 1 87 16.4L85.7 29.4C84.6 40.2 78.7 39.4 78 46';
+const fork = 'L59.87 46.3C60.61 38.9 53.4 37.8 54.49 26.9' +
+  'L55.84 13.4A3.6 3.6 0 0 1 63 14.12L61.71 27.02A2.7 2.7 0 0 0 67.08 27.56' +
+  'L68.6 12.36A3.6 3.6 0 0 1 75.76 13.08L74.24 28.28A2.7 2.7 0 0 0 79.61 28.82' +
+  'L80.9 15.92A3.6 3.6 0 0 1 88.06 16.64L86.71 30.14C85.62 41.04 78.53 40.68 77.79 48.08';
+// Two scallops face the fork. Cut them deeper at 44px so they survive downsampling.
+const bite = 'M28 20.9C26.65 24.96 29.24 28.13 33.38 27.12C32.37 31.26 35.54 33.85 39.6 32.5A13.2 13.2 0 1 1 28 20.9Z';
+const compactBite = 'M26.5 20.45C24.8 25.14 27.62 29.2 32.15 27.85C30.8 32.38 34.86 35.2 39.55 33.5A13.05 13.05 0 1 1 26.5 20.45Z';
 const stem = 'L61.2 33A9 9 0 0 1 79.12 34.8';
 const handle = 'M22.3 24.2C24.4 0 60 0 66.2 20Q61.6 21.3 58.9 25.1C56.5 10.1 33.1 9.9 30.5 24.1Q26.5 23 22.3 24.2Z';
 
@@ -26,7 +29,7 @@ const dashes = [
 
 const marks = {
   rah: { body: hook(arrow), detail: dashes, dot: { d: pin } },
-  food: { body: hook(fork), dot: { cx: 26, cy: 35, r: 11.3 } },
+  food: { body: hook(fork), dot: { d: bite }, compactDot: { d: compactBite } },
   kala: { body: hook(stem) + handle, dot: { cx: 26, cy: 38.3, r: 10.8 } },
 };
 
@@ -38,13 +41,14 @@ function shape(name, attrs) {
 
 export function serviceMark(key, { compact = false } = {}) {
   if (!Object.prototype.hasOwnProperty.call(marks, key) || !document.createElementNS) return null;
-  const { body, detail, dot } = marks[key];
+  const { body, detail, dot, compactDot } = marks[key];
   const svg = shape('svg', {
     class: compact ? 'service-logo service-logo--compact' : 'service-logo', 'data-mark': key, 'aria-hidden': 'true', focusable: 'false',
     viewBox: '0 0 100 100', 'fill-rule': 'evenodd', fill: 'currentColor', width: 76, height: 76,
   });
   const outline = compact || !detail ? body : body + detail;
+  const accent = compact && compactDot ? compactDot : dot;
   svg.append(shape('path', { d: outline }),
-    shape(dot.d ? 'path' : 'circle', { ...dot, class: 'service-logo__dot' }));
+    shape(accent.d ? 'path' : 'circle', { ...accent, class: 'service-logo__dot' }));
   return svg;
 }

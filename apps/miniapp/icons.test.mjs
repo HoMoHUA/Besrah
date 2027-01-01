@@ -48,7 +48,7 @@ test('canvas POIs and the destination flag use real HMSymbol codepoints', () => 
   for (const point of points) assert.ok(mapped.has(Number(point)), point);
 });
 
-test('custom Jorin marks share the hook and only the road has compact cutouts', async t => {
+test('Jorin marks share the hook and preserve each silhouette at compact sizes', async t => {
   const { installFoodDom } = await import('./test-support/food-dom.mjs');
   installFoodDom(t);
   document.createElementNS = (namespace, tag) => {
@@ -66,9 +66,20 @@ test('custom Jorin marks share the hook and only the road has compact cutouts', 
     assert.equal(svg.getAttribute('focusable'), 'false');
     assert.equal(svg.getAttribute('viewBox'), '0 0 100 100');
     assert.equal(svg.getAttribute('fill-rule'), 'evenodd');
-    assert.deepEqual(svg.children.map(c => c.tagName), ['path', service.mark === 'rah' ? 'path' : 'circle']);
+    assert.deepEqual(svg.children.map(c => c.tagName), ['path', service.mark === 'kala' ? 'circle' : 'path']);
     const d = svg.children[0].getAttribute('d');
-    const compact = serviceLogo(service, { compact: true }).children[0].getAttribute('d');
+    const [smallBody, smallDot] = serviceLogo(service, { compact: true }).children;
+    const compact = smallBody.getAttribute('d');
+    assert.equal(smallDot.tagName, svg.children[1].tagName);
+    if (service.mark === 'food') {
+      const bite = svg.children[1].getAttribute('d');
+      const compactBite = smallDot.getAttribute('d');
+      for (const path of [bite, compactBite]) {
+        assert.equal(path.split('C').length - 1, 2, 'two scallops face the fork');
+        assert.match(path, /A[^A]+Z$/, 'the dot retains its circular edge');
+      }
+      assert.notEqual(bite, compactBite);
+    } else assert.equal(smallDot.getAttribute('d'), svg.children[1].getAttribute('d'));
     assert.match(d, /^M17\.64 68\.36A9 9/);
     if (service.mark === 'rah') {
       assert.ok(d.startsWith(compact));

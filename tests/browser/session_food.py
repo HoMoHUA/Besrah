@@ -80,8 +80,19 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
   }""")
   page.locator('#q').focus()
   assert page.locator('.search-option svg.service-logo--compact').evaluate_all("""marks => {
-    return marks.map(m => m.dataset.mark).join(',')==='rah,food,kala' &&
-    marks[0].querySelector('path').getAttribute('d').split('M').length===2
+    const food = document.querySelectorAll('svg[data-mark="food"] .service-logo__dot')
+    const hasBite = dot => {
+      const point = dot.ownerSVGElement.createSVGPoint()
+      point.x=26
+      point.y=34
+      if (!dot.isPointInFill(point)) return false
+      point.x=35
+      point.y=28
+      return !dot.isPointInFill(point)
+    }
+    return food.length>=2 && [...food].every(hasBite) &&
+      marks.map(m => m.dataset.mark).join(',')==='rah,food,kala' &&
+      marks[0].querySelector('path').getAttribute('d').split('M').length===2
   }""")
   page.locator('#q').press('Escape')
   page.emulate_media(reduced_motion='no-preference')
