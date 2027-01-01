@@ -1,6 +1,7 @@
+import { loading } from './loading.js';
 // The server owns the dialogue. This view keeps only the open tab's handle and revision.
 // No message, model permission, device location or result enters history/localStorage.
-import { h } from './dom.js';
+import { h, icon } from './dom.js';
 import { askRoute } from '../ask.js';
 import { resolveUserCoords } from '../logic.js';
 import { weekdayName } from './routine.js';
@@ -127,7 +128,7 @@ export function createAssistant({api,store,actions,vendorId}) {
         nodes.push(note('اولویت از حافظه · '+priorities[data.route.priority]));
       }
       if(action.view==='shop' && action.options?.budget) nodes.push(note('سقف خرید · '+money(action.options.budget)));
-      if(action.kind==='view') nodes.push(btn('باز کردن '+({shop:'خرید با جورین',trip:'مسیر',metro:'مترو',bus:'اتوبوس'}[action.view]??'نتایج'),()=>actions.go(action.view,action.options),true));
+      if(action.kind==='view') nodes.push(btn('باز کردن '+({shop:'جورین‌کالا',trip:'مسیر',metro:'مترو',bus:'اتوبوس'}[action.view]??'نتایج'),()=>actions.go(action.view,action.options),true));
       if(action.kind==='station') nodes.push(btn('دیدن ایستگاه',()=>actions.openStation(action.name),true));
     }
     if(data.reason==='confirm_amount') nodes.push(btn('بله، همین مبلغ',()=>submit('بله'),true));
@@ -154,7 +155,7 @@ export function createAssistant({api,store,actions,vendorId}) {
   async function submit(text,extra={}) {
     if(busy || (!text.trim()&&!extra.feedback&&!extra.lines)) return;
     const mine=++seq; ctrl=new AbortController(); wait(true);
-    feed.replaceChildren(note('در حال بررسی…'));
+    feed.replaceChildren(loading('در حال بررسی…'));
     try {
       const result=await api.assistantPost(extra.feedback?'feedback':'turn',
         {schemaVersion:2,...handle(),message:text,vendorId,useMemory:use.checked,allowModel:model.checked,...extra},ctrl.signal);
@@ -207,7 +208,7 @@ export function createAssistant({api,store,actions,vendorId}) {
       status=cfg;
       const form=h('form',{class:'bi-form',onSubmit:e=>{e.preventDefault();submit(question.value);}},question,send);
       panel.replaceChildren(...[
-        h('summary',{},vendorId?'از این منو بپرس':'از جورین بپرس'),
+        h('summary',{},icon('wand_and_stars'),vendorId?'از این منو بپرس':'از جورین بپرس'),
         cfg.allowed?form:note('برای استفاده از دستیار، وضعیت اشتراک را بررسی کنید.'),
         !cfg.allowed && cfg.tariffToman ? note('تعرفهٔ پیشنهادی · ماهانه '+money(cfg.tariffToman.monthly)+'، سه‌ماهه '+money(cfg.tariffToman.quarterly)+'، سالانه '+money(cfg.tariffToman.annual)+' · فروش هنوز فعال نیست.'):null,
         !cfg.allowed?btn('حساب و اشتراک',()=>actions.go('profile')):null,

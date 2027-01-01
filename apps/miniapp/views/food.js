@@ -1,5 +1,6 @@
 // Jorin Food: real food search over the stored vendor/menu snapshot, with vendor menus and a hand-off to the platform.
 // Location is only ever read after an explicit tap, rounded to ~100 m and sent only to this app's own server to sort one search.
+import { loading, loadingCards } from '../ui/loading.js';
 import { openVendor } from '../ui/vendor-open.js';
 import { h, backButton, backLink } from '../ui/dom.js';
 import { placeRow } from '../ui/places.js';
@@ -298,7 +299,7 @@ export function createFoodView(ctx) {
   }
 
   function results() {
-    if (S.status === 'loading') return h('div', { class: 'fd-skeleton', 'aria-busy': 'true', 'aria-label': 'در حال جست وجو' }, [0, 1, 2].map(() => h('div', { class: 'cm-skel fd-skeleton__card' })));
+    if (S.status === 'loading') return loadingCards('در حال جست‌وجوی غذا و فروشگاه…', 'food');
     if (S.status === 'error') return h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'جست وجو انجام نشد؛ اتصال را بررسی کنید.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => run(true) }, 'تلاش دوباره'));
     if (S.status === 'unavailable') return h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'فهرست غذا اکنون در دسترس نیست.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => run(true) }, 'تلاش دوباره'));
     if (itemView()) return itemResults();
@@ -390,7 +391,7 @@ export function createFoodView(ctx) {
       if (actions.viewToken?.() === token && token) return actions.back();
       vendorRequest?.abort(); vendorRequest = null; S.detail = null; draw();
     });
-    if (d.status === 'loading') return h('div', { class: 'fd-detail' }, back, h('div', { class: 'cm-skel fd-skeleton__card' }));
+    if (d.status === 'loading') return h('div', { class: 'fd-detail' }, back, loading('در حال دریافت منو…', 'food'), h('div', { class: 'cm-skel fd-skeleton__card' }));
     if (d.status === 'error') return h('div', { class: 'fd-detail' }, back, h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'منوی این فروشگاه دریافت نشد.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => openVendor(d.id, true) }, 'تلاش دوباره')));
     const v = d.data;
     const words = d.filter.split(/[\s،,؛/]+/).map(normalize).filter(Boolean);

@@ -95,7 +95,7 @@ export function createPlacesView(ctx) {
     const places = store.places();
     return h('section', { class: 'pl-section', 'aria-labelledby': 'pl-places-h' },
       h('h2', { id: 'pl-places-h', text: 'آدرس‌های من' }),
-      h('p', { class: 'fd-note', text: 'این آدرس‌ها در جورین‌فود، «خرید با جورین» و مسیریابی به‌عنوان «کجا هستید؟» یا مبدأ انتخاب می‌شوند. فقط روی همین گوشی ذخیره می‌شوند.' }),
+      h('p', { class: 'fd-note', text: 'این آدرس‌ها در جورین‌فود، «جورین‌کالا» و مسیریابی به‌عنوان «کجا هستید؟» یا مبدأ انتخاب می‌شوند. فقط روی همین گوشی ذخیره می‌شوند.' }),
       places.length ? h('ul', { class: 'pl-list' }, places.map(p => h('li', { class: 'pl-item cm-card' },
         h('span', { class: 'pl-item__icon', 'aria-hidden': 'true' }, icon(PLACE_ICONS[p.kind])),
         h('div', { class: 'pl-item__text' }, h('b', { text: placeLabel(p) }), h('small', { text: p.title !== PLACE_KINDS[p.kind] ? PLACE_KINDS[p.kind] : 'روی نقشه' })),

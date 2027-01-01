@@ -115,12 +115,12 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         installHost = selectInstallHost();
         web = new WebView(this);
-        web.setBackgroundColor(0xFF061C1D);
+        web.setBackgroundColor(getColor(R.color.bg));
         // Native preloader in the app's own colours, shown until the first Jorin page has painted.
         splash = new LinearLayout(this);
         splash.setOrientation(LinearLayout.VERTICAL);
         splash.setGravity(Gravity.CENTER);
-        splash.setBackgroundColor(0xFF061C1D);
+        splash.setBackgroundColor(getColor(R.color.bg));
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.mipmap.ic_launcher);
         int px = (int) (88 * getResources().getDisplayMetrics().density);

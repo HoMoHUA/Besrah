@@ -28,7 +28,8 @@ test('head is one compact row: no duplicated subtitle, one model note, no H2 tri
   assert.match(root.querySelector('.metro-model-note').textContent, /نه موقعیت زنده/);
   assert.equal(findAll(root.querySelector('.journey'), n => n.tagName === 'h2').length, 0, 'trip card has no visible H2');
   assert.equal(root.querySelector('.journey').getAttribute('aria-label'), 'سفر با مترو');
-  assert.equal(head.querySelector('img').getAttribute('width'), '36');
+  assert.equal(head.querySelector('.hms-tram_fill').getAttribute('aria-hidden'), 'true');
+  assert.ok(head.querySelector('.transit-symbol'));
 });
 
 test('opt-out is a quiet secondary control in the head row with a full accessible name; opt-in stays equally findable', async t => {

@@ -1,8 +1,8 @@
 # جورین | Jorin
 
-> **Jorin · جورین** — [Repository-wide brand decision](brand/JORIN.md) · [Primary URL](https://jorin.arklyn.ir/) · [Session continuity and rollout](deploy/README.md#jorin-rollout). This supersedes older product and service names. Besrah technical identifiers and the previous origin remain in use for compatibility.
+> **Jorin · جورین** — [Repository-wide brand decision](brand/JORIN.md) · [Interactive kit and HMSymbol search](brand/README.md) · [Primary URL](https://jorin.arklyn.ir/) · [Session continuity and rollout](deploy/README.md#jorin-rollout). This supersedes older product and service names. Besrah technical identifiers and the previous origin remain in use for compatibility.
 
-**Jorin** is a Mashhad-first, Persian RTL everyday-services assistant for **مسیر با جورین (Transit), جورین‌فود (Jorin Food), and خرید با جورین (Shopping)**. It compares realistic choices using time, total cost, evidence quality and user-controlled preferences. The interface uses **HM7 / AzarMehr** and links users to original providers where transactions happen. It is **not** a metro-only app or a student-only product.
+**Jorin** is a Mashhad-first, Persian RTL everyday-services assistant for **جورین‌راه (Jorin Rah), جورین‌فود (Jorin Food), and جورین‌کالا (Jorin Kala)**. It compares realistic choices using time, total cost, evidence quality and user-controlled preferences. The interface uses **HM7 Commerce / HMSymbol** with self-hosted Estedad and Nunito and links users to original providers where transactions happen. It is **not** a metro-only app or a student-only product.
 
 **Status at the 2026-11-04 handoff:** U7 (all three domains) was reported deployed at `https://besrah.arklyn.ir/`. U8 food-ranking improvements are present in this source tree but were **not deployed** at the handoff. Check the actual live release and Git HEAD before treating any dated report as current. The public `main` is a sanitized source snapshot, **not** the production commit or server worktree.
 

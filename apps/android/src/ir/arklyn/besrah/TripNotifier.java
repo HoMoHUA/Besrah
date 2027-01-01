@@ -83,7 +83,7 @@ final class TripNotifier {
         Bundle capsule = new Bundle();
         capsule.putInt(LIVE_CAPSULE_STATUS, 1);
         capsule.putInt(LIVE_CAPSULE_TYPE, 2);
-        capsule.putInt(LIVE_CAPSULE_BG, dark(c) ? 0xFF1F7A74 : 0xFF0E5A57);
+        capsule.putInt(LIVE_CAPSULE_BG, dark(c) ? 0xFF1F7A74 : c.getColor(R.color.brand));
         capsule.putParcelable(LIVE_CAPSULE_ICON, small);
         Bundle extras = new Bundle();
         extras.putInt(LIVE_OPERATION, shown ? 1 : 0);
@@ -106,7 +106,7 @@ final class TripNotifier {
             .setChronometerCountDown(now < target)
             .setCategory(Notification.CATEGORY_NAVIGATION)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setColor(0xFF0E5A57)
+            .setColor(c.getColor(R.color.brand))
             .setContentIntent(content)
             .setTimeoutAfter(Math.max(1, t.endsAt - now) * 1000)
             .addAction(new Notification.Action.Builder(small, c.getString(R.string.trip_end), end).build())

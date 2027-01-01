@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
 const assets = new URL('./assets/', import.meta.url);
+// Historical URLs remain for cached clients. Current product marks are drawn in ui/service-marks.js.
 const services = ['rail', 'caravan', 'rahyab', 'savar', 'food', 'pay', 'besrah'];
 const allowedTags = new Set([
   'svg', 'title', 'desc', 'defs', 'g', 'linearGradient', 'radialGradient',
@@ -80,7 +81,7 @@ test('hero-brand: generic city journey banner is valid, safe and small', () => {
   const source = readAsset('hero-brand.svg');
   validateSvg(source, '0 0 480 220');
   assert.doesNotMatch(source, /\b(train|metro|rail|locomotive)\b|قطار|مترو/i, 'brand banner must not be metro-specific');
-  for (const color of ['#061C1D', '#0A5556', '#D7FF63']) assert.ok(source.includes(color), `brand color ${color} required`);
+  for (const color of ['#062A2B', '#006653', '#69F2C1', '#FFB55B']) assert.ok(source.includes(color), `brand color ${color} required`);
 });
 
 test('service family has distinct illustrations and identifiable service colors', () => {

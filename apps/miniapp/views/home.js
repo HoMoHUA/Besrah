@@ -1,4 +1,4 @@
-// Home, laid out like Snapp's and Tapsi's: the three services first (big tiles), a row of quick shortcuts that are not
+// Jorin home: the three services first (big tiles), a row of quick shortcuts that are not
 // already in the bottom bar, a swipeable banner row («کجا می‌روید؟» first), then «پیشنهاد حالا». Suggestions are built
 // from the clock and, only if the user allows, their position. Product detail belongs behind its own service card.
 import { homeLayout, isLive } from '../services.js';
@@ -29,7 +29,7 @@ const INTENTS = [
   ['coffee', 'کافه', 'cup_fill'],
   ['sweets', 'شیرینی', 'star_fill'],
   ['gift', 'گل و هدیه', 'gift_fill'],
-  ['essentials', 'خرید روزمره', 'cart'],
+  ['essentials', 'خرید روزمره', 'cart_mirroring'],
 ];
 
 import { createAssistant } from '../ui/assistant.js';
@@ -38,15 +38,15 @@ export function createHomeView({ actions, api, store }) {
   const { primary } = homeLayout();
   let suggestions = { status: 'idle', cards: [], locationUsed: false, note: '' }, lastAt = 0, controller = null, locating = false, chosenIntent = 'now', lastPoint = null;
 
-  // Big service tile (Snapp's top row): the glossy service icon and its name; the subtitle stays for screen readers.
+  // Standalone service art and short task labels. Keep the full description in the accessible name.
   const tile = service => h('button', {
-    type: 'button', class: ['sv-tile', !isLive(service) && 'is-planned'], dataset: { service: service.id },
+    type: 'button', class: ['sv-tile', 'el-d', !isLive(service) && 'is-planned'], dataset: { service: service.id },
     'aria-label': `${service.title}، ${service.subtitle}${isLive(service) ? '' : '، به زودی'}`,
     onClick: () => actions.serviceAction(service),
-  }, h('span', { class: 'sv-tile__art' }, serviceLogo(service), !isLive(service) && h('span', { class: 'sv-tile__badge', text: 'به زودی' })),
-  h('strong', { class: 'sv-tile__name', text: service.title }));
-  // Small shortcut tile (Snapp's second row). Saved and settings live in the bottom bar, so they are not repeated here.
-  const quick = (label, ico, onClick) => h('button', { type: 'button', class: 'hm-quick', onClick }, h('span', { class: 'hm-quick__ico' }, icon(ico)), h('span', { class: 'hm-quick__label', text: label }));
+  }, h('span', { class: 'sv-tile__art si' }, serviceLogo(service), !isLive(service) && h('span', { class: 'sv-tile__badge', text: 'به زودی' })),
+  h('strong', { class: 'sv-tile__name', text: service.title }), h('small', { class: 'sv-tile__sub', text: service.hint }));
+  // Direct actions. Saved and settings live in the bottom bar, so they are not repeated here.
+  const quick = (label, ico, onClick) => h('button', { type: 'button', class: 'hm-quick el-d', onClick }, h('span', { class: 'hm-quick__ico si' }, icon(ico)), h('span', { class: 'hm-quick__label', text: label }));
   const sugHost = h('section', { class: 'sg-host', 'aria-label': 'پیشنهادهای حالا', 'aria-live': 'polite' });
   const liveHost = h('section', { class: 'lv-host', 'aria-label': 'سفر در جریان', 'aria-live': 'polite' });
   let liveTimer = null, livePhase = null;
@@ -125,18 +125,18 @@ export function createHomeView({ actions, api, store }) {
     ].filter(Boolean));
   }
 
-  // Banner row (Snapp's promo carousel): swipe with the finger, the dots follow. «کجا می‌روید؟» comes first.
+  // Banner row: swipe with the finger, the dots follow. «کجا می‌روید؟» comes first.
   const routeBanner = h('button', { type: 'button', class: ['rt-card', 'hm-banner'], 'aria-label': 'مقصد را انتخاب کنید؛ مبدأ موقعیت فعلی شماست', onClick: () => actions.go('trip', { focus: 'to' }) },
     art,
-    h('span', { class: 'rt-card__title', text: 'کجا می روید؟' }),
-    h('span', { class: 'rt-card__dest' }, h('span', { class: 'rt-field__ico' }, icon('flag_fill')), h('span', { text: 'نام مکان، نشانی یا ایستگاه مقصد' })),
+    h('span', { class: 'rt-card__title', text: 'کجا می‌روید؟' }),
+    h('span', { class: 'rt-card__dest' }, h('span', { class: 'rt-field__ico' }, icon('flag_fill')), h('span', { text: 'مکان، نشانی یا ایستگاه مقصد' })),
     h('span', { class: 'rt-card__from' }, icon('location_north_up_right_circle_fill'), h('span', { text: 'از موقعیت فعلی شما' })));
   const promo = (kind, title, text, cta, ico, onClick) => h('button', { type: 'button', class: ['hm-banner', `hm-banner--${kind}`], onClick },
     h('span', { class: 'hm-banner__ico', 'aria-hidden': 'true' }, icon(ico)),
     h('span', { class: 'hm-banner__title', text: title }), h('span', { class: 'hm-banner__text', text }), h('span', { class: 'hm-banner__cta', text: cta }));
   const slides = [routeBanner,
-    promo('food', 'غذا و کافهٔ نزدیک', 'منوها و قیمت‌های ثبت‌شده، مرتب به فاصله', 'بریم جورین‌فود', 'fork_knife_fill', () => actions.go('food', { near: true })),
-    promo('shop', 'مقایسهٔ قیمت پیش از خرید', 'قیمت فروشنده‌ها کنار هم، با قسطی اسنپ‌پی', 'مقایسه کن', 'bag_fill', () => actions.go('shop'))];
+    promo('food', 'غذا و کافهٔ نزدیک', 'منوها و قیمت‌های ثبت‌شده، مرتب به فاصله', 'دیدن منوها', 'fork_knife_fill', () => actions.go('food', { near: true })),
+    promo('shop', 'مقایسهٔ قیمت پیش از خرید', 'قیمت فروشنده‌ها و شرایط اقساط اسنپ‌پی', 'مقایسهٔ کالاها', 'bag_fill', () => actions.go('shop'))];
   const track = h('div', { class: 'hm-banners__track', role: 'group', 'aria-label': 'معرفی سرویس ها' }, slides);
   const dots = h('div', { class: 'hm-banners__dots', 'aria-hidden': 'true' }, slides.map((_, k) => h('span', { class: 'hm-dot', dataset: { on: String(k === 0) } })));
   track.addEventListener('scroll', () => {

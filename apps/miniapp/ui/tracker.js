@@ -4,7 +4,7 @@
 // The line is drawn as a serpentine (see line-geometry.js) with numbered pins and name labels; trains ride on the drawn
 // line. A train's letter says what kind of run it is: A = out to the main terminus, B = out to the airport branch,
 // C = back. The legend under the map explains them and doubles as a filter.
-import { h } from './dom.js';
+import { h, icon } from './dom.js';
 import { arrivalState, arrivalText, fa } from '../format.js';
 
 // ---- serpentine geometry (kept in this file: new Mini App files must be registered in the core asset allowlist) ----
@@ -325,7 +325,7 @@ export function createTracker({ api, actions, controlled = false, onLineChange =
       : `ایستگاه بعد: ${data.order[t.next]} · ${arrivalText(s)}`;
     info.replaceChildren(
       h('div', { class: 'trk-info__head' }, h('span', { class: 'trk-key', dataset: { kind: d.kind }, 'aria-hidden': 'true' }, d.kind), h('strong', { text: `قطار ${d.kind} · ${d.toward}` }),
-        h('button', { type: 'button', class: 'trk-info__close', 'aria-label': 'بستن جزئیات قطار', onClick: () => select(selected) }, '×')),
+        h('button', { type: 'button', class: 'trk-info__close', 'aria-label': 'بستن جزئیات قطار', onClick: () => select(selected) }, icon('xmark'))),
       h('span', { text: d.where }), h('span', { class: 'trk-info__next', text: next }),
       h('small', { text: 'این موقعیت از برنامه حرکت برآورد شده، نه GPS.' }));
     if (announce) info.setAttribute('role', 'status'); else info.removeAttribute('role');

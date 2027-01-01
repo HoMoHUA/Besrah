@@ -39,7 +39,7 @@ export function createSavedView(ctx) {
     );
     if (!sections.length) sections.push(h('div', { class:'cm-card cm-empty saved-empty' },
       icon('heart'), h('h2', { text:'هنوز چیزی ذخیره نشده' }),
-      h('p', { text:'در صفحه سرویس‌ها یا نتایج جورین‌فود و «خرید با جورین»، گزینهٔ ذخیره را انتخاب کنید.' }),
+      h('p', { text:'در صفحه سرویس‌ها یا نتایج جورین‌فود و «جورین‌کالا»، گزینهٔ ذخیره را انتخاب کنید.' }),
       h('button', {type:'button',class:'cm-btn cm-btn--sm',text:'دیدن سرویس‌ها',onClick:()=>actions.go('services') })));
     body.replaceChildren(...sections);
   }

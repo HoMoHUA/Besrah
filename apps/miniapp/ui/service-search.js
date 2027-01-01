@@ -1,6 +1,6 @@
 // Global search is intentionally product-only; station search belongs to the metro product.
 import { filterServices, isLive } from '../services.js';
-import { h, icon } from './dom.js';
+import { h } from './dom.js';
 import { looksLikeQuestion } from '../ask.js';
 import { serviceLogo } from './service-card.js';
 // `onAsk(text)` adds «از جورین بپرس»: first for a sentence, a question or Finglish; last for a word that also names a service;
@@ -13,12 +13,12 @@ export function createServiceSearch({ host, input, clearButton, popup, listbox, 
     clearButton.hidden = !input.value;
     const serviceOptions = found.map((s, i) => h('button', { type: 'button', class: 'search-option', role: 'option', tabindex: -1, id: `service-opt-${i}`, 'aria-selected': 'false', dataset: { service: s.id },
       onClick: () => { close(); input.blur(); input.value = ''; clearButton.hidden = true; onPick(s); } },
-      serviceLogo(s), h('span', { class: 'search-option__name' }, h('strong', { text: s.title }), h('small', { text: s.subtitle })), !isLive(s) && h('span', { class: 'cm-badge', text: 'به زودی' })));
+      serviceLogo(s, { compact: true }), h('span', { class: 'search-option__name' }, h('strong', { text: s.title }), h('small', { text: s.subtitle })), !isLive(s) && h('span', { class: 'cm-badge', text: 'به زودی' })));
     const text = input.value.trim();
     const askFirst = looksLikeQuestion(text) || !found.length;
     const askOption = onAsk && text.length >= 2 ? h('button', { type: 'button', class: 'search-option search-option--ask', role: 'option', tabindex: -1, id: 'ask-opt', 'aria-selected': 'false',
       onClick: () => { close(); input.blur(); input.value = ''; clearButton.hidden = true; onAsk(text); } },
-      icon('ellipsis_bubble'), h('span', { class: 'search-option__name' }, h('strong', { text: 'از جورین بپرس' }), h('small', { text: `«${text.length > 48 ? text.slice(0, 47) + '…' : text}»` }))) : null;
+      serviceLogo({ id: 'ask', symbol: 'wand_and_stars' }), h('span', { class: 'search-option__name' }, h('strong', { text: 'از جورین بپرس' }), h('small', { text: `«${text.length > 48 ? text.slice(0, 47) + '…' : text}»` }))) : null;
     options = [...(askOption && askFirst ? [askOption] : []), ...serviceOptions, ...(askOption && !askFirst ? [askOption] : [])];
     listbox.replaceChildren(...(options.length ? options : [h('p', { class: 'search-empty', text: 'سرویسی با این نام پیدا نشد.' })]));
     active = -1; input.removeAttribute('aria-activedescendant');

@@ -1,105 +1,139 @@
-/* Besrah skin for HM7 Commerce — tokens only (README «پوسته برای هر پروژه»).
-   Load order: tokens.css -> skin.css -> components/bundle.css.
-   Brand: midnight teal #092D2E, electric citron #D7FF63, chalk #F3F5EF, ink #132D2E.
+/* Jorin on HM7 Commerce. Loaded after tokens.css and the vendor bundle.
+   :root[data-theme] wins over the bundle's generic :root and [data-theme] rules.
+   Brand values and contrast pairs are checked in brand.test.mjs. */
+@font-face { font-family: Estedad; src: url('assets/fonts/estedad-arabic-wght-normal.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: Nunito; src: url('assets/fonts/nunito-latin-wght-normal.woff2') format('woff2'); font-weight: 200 1000; font-display: swap; }
 
-   Specificity: bundle.css (loaded later) re-declares --accent-rgb, --hm7-rv-*, --hm7-sand-* and --hm7-solid on
-   `:root` / `[data-theme]`; the selectors below are `:root[data-theme=…]` (0,2,0) so these tokens still win.
-   Contrast was re-measured for every pair in the table at the end of this file (WCAG 2.1, body >= 4.5, UI >= 3). */
-
-/* ── stage family: deep teal instead of cobalt, identical in both themes (the immersive moment keeps one colour) ── */
 :root[data-theme] {
-  --hm7-cobalt: #08403F;
-  --hm7-cobalt-hi: #0D5F5D;
-  --hm7-cobalt-lo: #042A2B;
-  --hm7-ribbon: #E2FACD;
-  --hm7-pink: 215, 255, 99;            /* the stage's corner halo: citron instead of pink */
-  --hm7-solid: #08403F;                /* stage glass when transparency is reduced */
-  --hm7-solid-ink: #ffffff;
-  --besrah-ribbon: 226, 250, 205;
-  --besrah-citron: #D7FF63;
-  --besrah-citron-hi: #E7FF9E;
-  --besrah-on-citron: #092D2E;
+  --font-sans: "Estedad", "Nunito", "AzarMehr", Tahoma, sans-serif;
+  --jorin-ink: #073C3B;
+  --jorin-night: #062A2B;
+  --jorin-mint: #69F2C1;
+  --jorin-mint-hi: #A3FFDA;
+  --jorin-apricot: #FFB55B;
+  --jorin-paper: #FAF8EF;
+  --jorin-action: #006653;
+  --tile-trip: var(--jorin-mint);
+  --tile-food: #FFB77B;
+  --tile-shop: #C2BEFF;
+  --brand-banner: var(--jorin-ink);
+  --brand-ink: #FFFFFF;
+  --brand-muted: #C4E4DC;
+  --brand-accent: var(--jorin-mint);
+  --hm7-cobalt: var(--jorin-ink);
+  --hm7-cobalt-hi: var(--jorin-action);
+  --hm7-cobalt-lo: var(--jorin-night);
+  --hm7-ribbon: #C9FCE8;
+  --hm7-pink: 105, 242, 193;
+  --hm7-solid: var(--jorin-ink);
+  --hm7-solid-ink: #FFFFFF;
+  --jorin-ribbon: 201, 252, 232;
+  --night: #031819;
+  --night-rgb: 3, 24, 25;
 }
 
-/* ── dark: the default, Telegram-friendly theme (accent = citron, on-accent = midnight teal) ── */
 :root[data-theme="dark"] {
-  --bg: #061C1D;
-  --surface: #0C2A2B;
-  --surface-2: #103536;
-  --chip: #164341;
-  --line: #24504E;
-  --ink: #EEF4EA;
-  --muted: #A9C2BB;
-  --subtle: #7B9993;                   /* placeholder only (4.3:1) */
-  --accent: #D7FF63;
-  --accent-hi: #E7FF9E;
-  --accent-deep: #A6D12B;
-  --accent-soft: #1E3A25;
-  --on-accent: #092D2E;
-  --night: #031213;
-  --reveal-core: #ffffff;
-  --reveal-mid: #E7FF9E;
-  --reveal-deep: #D7FF63;
-  --glass-fill: rgba(12, 42, 43, .58);
+  --bg: #062A2B;
+  --surface: #0D3738;
+  --surface-2: #123F3F;
+  --chip: #174544;
+  --line: #305956;
+  --ink: var(--jorin-paper);
+  --muted: #B6D2CB;
+  --subtle: #A3C3BB;
+  --accent: var(--jorin-mint);
+  --accent-hi: var(--jorin-mint-hi);
+  --accent-deep: #47D9A7;
+  --accent-soft: #114C40;
+  --on-accent: var(--jorin-night);
+  --sale: #FF9FA8;
+  --sale-rgb: 255, 159, 168;
+  --success: #7DF2CF;
+  --warning: var(--jorin-apricot);
+  --svc-besrah: var(--tile-trip);
+  --svc-food: var(--tile-food);
+  --svc-pay: var(--tile-shop);
+  --svc-daily: #FFE080;
+  --mark-rah: var(--jorin-mint);
+  --mark-pin: var(--jorin-apricot);
+  --mark-food: #FF8057;
+  --mark-food-dot: #FFCF4A;
+  --mark-kala: #C2ABFF;
+  --mark-kala-dot: var(--jorin-apricot);
+  --mark-small-dot: var(--jorin-apricot);
+  --availability-bg: #294B48;
+  --availability-ink: #D8E9DE;
+  --reveal-core: #FFFFFF;
+  --reveal-mid: var(--jorin-mint-hi);
+  --reveal-deep: var(--jorin-mint);
+  --glass-fill: rgba(13, 55, 56, .74);
   --scrim: rgba(0, 0, 0, .6);
-  --shadow-card: inset 0 0 0 1px rgba(215, 255, 99, .08), 0 10px 26px -14px rgba(0, 0, 0, .7);
-  --shadow-raised: inset 0 0 0 1px rgba(215, 255, 99, .14), 0 24px 48px -18px rgba(0, 0, 0, .8);
+  --shadow-card: inset 0 0 0 1px rgba(105, 242, 193, .10), 0 10px 26px -14px rgba(0, 0, 0, .55);
+  --shadow-raised: inset 0 0 0 1px rgba(105, 242, 193, .14), 0 24px 48px -18px rgba(0, 0, 0, .75);
   --shadow-frost: inset 0 0 0 1px rgba(255, 255, 255, .10), 0 0 0 1px rgba(0, 0, 0, .3), 0 14px 34px -14px rgba(0, 0, 0, .75);
-  --accent-rgb: 215, 255, 99;
-  --ink-rgb: 238, 244, 234;
-  --night-rgb: 3, 18, 19;
+  --accent-rgb: 105, 242, 193;
+  --ink-rgb: 250, 248, 239;
   --hm7-rv-core: 255, 255, 255;
-  --hm7-rv-mid: 231, 255, 158;
-  --hm7-rv-deep: 215, 255, 99;
+  --hm7-rv-mid: 163, 255, 218;
+  --hm7-rv-deep: 105, 242, 193;
   --hm7-sand: glow;
-  --hm7-sand-colors: "238,244,234|215,255,99|231,255,158|255,255,255";
+  --hm7-sand-colors: "250,248,239|105,242,193|163,255,218|255,255,255";
 }
 
-/* ── light: chalk surfaces, deep-teal accent with white on-accent; citron is never text on light ── */
 :root[data-theme="light"] {
-  --bg: #F3F5EF;
+  --bg: #FAF8EF;
   --surface: #FFFFFF;
-  --surface-2: #EBF0E8;
-  --chip: #DEE8DD;
-  --line: #C9D6CB;
-  --ink: #132D2E;
-  --muted: #476260;
-  --subtle: #7E9592;                   /* placeholder only */
-  --accent: #0A5556;
-  --accent-hi: #137476;
-  --accent-deep: #063A3B;
-  --accent-soft: #DDEEE6;
+  --surface-2: #EDF3ED;
+  --chip: #E2EFE8;
+  --line: #CEDBD3;
+  --ink: var(--jorin-ink);
+  --muted: #405F59;
+  --subtle: #506A65;
+  --accent: var(--jorin-action);
+  --accent-hi: #006F5B;
+  --accent-deep: #004C40;
+  --accent-soft: #DCF5E9;
   --on-accent: #FFFFFF;
-  --sale: #C0122A;
+  --sale: #B81732;
   --sale-soft: #FFEDEF;
-  --success: #06705E;
+  --success: #056957;
   --success-soft: #DDF5EC;
-  --warning: #9A4508;
+  --warning: #8F4109;
   --warning-soft: #FFF1DC;
-  --night: #031213;
+  --svc-besrah: var(--jorin-action);
+  --svc-food: #913C0B;
+  --svc-pay: #51429E;
+  --svc-daily: #805112;
+  --mark-rah: #006C50;
+  --mark-pin: #EB530F;
+  --mark-food: #EB450D;
+  --mark-food-dot: #FFAB06;
+  --mark-kala: #6B2CC6;
+  --mark-kala-dot: #F99232;
+  --mark-small-dot: #D36C00;
+  --availability-bg: #D8E6DB;
+  --availability-ink: #234B43;
   --reveal-core: #3FAAA4;
   --reveal-mid: #288C88;
-  --reveal-deep: #0A5556;
-  --glass-fill: rgba(255, 255, 255, .62);
-  --scrim: rgba(9, 45, 46, .38);
-  --shadow-card: 0 1px 2px rgba(19, 45, 46, .06), 0 8px 24px -12px rgba(19, 45, 46, .18);
-  --shadow-raised: 0 2px 4px rgba(19, 45, 46, .06), 0 22px 44px -18px rgba(10, 85, 86, .32);
-  --shadow-frost: inset 0 0 0 1px rgba(255, 255, 255, .75), 0 0 0 1px rgba(19, 45, 46, .06), 0 12px 32px -14px rgba(19, 45, 46, .30);
-  --accent-rgb: 10, 85, 86;
-  --ink-rgb: 19, 45, 46;
-  --sale-rgb: 192, 18, 42;
-  --night-rgb: 3, 18, 19;
+  --reveal-deep: var(--jorin-action);
+  --glass-fill: rgba(255, 255, 255, .76);
+  --scrim: rgba(7, 60, 59, .38);
+  --shadow-card: 0 1px 2px rgba(7, 60, 59, .05), 0 8px 24px -12px rgba(7, 60, 59, .14);
+  --shadow-raised: 0 2px 4px rgba(7, 60, 59, .06), 0 22px 44px -18px rgba(0, 102, 83, .32);
+  --shadow-frost: inset 0 0 0 1px rgba(255, 255, 255, .75), 0 0 0 1px rgba(7, 60, 59, .06), 0 12px 32px -14px rgba(7, 60, 59, .30);
+  --accent-rgb: 0, 102, 83;
+  --ink-rgb: 7, 60, 59;
+  --sale-rgb: 184, 23, 50;
   --hm7-rv-core: 63, 170, 164;
   --hm7-rv-mid: 40, 140, 136;
-  --hm7-rv-deep: 10, 85, 86;
+  --hm7-rv-deep: 0, 102, 83;
   --hm7-sand: ink;
-  --hm7-sand-colors: "19,45,46|10,85,86|71,98,96|192,18,42";
+  --hm7-sand-colors: "7,60,59|0,102,83|64,95,89|184,23,50";
 }
 
-/* ── high-contrast preference: the stock values are indigo; keep the same intent in Besrah's hues ── */
 @media (prefers-contrast: more) {
-  :root[data-theme="light"] { --muted: #2F4745; --subtle: #476260; --line: #7E9592; }
-  :root[data-theme="dark"] { --muted: #D3E4DE; --subtle: #A9C2BB; --line: #6C9892; }
+  :root[data-theme="light"] { --muted: #2F4745; --subtle: #365651; --line: #637E78; }
+  :root[data-theme="dark"] { --muted: #E0F1EA; --subtle: #C3DED7; --line: #83ABA4; }
 }
 
 /* ── hard-coded cobalt in bundle.css that tokens cannot reach (documented in README) ──
@@ -116,10 +150,10 @@
 /* No sliding ribbon and no diagonal light line: the stage is a still gradient (the ribbon was an infinite animation
    on two large layers, and the owner asked for the light line to go). */
 :root .hm7-stage::before { display: none; animation: none; }
-:root .hm7-stage::after { background: radial-gradient(28% 60% at 46% 62%, rgba(var(--besrah-ribbon), .10), transparent 70%); animation: none; }
+:root .hm7-stage::after { background: radial-gradient(28% 60% at 46% 62%, rgba(var(--jorin-ribbon), .10), transparent 70%); animation: none; }
 :root .hm7-btn--primary {
-  color: var(--besrah-on-citron);
-  background: radial-gradient(120% 140% at 50% 0%, var(--besrah-citron-hi), var(--besrah-citron) 70%);
+  color: var(--jorin-night);
+  background: radial-gradient(120% 140% at 50% 0%, var(--jorin-mint-hi), var(--jorin-mint) 70%);
   box-shadow: inset 0 0 0 1.25px rgba(255, 255, 255, .6), inset 0 2px 10px rgba(255, 255, 255, .45), 0 10px 24px -8px rgba(5, 46, 47, .8);
 }
 :root .hm7-stage .hm7-glass {
@@ -131,8 +165,7 @@
 /* Hover/finger light is not used (HM7.light, GlassReveal and autoReveal are not called); hide any leftover layer. */
 :root .hm7-touchlight, :root .hm7-lampglow { display: none; }
 
-/* 5. The lens of the bottom bar brightens what it magnifies (backdrop brightness 1.2 + a white inner glow); with a
-   citron label on dark that measured 3.6:1. Keep the lens, drop the brightening so the label stays >= 4.5:1. */
+/* Avoid brightening the background behind mint navigation labels. */
 :root[data-theme="dark"] .cm-bottom .hm7-lens {
   -webkit-backdrop-filter: blur(10px) saturate(1.5); backdrop-filter: blur(10px) saturate(1.5);
   background: linear-gradient(180deg, rgba(var(--accent-rgb), .14), rgba(var(--accent-rgb), .06));
@@ -140,15 +173,19 @@
 }
 :root[data-theme="dark"] .cm-bottom .hm7-lens__inner .hm7-tabs__item { color: var(--accent-hi); }
 
-/* Contrast (WCAG 2.1 relative luminance; token pairs below, then re-measured on rendered pixels in a browser)
-   dark : ink/bg 15.75 · ink/surface 13.58 · ink/surface-2 11.84 · ink/chip 9.81 · muted/surface 8.05 · muted/surface-2 7.02 · muted/chip 5.81
-          accent/surface 13.30 · on-accent/accent 12.88 · accent/accent-soft 10.89 · sale/surface 5.66 · sale/surface-2 4.94
-   light: ink/bg 13.25 · ink/surface 14.56 · ink/chip 11.57 · muted/bg 6.00 · muted/surface-2 5.70 · muted/chip 5.24
-          accent/surface 8.58 · on-accent/accent 8.58 · accent/accent-soft 7.13 · sale/surface-2 5.40 · success/surface-2 5.21 · warning/surface-2 5.62
-   stage (both themes): white on cobalt 11.6 · on cobalt-hi 7.5 · on cobalt-lo 15.3 (before the ribbon and light effects)
-   `subtle` is below 4.5:1 in both themes: placeholder text only (design-system rule). */
-
-/* Static product-neutral hero and availability labels. */
-:root[data-theme] { --brand-banner: #08403F; --brand-ink: #FFFFFF; --brand-muted: #C4E4DC; --brand-accent: #D7FF63; }
-:root[data-theme="dark"] { --availability-bg: #294B48; --availability-ink: #D8E9DE; }
-:root[data-theme="light"] { --availability-bg: #D8E6DB; --availability-ink: #234B43; }
+/* Brand artwork has no frame, background or font dependency. The same rules
+   are used by the web app and the downloadable identity kit. */
+.service-logo { width: 76px; height: 76px; flex: none; pointer-events: none; }
+.hms.service-logo { font-size: 48px; --hms-weight: 640; color: var(--accent); }
+.service-logo[data-mark="rah"] { color: var(--mark-rah); --mark-dot: var(--mark-pin); }
+.service-logo[data-mark="food"] { color: var(--mark-food); --mark-dot: var(--mark-food-dot); }
+.service-logo[data-mark="kala"] { color: var(--mark-kala); --mark-dot: var(--mark-kala-dot); }
+.service-logo__dot { fill: var(--mark-dot); }
+.service-logo--compact:not([data-mark="rah"]) .service-logo__dot { fill: var(--mark-small-dot); }
+@media (prefers-contrast: more) {
+  .service-logo[data-mark] { color: var(--ink); }
+  .service-logo[data-mark] .service-logo__dot { fill: currentColor; }
+}
+@media (forced-colors: active) {
+  .service-logo[data-mark], .service-logo[data-mark] .service-logo__dot { fill: CanvasText; }
+}

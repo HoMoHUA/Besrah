@@ -3,6 +3,7 @@
 // Rahyab: door-to-door trip between two real places. Metro legs come from the timetable model, walk and car legs from a routing
 // service, the two station-entry constants are labelled assumptions. A leg nobody measured is shown as unknown, never as a number.
 // Location is read only after an explicit tap and goes only to this app's server (which asks the routing service for the route).
+import { loadingMark, skeletonCards } from '../ui/loading.js';
 import { openOutside } from '../ui/open-url.js';
 import { persianPlaces } from '../persian.js';
 import { h, backButton, icon } from '../ui/dom.js';
@@ -209,6 +210,9 @@ export function createTripView(ctx) {
   const S = { step: 'from', gps: true, from: null, to: null, result: null, status: 'idle', locating: 'idle', pick: { from: { q: '', status: 'idle', places: [] }, to: { q: '', status: 'idle', places: [] } } };
   let timers = { from: 0, to: 0 }, controllers = { from: null, to: null }, tripController = null;
   const el = h('div', { class: 'view view--trip', dataset: { view: 'trip' } });
+  // A collapsed sheet can hide the results below the two address rows. Keep the route status in its header.
+  const waitingCopy = h('div', { class: 'tp-wait__copy' });
+  const routeWait = h('div', { class: 'tp-wait', hidden: true, role: 'status', 'aria-atomic': 'true' });
   const form = h('div', { class: 'tp-form' }), out = h('div', { class: 'tp-out', 'aria-live': 'polite' });
   animateList(out);
 
@@ -279,6 +283,7 @@ export function createTripView(ctx) {
     return PRECISION[place.precision] ?? '';
   }
   function choose(key, place, { auto = false } = {}) {
+    cancelPendingTrip();
     clearTimeout(timers[key]); controllers[key]?.abort(); controllers[key] = null;
     tripController?.abort(); tripController = null;
     snappController?.abort(); snappController = null;
@@ -325,19 +330,26 @@ export function createTripView(ctx) {
         continue;
       }
       chosen[key].replaceChildren(...nodes(v ? [h('span', { text: v.name }), v.precision === 'gps' ? h('i', { class: 'tp-chosen__tag', text: 'موقعیت دقیق شما' }) : v.precision === 'geocoded' ? h('i', { class: 'tp-chosen__tag', text: 'نقطه تقریبی' }) : v.precision === 'coordinates' ? h('i', { class: 'tp-chosen__tag', text: 'مختصات واردشده' }) : null,
-        h('button', { type: 'button', class: 'tp-clear', 'aria-label': 'پاک کردن', onClick: () => { S[key] = null; if (key === 'from') S.gps = true; S.result = null; S.status = 'idle'; drawChosen(); drawOut(); drawSubmit(); drawOrigin(); } }, '×')] : [h('span', { class: 'tp-chosen__empty', text: 'انتخاب نشده' })]));
+        h('button', { type: 'button', class: 'tp-clear', 'aria-label': 'پاک کردن', onClick: () => { cancelPendingTrip(); S[key] = null; if (key === 'from') S.gps = true; S.result = null; S.status = 'idle'; drawChosen(); drawOut(); drawSubmit(); drawOrigin(); } }, icon('xmark'))] : [h('span', { class: 'tp-chosen__empty', text: 'انتخاب نشده' })]));
     }
   }
 
-  async function locate() {
+  async function locate({ signal } = {}) {
     if (S.locating === 'locating') return false;
     S.locating = 'locating'; drawLocate();
     let ok = false;
     try {
       const c = await resolveUserCoords(globalThis.window?.Telegram?.WebApp);
+      if (signal?.aborted) return false;
       S.from = { lat: Math.round(c.latitude * 1e5) / 1e5, lon: Math.round(c.longitude * 1e5) / 1e5, name: 'موقعیت من', precision: 'gps' }; S.locating = 'ok'; ok = true; map?.recenter(S.from, TRIP_ZOOM.here);
-    } catch (error) { S.locating = ['denied', 'timeout'].includes(error?.kind) ? error.kind : 'unavailable'; if (S.locating === 'denied') S.denials = (S.denials ?? 0) + 1; }
-    S.result = null; S.status = 'idle'; drawChosen(); drawLocate(); drawOut(); drawSubmit(); drawOrigin();
+    } catch (error) {
+      if (signal?.aborted) return false;
+      S.locating = ['denied', 'timeout'].includes(error?.kind) ? error.kind : 'unavailable';
+      if (S.locating === 'denied') S.denials = (S.denials ?? 0) + 1;
+    }
+    S.result = null;
+    if (!signal) { S.status = 'idle'; drawOut(); }
+    drawChosen(); drawLocate(); drawSubmit(); drawOrigin();
     return ok;
   }
   // The map's «my location» button: the first press finds the position; pressing again (as in other map apps) zooms in
@@ -351,7 +363,7 @@ export function createTripView(ctx) {
   }
   const tg = () => globalThis.window?.Telegram?.WebApp;
   const locateNote = h('p', { class: 'fd-note', role: 'status' });
-  const locateBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: locate }, 'موقعیت من');
+  const locateBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => locate() }, 'موقعیت من');
   // Shown only after a second refusal, and only where Telegram can open its own location settings.
   const settingsBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], hidden: true, onClick: () => openLocationSettings(tg()) }, 'باز کردن تنظیمات موقعیت');
   function drawLocate() {
@@ -600,13 +612,14 @@ export function createTripView(ctx) {
   function sameTrip() { return Boolean(tripKey()) && S.plannedKey === tripKey() && (S.status === 'loading' || S.status === 'ok'); }
   async function plan({ keepNav = false } = {}) {
     if (!(S.to && (S.from || S.gps))) return;
+    tripController?.abort(); tripController = new AbortController(); const mine = tripController;
     if (!S.from) {
       // One tap on the search button is the explicit request for the current position.
       S.status = 'loading'; drawOut(); drawSubmit();
-      const ok = await locate();
+      const ok = await locate({ signal: mine.signal });
+      if (mine !== tripController) return;
       if (!ok) { S.gps = false; S.status = 'needorigin'; drawChosen(); drawOrigin(); drawOut(); drawSubmit(); inputs.from?.focus?.(); return; }
     }
-    tripController?.abort(); tripController = new AbortController(); const mine = tripController;
     snappController?.abort(); snappController = null; S.snappTrip = null;
     tapsiController?.abort?.(); tapsiController = null; S.tapsi = null; S.tapsiNearby = null;
     // A new route while navigating keeps the old line on the map until the new one arrives.
@@ -661,7 +674,7 @@ export function createTripView(ctx) {
       verdict?.labels?.length ? h('p', { class: 'tp-labels' }, verdict.labels.map(l => h('span', { class: 'tp-label', text: l }))) : null,
       chainStrip(o.legs),
       known ? h('p', { class: 'tp-times' },
-        h('span', null, h('small', { text: 'خروج تا' }), h('b', { text: clock(o.leaveAt) })), h('i', { 'aria-hidden': 'true', text: '←' }),
+        h('span', null, h('small', { text: 'خروج تا' }), h('b', { text: clock(o.leaveAt) })), icon('arrow_left'),
         h('span', null, h('small', { text: 'رسیدن' }), h('b', { text: clock(o.arriveAt) })),
         h('span', { class: 'tp-total', text: durationLabel(o.totalS) }))
         : h('p', { class: 'tp-unknown', text: 'زمان رسیدن به مقصد نامعلوم است' }),
@@ -899,9 +912,39 @@ export function createTripView(ctx) {
   const ridesSig = () => [idOf(S.result), idOf(S.snappTrip ?? S.tapsi?.trip), idOf(S.snapp), idOf(S.snapp?.data), idOf(S.tapsi), idOf(S.tapsi?.data),
     Boolean(store?.snappSession?.()), Boolean(store?.tapsiSession?.()), api.snappRequestAvailable !== false, setting('rideFirst'), setting('rideBoost'), Boolean(sheet)].join('|');
 
+  // The view is reused on return. Don't leave a disabled button and a stale
+  // waiting header behind after leaving the page or editing either endpoint.
+  function cancelPendingTrip() {
+    if (S.status !== 'loading') return;
+    tripController?.abort(); tripController = null;
+    if (S.locating === 'locating') { S.locating = 'idle'; drawLocate(); }
+    S.status = 'idle'; drawOut(); drawSubmit();
+  }
+  let waitingFor;
   function drawOut() {
     queueMicrotask(() => map?.redraw?.());
-    if (S.status === 'loading') { setOut(h('div', { class: 'fd-skeleton', 'aria-busy': 'true', 'aria-label': 'در حال محاسبه' }, [0, 1].map(() => h('div', { class: 'cm-skel fd-skeleton__card' })))); return; }
+    routeWait.hidden = S.status !== 'loading';
+    if (S.status === 'loading') {
+      // A redraw during the same wait must not restart the animation or announce it again.
+      const phase = S.from ? 'route' : 'location';
+      if (waitingFor === phase) return;
+      if (!waitingFor) {
+        routeWait.append(loadingMark(true), waitingCopy);
+        setOut(skeletonCards(2));
+      }
+      waitingFor = phase;
+      const endpoints = S.from?.name && S.to?.name
+        ? h('small', { class: 'tp-wait__points' }, h('bdi', { text: S.from.name }),
+          icon('arrow_left'), h('bdi', { text: S.to.name })) : null;
+      waitingCopy.replaceChildren(
+        h('strong', { text: S.from ? 'در حال محاسبهٔ مسیر…' : 'در حال دریافت موقعیت…' }), ...nodes(endpoints));
+      return;
+    }
+    if (waitingFor) {
+      waitingFor = null;
+      routeWait.replaceChildren();
+      waitingCopy.replaceChildren();
+    }
     if (S.status === 'needorigin') { setOut(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'موقعیت شما در دسترس نبود. مبدأ را جست وجو کنید یا ایستگاه را از فهرست بالا انتخاب کنید.' }))); return; }
     if (S.status === 'outside') { setOut(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'مسیریابی فقط برای محدودهٔ مشهد است.' }))); return; }
     if (S.status === 'busy') { setOut(h('div', { class: 'empty-state', role: 'alert' }, h('p', { text: 'درخواست ها زیاد است؛ چند ثانیه بعد دوباره تلاش کنید.' }), h('button', { type: 'button', class: 'cm-btn', onClick: () => plan() }, 'تلاش دوباره'))); return; }
@@ -1181,7 +1224,7 @@ export function createTripView(ctx) {
   const stepHint = h('h2', { class: 'tp-step-hint', role: 'status' });
   const backToFrom = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => setStep('from') }, 'تغییر مبدأ');
   const backToTo = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm'], onClick: () => setStep('to') }, 'تغییر مقصد');
-  const swapBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm', 'tp-swap'], 'aria-label': 'جابه جایی مبدأ و مقصد', onClick: () => { [S.from, S.to] = [S.to, S.from]; S.gps = !S.from && S.gps; S.result = null; S.status = 'idle'; drawChosen(); drawOut(); drawSubmit(); drawOrigin(); map.redraw(); } }, '⇅ جابه جایی');
+  const swapBtn = h('button', { type: 'button', class: ['cm-btn', 'cm-btn--ghost', 'cm-btn--sm', 'tp-swap'], 'aria-label': 'جابه جایی مبدأ و مقصد', onClick: () => { cancelPendingTrip(); [S.from, S.to] = [S.to, S.from]; S.gps = !S.from && S.gps; S.result = null; S.status = 'idle'; drawChosen(); drawOut(); drawSubmit(); drawOrigin(); map.redraw(); } }, icon('swap'), 'جابه‌جایی');
   const summary = h('section', { class: 'tp-summary', 'aria-label': 'مبدأ و مقصد' },
     h('div', { class: 'tp-summary__row' }, h('i', { class: 'tp-dot tp-dot--from', 'aria-hidden': 'true' }), chosenCopy.from, backToFrom),
     h('div', { class: 'tp-summary__row' }, h('i', { class: 'tp-dot tp-dot--to', 'aria-hidden': 'true' }), chosenCopy.to, backToTo),
@@ -1198,6 +1241,7 @@ export function createTripView(ctx) {
     (replace ? actions.markView : actions.pushView)?.('trip', want);
   }
   function setStep(step) {
+    if (step !== 'done') cancelPendingTrip();
     S.step = step;
     if (step !== 'done' && typeof openSheet === 'function') openSheet(false);
     drawOrigin();
@@ -1234,6 +1278,7 @@ export function createTripView(ctx) {
         else showRoute();
       } else {
         // Back out of the route: what was asked for it goes, the points stay, and the map returns to the point being chosen.
+        cancelPendingTrip();
         tripController?.abort(); tripController = null; snappController?.abort(); snappController = null; tapsiController?.abort?.(); tapsiController = null;
         S.snappTrip = null; S.tapsi = null; S.tapsiNearby = null; S.result = null; S.status = 'idle';
         setStep(target); drawOut(); drawSubmit();
@@ -1260,7 +1305,7 @@ export function createTripView(ctx) {
   // fully open. Until the element is defined (or if the module fails) CSS keeps it a plain scrolling card.
   const sheet_ = h('bottom-sheet', { class: 'tp-bsheet', 'nested-scroll': '', tabindex: '-1', 'aria-label': 'مبدأ، مقصد و گزینه‌های سفر' },
     h('div', { slot: 'snap', class: 'tp-snap tp-snap--top top' }), h('div', { slot: 'snap', class: 'tp-snap tp-snap--mid initial' }), h('div', { slot: 'snap', class: 'tp-snap tp-snap--low' }),
-    h('div', { slot: 'header', class: 'tp-bsheet__head' }, grip, stepHint, addrBox, placeSlotsHead, stepActions), sheetBody);
+    h('div', { slot: 'header', class: 'tp-bsheet__head' }, grip, stepHint, addrBox, placeSlotsHead, stepActions, routeWait), sheetBody);
   registerBottomSheet();
   // Snap indices run from the bottom (0) to the top; the sheet reports where the finger left it.
   const SNAP_LOW = 0, SNAP_MID = 1, SNAP_TOP = 2;
@@ -1275,7 +1320,7 @@ export function createTripView(ctx) {
     // On this page the app's own header (logo + search pill) is hidden; this header takes its place in the same style.
     h('header', { class: ['metro-head', 'cm-frost', 'cm-header', 'tp-head'] },
       backButton('بازگشت', () => actions.back()),
-      h('div', null, h('h1', null, 'نقشه و مسیر')),
+      h('div', null, h('h1', null, 'جورین‌راه')),
       // The doors to the Mashhad metro and bus sections, right at the top of Besrah.
       h('nav', { class: 'tp-head-links', 'aria-label': 'بخش‌های جورین' },
         h('button', { type: 'button', class: 'tp-head-link', onClick: () => actions.go('metro') }, icon('tram_fill'), h('span', { text: 'مترو' })),
@@ -1352,5 +1397,5 @@ export function createTripView(ctx) {
     // Snapp's order holds on every entry: the origin first. An origin typed in «از جورین بپرس» moves on to the destination,
     // and so does the home card once the person's position is found (centerOnMe above).
     if (from) setStep('to');
-    if (to && from) inputs.to?.focus?.(); }, onHide() { assistantPriority = undefined; stopCars(); stopFollow(); map.stop(); if (scanStarted) { scanStarted = false; scanMap.stop(); } tripController?.abort(); for (const k of ['from', 'to']) { controllers[k]?.abort(); clearTimeout(timers[k]); } } };
+    if (to && from) inputs.to?.focus?.(); }, onHide() { assistantPriority = undefined; cancelPendingTrip(); stopCars(); stopFollow(); map.stop(); if (scanStarted) { scanStarted = false; scanMap.stop(); } tripController?.abort(); for (const k of ['from', 'to']) { controllers[k]?.abort(); clearTimeout(timers[k]); } } };
 }

@@ -61,8 +61,92 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
   page.goto(new+'?example=1#test')
   assert not isolated.cookies(new)
   page.locator('.sv-tile__name').first.wait_for()
-  assert page.locator('.sv-tile__name').all_text_contents()==['مسیر با جورین','جورین‌فود','خرید با جورین']
+  assert page.locator('.sv-tile__name').all_text_contents()==['جورین‌راه','جورین‌فود','جورین‌کالا']
+  # Real HM7 runtime and Jorin app styles, including narrow devices and both motion preferences.
+  page.evaluate('document.fonts.ready')
+  assert page.evaluate("""()=> {
+    const names = ['rah','food','kala']
+    const quick = document.querySelector('.hm-quick__ico .hms')
+    return !!window.HM7 && document.fonts.check('18px HMSymbol') &&
+      document.fonts.check('15px Estedad', 'جورین') && getComputedStyle(document.body).fontFamily.startsWith('Estedad') &&
+      document.documentElement.scrollWidth <= 320 &&
+      [...document.querySelectorAll('.hm-quick__label')].every(n => n.scrollWidth <= n.clientWidth) &&
+      [...document.querySelectorAll('.sv-tile__art')].every((n,i)=>{
+        const s=getComputedStyle(n), mark=n.querySelector('svg.service-logo')
+        return s.boxShadow==='none' && s.borderWidth==='0px' && s.backgroundColor==='rgba(0, 0, 0, 0)' &&
+          mark?.dataset.mark===names[i] && mark.getAttribute('aria-hidden')==='true' &&
+          mark.getBBox().width>60 && mark.getBBox().height>70 && !n.querySelector('.hms, img, rect') &&
+          getComputedStyle(mark.firstElementChild).fill!==getComputedStyle(mark.lastElementChild).fill
+      }) && quick && getComputedStyle(quick).fontFamily.includes('HMSymbol') && getComputedStyle(quick,'::before').content!=='none'
+  }""")
+  page.locator('#q').focus()
+  assert page.locator('.search-option svg.service-logo--compact').evaluate_all("""marks => {
+    const food = document.querySelectorAll('svg[data-mark="food"] .service-logo__dot')
+    const hasBite = dot => {
+      const point = dot.ownerSVGElement.createSVGPoint()
+      point.x=26
+      point.y=34
+      if (!dot.isPointInFill(point)) return false
+      point.x=35
+      point.y=28
+      return !dot.isPointInFill(point)
+    }
+    return food.length>=2 && [...food].every(hasBite) &&
+      marks.map(m => m.dataset.mark).join(',')==='rah,food,kala' &&
+      marks[0].querySelector('path').getAttribute('d').split('M').length===2
+  }""")
+  page.locator('#q').press('Escape')
+  page.emulate_media(reduced_motion='no-preference')
+  assert page.evaluate("""async()=>{
+    const {loading}=await import('/ui/loading.js')
+    const a=loading('در حال بررسی'), b=loading('در حال محاسبه',true)
+    document.body.append(a,b)
+    const motion=(n,s)=>getComputedStyle(n.querySelector(s)).animationName
+    const ok=motion(a,'.jr-dot')==='jr-bob' && !a.querySelector('.jr-approach') &&
+      motion(b,'.jr-cursor')==='jr-travel' && motion(b,'.jr-ripple')==='jr-pulse' &&
+      motion(b,'.jr-line')==='jr-trace' && motion(b,'.jr-dot')==='jr-arrive' &&
+      b.querySelector('.jr-approach').getAttribute('d').endsWith('30 36')
+    // Sample the actual CSS keyframes. The marker must stay on the growing stroke,
+    // including the temporary bridge from the end of the J to the orange dot.
+    const animations=b.getAnimations({subtree:true})
+    const sample=ms=>animations.forEach(a=>{ a.pause(); a.currentTime=ms })
+    const offset=node=>parseFloat(getComputedStyle(node).strokeDashoffset)
+    const cursor=b.querySelector('.jr-cursor path'), line=b.querySelector('.jr-line'), gap=b.querySelector('.jr-approach')
+    const point=(p,ratio)=>p.getPointAtLength(p.getTotalLength()*ratio)
+    const dist=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y)
+    for(const ms of [360,840,1230,1450,1600]){
+      sample(ms)
+      const stroke=ms<1296 ? line : gap
+      const head=point(cursor,-offset(cursor)/cursor.pathLength.baseVal)
+      if(dist(head,point(stroke,1-offset(stroke)/100))>.12) return false
+      if(ms===840 && Math.abs(offset(line)-50)>2) return false
+    }
+    sample(1728)
+    const dot=b.querySelector('.jr-dot')
+    if(dist(point(cursor,1),{x:dot.cx.baseVal.value,y:dot.cy.baseVal.value})>.01 ||
+       parseFloat(getComputedStyle(b.querySelector('.jr-ripple')).opacity)<.5) return false
+    sample(4800)
+    if(offset(line)!==0 || getComputedStyle(gap).opacity!=='0' ||
+       getComputedStyle(b.querySelector('.jr-cursor')).opacity!=='0' || getComputedStyle(dot).transform!=='none') return false
+    document.documentElement.dataset.motion='reduce'
+    const still=!a.getAnimations({subtree:true}).length && !b.getAnimations({subtree:true}).length
+    document.documentElement.dataset.motion='auto'
+    return ok && still
+  }""")
+  page.emulate_media(reduced_motion='reduce')
+  assert page.evaluate("""()=>[...document.querySelectorAll('.jr-wait')].every(n=>{
+    const still=!n.getAnimations({subtree:true}).length
+    n.remove()
+    return still
+  })""")
+  print('PASS: Jorin marks, HM7 controls, compact search, narrow RTL layout, both loaders and reduced motion')
   page.locator('#nav > button[data-view="profile"]').click()
+  assert page.evaluate("""()=>[...document.querySelectorAll('#nav [data-view]')].every(tab=>{
+    const selected=tab.dataset.view==='profile'
+    const shown=[...tab.querySelectorAll('.hms')].filter(i=>getComputedStyle(i).display!=='none')
+    return shown.length===1 && shown[0].classList.contains(selected?'nav-filled':'nav-outline') &&
+      getComputedStyle(shown[0],'::before').content!=='none'
+  })""")
   page.get_by_role('link',name='ادامه با ورود قبلی').click()
   page.wait_for_url(old)
   assert page.evaluate('document.referrer')==''
@@ -74,6 +158,44 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
     return [s.snappLink().phoneHint,s.tapsiLink().phoneHint,s.snappPayLink().phoneHint,createServiceStore(localStorage).all()]
   }""")==['1234','5678','8765',['besrah','food','pay']]
   print('PASS: Jorin and previous host isolated, saved IDs and all three provider sessions preserved')
+  page.emulate_media(reduced_motion='no-preference')
+  # Real trip sheet and station selection. Hold the route request, then release an error.
+  page.evaluate("""async()=>{
+    const {createTripView}=await import('/views/trip.js')
+    const stations=[{name:'اول',lines:[1],lat:36.3,lon:59.6},{name:'دوم',lines:[1],lat:36.31,lon:59.63}]
+    const api={trip:()=>new Promise((_,reject)=>{window.finishTrip=()=>reject(Error('fixture'))})}
+    const view=window.testTrip=createTripView({api,actions:{go(){}},state:{get:()=>({stations})}})
+    document.body.dataset.view='trip'
+    document.querySelector('#panel').replaceChildren(view.el)
+    view.onShow({fromText:'اول'})
+    const fields=view.el.querySelectorAll('.tp-station')
+    for(const [i,st] of stations.entries()){
+      fields[i].value='1:'+st.name
+      fields[i].dispatchEvent(new Event('change'))
+    }
+  }""")
+  page.locator('.tp-bsheet__head .jr-loader--route').wait_for()
+  page.wait_for_function("""()=> {
+    const rect=document.querySelector('.jr-loader--route').getBoundingClientRect()
+    return rect.top>0 && rect.bottom<document.querySelector('#nav').getBoundingClientRect().top
+  }""")
+  assert page.locator('.tp-wait__points bdi').all_text_contents()==['ایستگاه اول','ایستگاه دوم']
+  assert page.locator('.tp-wait .hms-arrow_left').count()==1
+  # Return to the address step before the server replies. A late error cannot restore the old wait.
+  page.evaluate("() => { testTrip.applyViewToken('to'); finishTrip() }")
+  assert page.locator('.tp-wait .jr-loader').count()==0
+  assert page.locator('.tp-out [role="alert"]').count()==0
+  page.evaluate("testTrip.applyViewToken('done')")
+  page.locator('.tp-wait .jr-loader').wait_for()
+  page.evaluate('finishTrip()')
+  page.locator('.tp-out [role="alert"]').wait_for()
+  assert page.locator('.tp-wait .jr-loader').count()==0
+  page.locator('.tp-out [role="alert"] button').evaluate('button=>button.click()')
+  page.locator('.tp-wait .jr-loader').wait_for()
+  page.evaluate("testTrip.onHide()")
+  assert page.locator('.tp-wait .jr-loader').count()==0
+  assert not page.locator('.tp-submit').is_disabled()
+  print('PASS: route animation above folded sheet, back, late response, retry and hide')
  p.goto(url)
  p.evaluate("""async()=>{const {createFoodView}=await import('/views/food.js');const base={name:'شمال',id:'s:aaa',provider:'snappfood',matched:[],rating:4,category:'غذا',openSnapshot:{},capturedAt:new Date().toISOString()};const item=name=>({name,priceState:'known',priceToman:1,finalPriceToman:1});const api={foodSearch:async()=>({vendors:[base],total:1}),foodVendor:async()=>({...base,menu:[{category:'غذاها',items:[item('پیتزا قارچ'),item('پیتزا مرغ')]},{category:'سرد',items:[item('نوشابه')]}],itemCount:3})};const actions={markView:(_,t)=>history.replaceState(t,''),pushView:(_,t)=>history.pushState(t,''),viewToken:()=>history.state,back:()=>history.back()};window.v=createFoodView({api,actions});onpopstate=e=>v.applyViewToken(e.state);document.body.replaceChildren(v.el);v.onShow()}""")
  p.get_by_text('منو و جزئیات',exact=True).click()
@@ -89,7 +211,7 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  print('PASS: menu, category, search, back/forward')
  p.goto(url)
  p.route("**/api/bus/stops/tile/**",lambda r:r.fulfill(json={"s":[[123,"اتوبوس نمونه",36.3,59.58]]}))
- for css in ['vendor/hm7/tokens.css','skin.css','vendor/hm7/components/bundle.css','app.css']:
+ for css in ['vendor/hm7/tokens.css','vendor/hm7/components/bundle.css','skin.css','loading.css','app.css']:
   p.add_style_tag(url=url+css)
  p.add_style_tag(content='canvas {width:360px!important;height:400px!important;display:block} .tp-map__viewport {height:400px!important}')
  p.evaluate("""async()=>{

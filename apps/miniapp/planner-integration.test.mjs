@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 const source = f => readFileSync(new URL(f, import.meta.url), 'utf8');
-test('planner inherits the HM7 typeface (AzarMehr first) and ships no font of its own',()=>{
+test('planner inherits the Jorin skin on HM7 and ships no font of its own',()=>{
   const css=source('app.css');
   assert.doesNotMatch(css,/@font-face|BesrahVazirmatn|vazirmatn/i);
   assert.match(css,/\.journey \{ font-family: var\(--font-sans\)/);
   const tokens=readFileSync(new URL('vendor/hm7/tokens.css',import.meta.url),'utf8');
-  assert.match(tokens,/--font-sans: "AzarMehr", "Vazirmatn"/);
+  assert.match(tokens,/--font-icon: "HMSymbol"/);
+  assert.match(source('skin.css'),/--font-sans: "Estedad", "Nunito"/);
   assert.equal(existsSync(new URL('assets/vazirmatn-regular.woff2',import.meta.url)),false);
   const allowed=readFileSync(new URL('../../packages/core/src/miniapp.ts',import.meta.url),'utf8');
   assert.doesNotMatch(allowed,/vazirmatn-regular/);

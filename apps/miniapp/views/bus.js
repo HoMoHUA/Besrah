@@ -358,7 +358,7 @@ export function createBusView(ctx) {
   root.append(
     h('header', { class: 'metro-head' },
       backButton('بازگشت از اتوبوس', () => actions.back()),
-      h('img', { src: 'assets/services/caravan.svg', alt: '', width: 60, height: 60 }),
+      icon('bus_fill', 'transit-symbol'),
       h('div', {}, h('h1', { text: 'اتوبوس' }), h('p', { text: 'خط ها و ایستگاه های مشهد' }))),
     createRideTabs('bus', actions),
     livePanel,

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>جورین، جورِ تو. | راهنمای هویت جورین و نمادهای HM7</title>
+<link rel="icon" href="{{LOGO}}">
+<style>{{CSS}}</style>
+</head>
+<body class="cm-page">
+<header>
+  <a href="#top" class="kit-id" dir="ltr" aria-label="جورین"><img src="{{LOGO}}" alt="">Jorin</a>
+  <nav aria-label="بخش‌های راهنما"><a href="#products">سرویس‌ها</a><a href="#symbols">نمادها</a><a href="#motion">حرکت J</a><a href="#identity">نشان</a><a href="#color">رنگ و خط</a></nav>
+  <button id="theme" type="button" aria-pressed="false">حالت تیره</button>
+</header>
+<main id="top">
+  <div class="kit-hero">
+    <div class="text">
+      <div>راهنمای هویت جورین　/　ویرایش ۶</div>
+      <h1>جورین، <em>جورِ تو.</em></h1>
+      <p>کِی راه بیفتم؟ چی بخورم؟ کجا به‌صرفه‌تره؟<br>با جورین، متناسب با وقت و بودجه‌ات انتخاب کن.</p>
+    </div>
+    <div class="art" aria-hidden="true"><img src="{{REVERSE}}" alt=""><span lang="en">Jorin　 /　 By Arklyn</span></div>
+  </div>
+  <section id="products">
+    <div class="kit-title"><b>۰۱</b><h2>سه نشان از یک حرف</h2><p>یکی از نشان‌ها را لمس کنید تا فایل شفاف همان سرویس را بگیرید.</p></div>
+    <div id="services" class="trio"></div>
+    <div id="example" class="example" aria-live="polite"></div>
+    <div class="states mark-tools">
+      <div><h3 id="asset-title"></h3><p id="asset-note"></p></div>
+      <div class="mark-actions">
+        <label><input type="checkbox" id="mono">تک‌رنگ</label>
+        <label><input type="checkbox" id="compact">اندازهٔ کوچک</label>
+        <button type="button" id="svg-file">دریافت SVG</button>
+        <button type="button" id="png-file">دریافت PNG</button>
+      </div>
+    </div>
+    <small id="export-status" role="status"></small>
+    <div class="states">
+      <div><h3>نوار پایین</h3><p>روی هر بخش بزنید تا نماد توخالی آن پُر شود.</p></div>
+      <div id="tabs" role="group" aria-label="آزمایش حالت نمادهای نوار پایین"></div>
+    </div>
+  </section>
+  <section id="symbols">
+    <div class="kit-title"><b>۰۲</b><h2>جست‌وجو در <bdi lang="en">HMSymbol</bdi></h2><p>اول نماد را پیدا کنید، بعد اندازه و وزنش را روی همان فونت بسنجید.</p></div>
+    <div class="cm-card">
+      <div class="sym-tools">
+        <label class="query"><i class="hms hms-magnifyingglass" aria-hidden="true"></i><input id="query" type="search" dir="auto" aria-label="نام نماد یا کاربرد" placeholder="مثلاً مسیر، کیف پول یا bag" autocomplete="off"></label>
+        <label>وزن <input id="weight" type="range" min="40" max="900" step="10" value="640"><output id="value">۶۴۰</output></label>
+        <label>اندازه <select id="size" aria-label="اندازه بر حسب پیکسل"><option>16</option><option>24</option><option selected>32</option><option>44</option><option>56</option></select></label>
+      </div>
+      <div id="tags" role="group" aria-label="گروه نماد"></div>
+      <div class="pick"><i id="preview" class="hms hms-map_badge_local" aria-hidden="true"></i><input readonly id="code" aria-label="کد نماد" dir="ltr" value="icon('map_badge_local')"><button id="copy">کپی کد</button><small id="notice" role="status"></small></div>
+      <small id="count" role="status"></small>
+      <div id="results"></div><button id="more" type="button">نمادهای بیشتر</button>
+      <p><small>جست‌وجوی انگلیسی کل فهرست را پوشش می‌دهد. برای کاربردهای رایج جورین، کلیدواژهٔ فارسی هم تعریف شده است.</small></p>
+    </div>
+  </section>
+  <section id="motion">
+    <div class="kit-title"><b>۰۳</b><h2>حرکت نشان‌ها</h2><p>حرکت‌ها را جداگانه یا هم‌زمان ببینید.</p></div>
+    <div class="duo waits">
+      <article class="cm-card motion" data-kind="food"><div class="player"></div><div><h3>جورین‌فود</h3><p>چنگال به لقمه می‌رسد و جای گاز روی نقطه می‌ماند.</p><button type="button" class="cm-btn cm-btn--sm" aria-label="پخش دوبارهٔ فود">پخش دوباره</button></div></article>
+      <article class="cm-card motion" data-kind="kala"><div class="player"></div><div><h3>جورین‌کالا</h3><p>قوس ساک شکل می‌گیرد، نقطه می‌نشیند و دسته بالا می‌آید.</p><button type="button" class="cm-btn cm-btn--sm" aria-label="پخش دوبارهٔ کالا">پخش دوباره</button></div></article>
+      <article class="cm-card motion" data-kind="general"><div class="player"></div><div><h3>انتظار عمومی</h3><p>نقطه در هر ۱٫۲ ثانیه بالا می‌رود و به جای خود برمی‌گردد.</p><button type="button" class="cm-btn cm-btn--sm" aria-label="پخش دوبارهٔ انتظار عمومی">پخش دوباره</button></div></article>
+      <article class="cm-card motion" data-kind="route"><div class="player"></div><div><h3>جورین‌راه</h3><p>نشانگر روی قوس J حرکت می‌کند و به نقطهٔ مقصد می‌رسد.</p><button type="button" class="cm-btn cm-btn--sm" aria-label="پخش دوبارهٔ راه">پخش دوباره</button></div></article>
+    </div>
+    <div id="keyframes" class="states">
+      <button id="play-all" class="cm-btn cm-btn--sm" type="button">پخش هم‌زمان</button>
+      <div class="scrub">
+        <div id="stops" role="group" aria-label="لحظه‌های حرکت">
+          <button data-ms="120">شروع</button><button data-ms="840">قوس</button><button data-ms="1080">گاز</button><button data-ms="1632">دسته</button><button data-ms="1728">رسیدن</button><button data-ms="2080">پایان</button>
+        </div>
+        <label><input type="range" id="seek" min="0" max="2399" value="0" aria-label="زمان حرکت بر حسب میلی‌ثانیه"><output id="time" for="seek"></output></label>
+      </div>
+    </div>
+    <label class="meter"><input id="reduce" type="checkbox">کاهش حرکت <span id="system"></span></label>
+    <small>با رسیدن پاسخ برنامه، حرکت همان لحظه تمام می‌شود. اگر پاسخ طول بکشد، بعد از ۴٫۸ ثانیه نشان ثابت و متن وضعیت باقی می‌مانند.</small>
+  </section>
+  <section id="identity">
+    <div class="kit-title"><b>۰۴</b><h2>نشان و نوشتار</h2><p>مسیر J و نقطهٔ گرم آن، هم در فارسی و هم در لاتین جهت ثابتی دارند.</p></div>
+    <div class="lockups">
+      <div class="on-light">
+        <div class="wordmark" id="fa"><span>جورین</span><img src="{{MARK}}" alt=""></div>
+        <div class="wordmark" id="en" lang="en" dir="ltr"><img src="{{MARK}}" alt=""><span>Jorin</span></div>
+      </div>
+      <div class="on-dark">
+        <div class="wordmark" id="fa-dark"><span>جورین</span><img src="{{REVERSE}}" alt=""></div>
+        <div class="wordmark" id="en-dark" lang="en" dir="ltr"><img src="{{REVERSE}}" alt=""><span>Jorin</span></div>
+      </div>
+    </div>
+    <div class="duo">
+      <div class="sizes cm-card" dir="ltr">
+        <figure><img src="{{LOGO}}" width="16" alt=""><figcaption>16</figcaption></figure>
+        <figure><img src="{{LOGO}}" width="32" alt=""><figcaption>32</figcaption></figure>
+        <figure><img src="{{MONO}}" width="48" alt=""><figcaption>48</figcaption></figure>
+        <figure><img src="{{MARK}}" width="78" class="safe" alt=""><figcaption>78 px</figcaption></figure>
+      </div>
+      <ul class="rules"><li>به اندازهٔ قطر نقطه، دور قسمت رنگی نشان فضا بگذارید.</li><li>در اندازهٔ کوچک فقط J را بیاورید. برای آواتار از نسخهٔ زمینه‌دار استفاده کنید.</li><li>در چاپ تک‌رنگ هم نقطه را نگه دارید. دور آیکن‌های سرویس قاب جدا نکشید.</li></ul>
+    </div>
+  </section>
+  <section id="color">
+    <div class="kit-title"><b>۰۵</b><h2>رنگ و تایپوگرافی</h2><p>برای کپی کد، روی رنگ بزنید.</p></div>
+    <div class="swatches" id="colors"></div><small id="hex" role="status">در حالت روشن، متن دکمه روی سبز تیره سفید است. در حالت تیره، نوشتهٔ سبز شب روی نعنایی می‌آید.</small>
+    <div class="duo type" style="margin-top:18px">
+      <article class="cm-card"><h3>استعداد</h3><div class="sample">کِی راه بیفتم؟</div><p>تیتر با وزن ۸۵۰، متن عادی ۴۰۰ و عددهای مهم ۸۰۰.</p>
+        <input aria-label="آزمایش متن فارسی" value="۱۲ دقیقه تا حرکت · ۱۴:۳۵"><small>برای دیدن متن خودتان، این سطر را ویرایش کنید.</small></article>
+      <article class="cm-card" dir="ltr" lang="en"><h3>Nunito</h3><div class="sample">Jorin Kala</div><p>Jorin Rah　 /　 Jorin Food　 /　 Jorin Kala</p>
+        <input aria-label="Try Latin type" value="Jorin by Arklyn"><small dir="rtl" lang="fa">نام‌ها و کدهای لاتین را در سطر فارسی جهت‌دهی کنید.</small></article>
+    </div>
+  </section>
+  <section id="voice">
+    <div class="kit-title"><b>۰۶</b><h2>وقتی کاربر تصمیم می‌گیرد</h2><p>نمونهٔ لحن برای سه موقعیت واقعی برنامه</p></div>
+    <div class="trio voice">
+      <article class="cm-card"><i class="hms hms-location_up" aria-hidden="true"></i><h3>موقعیت در دسترس نیست</h3><p>نام مبدأ را بنویسید یا آن را روی نقشه انتخاب کنید.</p></article>
+      <article class="cm-card"><i class="hms hms-fork_knife" aria-hidden="true"></i><h3>غذایی پیدا نشد</h3><p>با این سقف قیمت، غذایی در این دسته پیدا نکردیم. دسته‌های دیگر را هم ببینید.</p></article>
+      <article class="cm-card"><i class="hms hms-cart_mirroring" aria-hidden="true"></i><h3>قیمت ثبت‌شده</h3><p>۲۴۰٬۰۰۰ تومان · امروز، ۱۱:۳۰<br>قیمت نهایی و هزینهٔ ارسال را در صفحهٔ فروشنده ببینید.</p></article>
+    </div>
+  </section>
+  <section>
+    <div class="kit-title"><b>۰۷</b><h2>از داخل برنامه تا معرفی سرویس</h2></div>
+    <div class="duo">
+      <article class="poster"><img src="{{LANDSCAPE}}" alt=""><strong>جورین‌راه</strong><b>کِی راه بیفتم؟</b><span>مقصدت رو بگو، مسیرها رو ببین.</span></article>
+      <ul class="rules"><li>هر بنر یک سؤال رایج و یک کار مشخص داشته باشد.</li><li>برای غذا و کالا از تصویر خود فروشنده با اجازهٔ استفاده کمک بگیرید. مبلغ، تاریخ و منبع را خوانا بگذارید.</li><li>«جورین‌کالا» برای مقایسه است. نام اسنپ‌پی در اتصال حساب، اعتبار و خرید اقساطی حفظ می‌شود.</li><li>امضای <bdi dir="ltr">Developed by Arklyn</bdi> برای صفحهٔ درباره و پایین معرفی مناسب است.</li></ul>
+    </div>
+  </section>
+</main>
+<footer>
+  <bdi lang="en">Jorin　 /　 Developed by Arklyn</bdi>
+  <a href="#symbols">بازگشت به فهرست نمادها</a>
+  <details><summary>نسخه و مجوز قلم‌ها</summary><p>نمادهای HM7 Commerce از نسخهٔ موجود در پروژه برای بررسی داخلی جورین هستند. قلم‌های استعداد و نونیتو با مجوز آزاد زیر همراه‌اند.</p><pre dir="ltr">{{LICENSES}}</pre></details>
+</footer>
+<script type="module">
+import { loadingMark } from '{{LOADER}}';
+import { serviceMark } from '{{MARK_MODULE}}';
+const services = {{SERVICES}};
+const tabs = {{TABS}};
+const symbols = {{SYMBOLS}};
+const palette = {{PALETTE}};
+{{SCRIPT}}
+</script>
+</body>
+</html>

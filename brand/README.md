@@ -1,30 +1,31 @@
 # جورین | Jorin
 
-[ابلاغ نام‌گذاری سراسر پروژه](JORIN.md)
+[ابلاغ نام و سازگاری](JORIN.md) · [راهنمای اجرا](DESIGN-SYSTEM.md) · [رنگ‌ها](palette.json) · [مرجع HM7](../design/hm7-commerce/README.md)
 
-## Legacy Switch B assets · retained until visual redesign
+![نشان و خانوادهٔ سرویس‌های جورین](identity-preview.png)
 
-## Idea
+## مرور تعاملی
 
-An original geometric **B**, drawn as two connected transit loops rather than a train, map pin or Persian letter. The open lower interchange and two terminal dots make the letter behave like a route. The meaning comes from the English **Besrah** name and the product action: choosing a better connection through the city.
+از ریشهٔ مخزن با Node نسخهٔ ۲۲ یا بالاتر دستور زیر را اجرا کنید. خروجی یک فایل مستقل با فونت‌های محلی، پیش‌نمایش روشن و تیره، نمونهٔ نوشتار و حرکت‌های خود برنامه است. این خروجی فقط برای بازبینی داخلی است و همراه پوستهٔ وب دانلود نمی‌شود.
 
-The avatar intentionally contains no text: the symbol must work at 32 px as well as 1024 px. Its foreground remains inside the Telegram circular crop. The editable vector is the master; PNG/JPEG exports are raster delivery assets.
+```sh
+node brand/build-kit.mjs /tmp/Jorin-Brand-Kit.html
+```
 
-## Palette
+در بخش سرویس‌ها، یکی از سه نشان را انتخاب کنید. با تغییر پوسته، «تک‌رنگ» و «اندازهٔ کوچک» می‌توانید هر نسخه را با زمینهٔ شفاف به صورت SVG یا PNG ذخیره کنید. اندازهٔ خروجی عادی ۱۰۲۴ و کوچک ۴۴ پیکسل است. طرح‌ها از [همان فایل برنامه](../apps/miniapp/ui/service-marks.js) و رنگ‌ها از پوستهٔ جاری می‌آیند. در نسخهٔ کوچک، خط‌چین راه حذف می‌شود و قوس‌های گاز روی لقمهٔ فود کمی عمیق‌ترند.
 
-- Midnight teal: `#092D2E` — avatar, navigation, strong typography.
-- Electric citron: `#D7FF63` — mark and primary action accent.
-- Chalk: `#F3F5EF` — app canvas.
-- Deep ink: `#132D2E` — body copy on light surfaces.
+در «جست‌وجوی نماد» نام انگلیسی یا کاربرد فارسی را بنویسید. دستهٔ «همه» مستقیماً از نگاشت CSS بستهٔ تحویلی ساخته می‌شود. با لمس نماد، عبارت قابل استفاده در تابع `icon()` را می‌بینید. اندازه و وزن فقط برای پیش‌نمایش‌اند. نمادهای فعال و غیرفعال را در نمونهٔ نوار پایین امتحان کنید. در بخش «حرکت J» چهار حرکت عمومی، راه، فود و کالا را جداگانه یا هم‌زمان پخش کنید. با نوار زمان روی یک لحظه مثل گاز زدن لقمه یا بالا آمدن دستهٔ ساک مکث کنید. در حالت کاهش حرکت، نشان کامل و ثابت نمایش داده می‌شود. نسخهٔ چاپی از تنظیمات چاپ مرورگر در دسترس است.
 
-Use citron as an accent, not low-contrast body text on white. Keep the mark's internal proportions and intentional lower gap. Do not add gradients, a map pin, a train pictogram, a white square border, tiny Persian text or decorative sparks to the avatar.
+## فایل‌های مرجع
 
-## Assets
+| کاربرد | فایل |
+|---|---|
+| نشان شفاف روی کاغذ، سبز شب، چاپ تک‌رنگ | [روشن](mark.svg) · [تیره](reverse.svg) · [تک‌رنگ](mono.svg) |
+| آواتار بدون حاشیه برای برش دایره‌ای | [برداری](avatar.svg) · [PNG](avatar-1024.png) · [JPEG](avatar-1024.jpg) |
+| نام فارسی با استعداد | [زمینهٔ روشن](lockup-fa.png) · [زمینهٔ تیره](lockup-fa-dark.png) |
+| نام لاتین با Nunito | [زمینهٔ روشن](lockup-en.png) · [زمینهٔ تیره](lockup-en-dark.png) |
+| نشان برنامه و اندازه‌های نصب | [نشان](../apps/miniapp/assets/logo.svg) · [نسخه‌های پیکسلی](../apps/miniapp/assets/) |
+| قلم‌ها و مجوز | [Estedad و Nunito](../apps/miniapp/assets/fonts/) |
+| آیکن و حرکت در برنامه | [سرویس‌ها](../apps/miniapp/services.js) · [نمادها](../apps/miniapp/vendor/hm7/components/bundle.css) · [لودینگ](../apps/miniapp/ui/loading.js) · [حرکت](../apps/miniapp/loading.css) |
 
-- `mark.svg`: transparent editable symbol.
-- `../apps/miniapp/assets/logo.svg`: full-background avatar master and app logo.
-- `avatar-1024.png` / `avatar-1024.jpg`: Telegram-ready raster exports.
-- `../apps/miniapp/assets/icon-192.png` and `icon-512.png`: app/manifest icons.
-- `identity-preview.png`: presentation and small-size review.
-
-Use **جورین** and **Jorin** in copy. These original graphics are transitional.
+نسخه‌های تصویری نام، خروجی ترکیب‌های بخش «نشان و نوشتار» با زمینهٔ شفاف‌اند. برای نگهداری این کیت، فایل‌های منبع کنار همین سند را ویرایش کنید. صفحهٔ خروجی را در مخزن ثبت نکنید.
