@@ -1,6 +1,6 @@
 // One saved destination for service favourites AND explicitly saved marketplace references.
 // Only IDs/titles stored on-device; no automatic browsing, purchase or GPS history.
-import { SERVICES } from '../services.js';
+import { CATALOG as SERVICES } from '../services.js';
 import { h, icon } from '../ui/dom.js';
 import { serviceCard } from '../ui/service-card.js';
 

@@ -18,7 +18,7 @@ const SHELL = ['./', 'offline.html', 'offline.css', 'manifest.webmanifest', 'the
   'ui/carousel.js', 'ui/service-search.js', 'ui/service-marks.js', 'ui/segmented.js', 'ui/service-card.js', 'ui/ride-tabs.js', 'ui/tracker.js',
   'ui/rotating-placeholder.js', 'ui/map-picker.js', 'ui/snapp-link.js', 'ui/tapsi-link.js', 'ui/ride-brand.js', 'ui/tapsi-ride.js', 'ui/ride-together.js', 'ui/ride-picker.js', 'ui/device-care.js', 'ui/profile-wizard.js', 'ui/phone-login.js', 'ui/open-url.js', 'ui/route-choice.js', 'ui/vendor-open.js', 'ui/price-steps.js', 'ui/ride-status.js', 'ui/bus-stop.js', 'snapp-search.js', 'snapp-insights.js', 'persian.js', 'snapp-device.js', 'snapppay.js', 'snapppay-device.js', 'snapppay-instore.js', 'ui/snapppay-link.js', 'ui/otp.js', 'ui/snapppay-cards.js',
   'views/home.js', 'views/stations.js', 'views/services.js', 'views/favourites.js', 'views/about.js', 'views/metro.js',
-  'views/bus.js', 'views/food.js', 'views/trip.js', 'views/shop.js', 'views/profile.js', 'views/settings.js',
+  'views/bus.js', 'views/food.js', 'views/trip.js', 'views/shop.js', 'views/peyk.js', 'views/basket.js', 'views/profile.js', 'views/settings.js',
   'views/saved.js',
   'assets/fonts/estedad-arabic-wght-normal.woff2', 'assets/fonts/nunito-latin-wght-normal.woff2',
   'vendor/hm7/fonts/HMSymbol.woff2',

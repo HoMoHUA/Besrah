@@ -37,3 +37,11 @@
 نشان مصوب J با نقطهٔ زردآلویی است. متن فارسی و اعداد فارسی با استعداد و متن انگلیسی با Nunito نمایش داده می‌شوند. برای رابط کاربر از HM7 Commerce و نمادهای HMSymbol استفاده کنید. عنوان سرویس‌ها در صفحهٔ خانه، صفحهٔ سرویس، جست‌وجو و ذخیره‌ها یکسان است. «مسیر با جورین» و «خرید با جورین» همچنان به‌عنوان کلیدواژهٔ جست‌وجو به مقصد قبلی وصل‌اند.
 
 [کیت و فایل‌های مرجع](README.md) و [راهنمای اجرای طراحی](DESIGN-SYSTEM.md) بخش اجرایی این ابلاغ هستند. مبنای تغییر نام، سازگاری و نشانی عمومی همین سند است.
+
+### Home and daily tasks
+
+Keep راه، فود، کالا as the three unframed service marks. Place جورین‌پیک and سبد روزانه below them with the HM7 delivery and cart symbols. The basket also belongs in جورین‌کالا. Use the existing J and HM7 spark for the assistant and respect reduced motion.
+
+- پیک compares public parcel prices for two selected points. Show the provider and time, retire expired results, and leave order confirmation to the provider. Opening the provider does not transfer the route.
+- سبد روزانه compares matching items in one shop at a time. Use valid snapshots no older than 48 hours or manual entries, require explicit shipping and exclude incomplete totals. Prices are in toman. A refresh clears the draft.
+- Deploy Core and miniapp together. Verify both new view modules serve JavaScript, refresh the PWA, test both shortcuts and return to the existing signed-in profile. Roll back both components together if needed. No storage or database migration.

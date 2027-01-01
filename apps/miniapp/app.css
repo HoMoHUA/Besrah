@@ -2171,3 +2171,55 @@ html[data-motion="reduce"] .pw *, html[data-motion="reduce"] .pf-type * { animat
 .bi-offer ul { padding-inline-start: 18px; font-size: 14px; }
 .bi-sum { display: block; padding: 6px 10px; border-radius: 10px; color: var(--jorin-ink); background: var(--jorin-mint); }
 .bi-plan .cm-btn { display: block; width: 100%; text-align: start; margin-bottom: 6px; }
+
+/* Jorin home — quick tasks and the guide share the same HM7 surfaces. */
+.view--home { gap: 14px; }
+.jr-errands { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap:10px; margin-top:14px; }
+.jr-errands button { display:flex; align-items:center; gap:10px; border:0; border-radius:20px; text-align:start; background:var(--surface); color:var(--ink); padding:12px; cursor:pointer; min-height:64px; }
+.jr-errands button:active { background:var(--accent-soft); }
+.jr-errands .hms { font-size:29px; color:var(--accent); }
+.jr-errands [data-task=peyk] .hms { color:#72caff; }
+:root[data-theme=light] .jr-errands [data-task=peyk] .hms { color:#116aba; }
+.jr-errands strong,.jr-errands small { display:block; font:800 15px/1.65 var(--font-sans); }
+.jr-errands small { color:var(--muted); font-size:12px; font-weight:500; }
+.bi-panel > summary { display:flex; align-items:center; gap:12px; list-style:none; padding:9px 15px; background:radial-gradient(ellipse at 88% 100%,#116b57,transparent 70%),var(--jorin-ink); }
+.bi-panel > summary::-webkit-details-marker { display:none; }
+.bi-panel .jr-guide { display:block; width:42px; height:42px; position:relative; background:center/cover no-repeat url('assets/logo.svg'); border-radius:50%; }
+.bi-panel .jr-guide .hms { position:absolute; top:-4px; inset-inline-start:-5px; font-size:15px; margin:0; color:var(--jorin-apricot); }
+.bi-panel > summary .jr-chevron { margin-inline-start:auto; font-size:16px; }
+.bi-panel[open] > summary .jr-chevron { transform:rotate(-90deg); }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion="reduce"]) .bi-panel[open] .jr-guide { animation:jr-hello .54s ease-out; }
+  :root:not([data-motion="reduce"]) .bi-panel[data-busy=true] .jr-guide .hms { animation:jr-think 1.2s ease-in-out 4; }
+}
+@keyframes jr-hello { 45% {transform: rotate(-12deg) scale(1.08)} 75% {transform:rotate(6deg)} }
+@keyframes jr-think { 50% {transform:translate(5px,-3px) scale(.72);opacity:.65} }
+.jr-task { width:100%; max-width:720px; margin-inline:auto; gap:14px; padding-bottom:24px; overflow-wrap:anywhere; }
+.jr-task h1 {font-size:21px;}
+.jr-task .cm-card { padding:16px; color:var(--ink); background:var(--surface); border-radius:23px; }
+.jr-inline { display:flex; align-items:center; gap:8px; min-width:0; }
+.jr-inline > :is(label,input,b) { flex:1; min-width:0; }
+.jr-inline > label { font:600 13px/2 var(--font-sans); }
+.jr-task .fd-input { width:100%; box-sizing:border-box; min-height:46px; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:15px; padding:10px 12px; font:550 14px/1.65 var(--font-sans); }
+.jr-task .fd-input:focus {outline:2px solid var(--accent);outline-offset:1px;}
+.jr-task .fd-scroll { max-width:100%; padding-block:3px; }
+.jr-task :is(.cm-icon-btn,.fd-chip) { min-height:44px; }
+.jr-task .cm-icon-btn { min-width:44px; color:var(--accent); }
+.jr-task .jr-stack > .fd-chip { height:auto; white-space:normal; line-height:1.65; text-align:start; }
+.jr-task .fd-note { margin:0; line-height:1.9; }
+.jr-stack { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; min-width:0; }
+.jr-stack:empty { display:none; }
+.jr-quote { display:grid; align-items:center; gap:10px; grid-template-columns:36px 1fr; }
+.jr-quote strong { grid-column:2; color:var(--accent); }
+.jr-line { border-bottom:1px solid var(--line); padding-block:4px; }
+.jr-result { display:grid; gap:6px; padding:13px 15px; border-radius:18px; background:var(--accent-soft); }
+.jr-result span { font-size:14px; }
+@media(max-width:360px) {
+  .jr-errands {gap:6px}
+  .jr-errands button { padding:8px; gap:6px; }
+  .jr-errands strong {font-size:14px}
+  .jr-errands small {font-size:11px}
+  .jr-errands .hms {font-size:23px}
+  .jr-task .cm-card {padding:12px}
+  .jr-task .fd-input {font-size:13px}
+}

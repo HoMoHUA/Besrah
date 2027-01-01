@@ -1,7 +1,7 @@
 // Jorin home: the three services first (big tiles), a row of quick shortcuts that are not
 // already in the bottom bar, a swipeable banner row («کجا می‌روید؟» first), then «پیشنهاد حالا». Suggestions are built
 // from the clock and, only if the user allows, their position. Product detail belongs behind its own service card.
-import { homeLayout, isLive } from '../services.js';
+import { homeLayout, isLive, TASKS } from '../services.js';
 import { h, icon } from '../ui/dom.js';
 import { serviceLogo } from '../ui/service-card.js';
 import { resolveUserCoords } from '../logic.js';
@@ -145,9 +145,13 @@ export function createHomeView({ actions, api, store }) {
   }, { passive: true });
 
   const assistant = createAssistant({ api, store, actions });
+  const errands = h('div', { class: 'jr-errands', role: 'group', 'aria-label': 'ارسال و خرید روزانه' },
+    TASKS.map(service => h('button', { type: 'button', class: 'el-d', dataset: { task: service.id }, onClick: () => actions.serviceAction(service) },
+      icon(service.symbol, 'si'), h('span', {}, h('strong', { text: service.title }),
+        h('small', { text: service.id === 'peyk' ? 'کرایهٔ ارسال بسته' : 'مقایسهٔ جمع خرید' })))));
   root.append(
     liveHost,
-    h('section', { class: 'sv-panel', 'aria-label': 'سرویس های جورین' }, h('div', { class: 'sv-grid' }, primary.map(tile))),
+    h('section', { class: 'sv-panel', 'aria-label': 'سرویس های جورین' }, h('div', { class: 'sv-grid' }, primary.map(tile)), errands),
     h('section', { class: 'hm-quicks', 'aria-label': 'میان بُرها' },
       quick('مترو', 'tram_fill', () => actions.go('metro')),
       quick('اتوبوس', 'bus_fill', () => actions.go('bus')),

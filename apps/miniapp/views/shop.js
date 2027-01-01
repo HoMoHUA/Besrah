@@ -382,7 +382,8 @@ export function createShopView(ctx) {
   el.append(h('header', { class: 'metro-head' },
     backButton('بازگشت', () => actions.back()),
     h('div', null, h('h1', null, 'جورین‌کالا'), h('p', null, 'قیمت ثبت‌شدهٔ چند کالای منتخب را بدون ورود مقایسه کنید.'))),
-    ...[searchBox, acctBox, barcode?.el, body].filter(Boolean));
+    searchBox, h('button', { type: 'button', class: 'cm-btn cm-btn--ghost jr-basket-link', onClick: () => actions.go('basket') }, 'سبد روزانه · مقایسهٔ جمع خرید'),
+    ...[acctBox, barcode?.el, body].filter(Boolean));
   drawAccount();
   draw();
   store?.subscribe?.(key => { if (key === 'snapp') { draw(); return; } if (key === 'snappPay') { barcode?.sync(); if (!linked() && S.mode !== 'catalog') { cancelSearch(); S.mode = null; } loadAccount(); draw(); } });
